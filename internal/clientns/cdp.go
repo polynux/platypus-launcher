@@ -379,16 +379,33 @@ func (d *driver) Swap(ctx context.Context) error {
 	}
 	s.loads = append(s.loads, loaded)
 	d.mu.Unlock()
-	raw, err := d.send(ctx, s.id, "Page.navigate", map[string]any{"url": d.b.Page.URL})
-	if err != nil {
-		return err
-	}
-	var nav struct {
-		ErrorText string `json:"errorText"`
-	}
-	_ = json.Unmarshal(raw, &nav)
-	if nav.ErrorText != "" {
-		return fmt.Errorf("the page didn't load: %s", nav.ErrorText)
+	// A page that closes leaves its navigation unanswered: loaded closing
+	// ends the wait for the answer too.
+	nav, id := d.dispatch(s.id, "Page.navigate", map[string]any{"url": d.b.Page.URL})
+	select {
+	case m, ok := <-nav:
+		if !ok {
+			return errClosed
+		}
+		if m.Error != nil {
+			return fmt.Errorf("DevTools Page.navigate: %s", m.Error.Message)
+		}
+		var res struct {
+			ErrorText string `json:"errorText"`
+		}
+		_ = json.Unmarshal(m.Result, &res)
+		if res.ErrorText != "" {
+			return fmt.Errorf("the page didn't load: %s", res.ErrorText)
+		}
+	case <-loaded:
+		d.mu.Lock()
+		delete(d.pending, id)
+		d.mu.Unlock()
+	case <-ctx.Done():
+		d.mu.Lock()
+		delete(d.pending, id)
+		d.mu.Unlock()
+		return fmt.Errorf("the bridge page didn't load: %w", ctx.Err())
 	}
 	select {
 	case <-loaded:

@@ -39,6 +39,7 @@ type fakeCDP struct {
 	connected chan struct{}
 	nextReq   int
 	stallNav  bool // Page.navigate is acknowledged but never loads
+	holdNav   bool // Page.navigate is never answered
 }
 
 type fakeTarget struct {
@@ -353,10 +354,13 @@ func (f *fakeCDP) handle(m cdpMsg) {
 		}()
 	case "Page.navigate":
 		u := str("url")
-		f.reply(m, map[string]any{"frameId": "F1", "loaderId": "L1"})
 		f.mu.Lock()
-		stall := f.stallNav
+		stall, hold := f.stallNav, f.holdNav
 		f.mu.Unlock()
+		if hold {
+			return
+		}
+		f.reply(m, map[string]any{"frameId": "F1", "loaderId": "L1"})
 		if !stall {
 			go f.load(t, u)
 		}
