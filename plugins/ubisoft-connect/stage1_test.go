@@ -618,6 +618,35 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 	}
 }
 
+// A game gone without MessagePlayEnd (its process absent for two checks)
+// still shuts the client down, and a refusal stops the checks: the client
+// knows a game runs. No stop either way.
+func TestStage1LaunchGameGone(t *testing.T) {
+	for _, refuse := range []bool{false, true} {
+		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_GAME": "0.3"})
+		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+		var raw json.RawMessage
+		call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, &raw)
+		fc.login("r1", "")
+		fc.waitSend("MessagePlayGame")
+		fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
+		fc.waitSend("MessageShutdown")
+		if refuse {
+			fc.event("r1", "MessageShutdownFailedGameRunning", nil)
+			time.Sleep(3 * time.Second)
+			if n := fc.sendCount("MessageShutdown"); n != 1 {
+				t.Fatalf("MessageShutdown sent %d times after the client refused, want once", n)
+			}
+		} else {
+			fc.state("r1", "closed", "")
+		}
+		time.Sleep(200 * time.Millisecond)
+		if _, stops := fc.counts(); stops != 0 {
+			t.Fatal("a launch run was stopped")
+		}
+	}
+}
+
 // The client closing in the middle of an install fails the job with a
 // readable message; nothing is sent to the closed run.
 func TestStage1ClientExitsMidInstall(t *testing.T) {
