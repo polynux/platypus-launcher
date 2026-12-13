@@ -162,7 +162,7 @@ func openSpec(p params) (any, error) {
 	if _, err := specPrefix(p); err != nil {
 		return nil, err
 	}
-	return map[string]string{"exe": clientExeWindows}, nil
+	return map[string]string{"exe": upcExeWindows}, nil
 }
 
 type clientRun struct {

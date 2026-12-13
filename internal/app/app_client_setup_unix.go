@@ -20,13 +20,20 @@ func detachProcess(cmd *exec.Cmd) {
 // killProcessTree signals the installer's process group, then kills it after
 // a grace period. Only the group leader's group is signaled, never
 // Platypus's: the installer always leads its own group (see detachProcess).
-func killProcessTree(cmd *exec.Cmd) {
+func killProcessTree(cmd *exec.Cmd) { killProcessTreeAfter(cmd, 3*time.Second) }
+
+// isolatedStopGrace outlasts the namespace helper's own stop (5 s for the
+// client and its wineserver to exit and save the prefix's registry).
+const isolatedStopGrace = 8 * time.Second
+
+// killProcessTreeAfter is killProcessTree with its grace before SIGKILL.
+func killProcessTreeAfter(cmd *exec.Cmd, grace time.Duration) {
 	if cmd.Process == nil {
 		return
 	}
 	pid := cmd.Process.Pid
 	_ = syscall.Kill(-pid, syscall.SIGTERM)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(grace)
 	for time.Now().Before(deadline) {
 		if err := syscall.Kill(-pid, 0); err != nil {
 			return

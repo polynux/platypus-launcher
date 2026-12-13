@@ -323,7 +323,11 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 		}
 		return nil
 	case <-ctx.Done():
-		killProcessTree(started)
+		if run.Isolation != nil {
+			killProcessTreeAfter(started, isolatedStopGrace)
+		} else {
+			killProcessTree(started)
+		}
 		<-done
 		// Never stop the prefix's wineserver while a client session is
 		// live: it would kill the running game along with the command.

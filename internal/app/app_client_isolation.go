@@ -82,7 +82,9 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 			a.bridgeNotify(source, "client.bridgeEvent", plugins.BridgeEvent{Run: run.id, Data: data})
 		},
 		OnAttached: func() {
-			a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "attached", JobID: jobID})
+			run.whenBoxed(func() {
+				a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "attached", JobID: jobID})
+			})
 		},
 		OnClosed: func() { a.closeBridgeRun(run, jobID) },
 	})
@@ -170,7 +172,7 @@ func (a *App) bridgeRequest(source, method string, params json.RawMessage) {
 			// run like a canceled command (the helper's process group; the
 			// helper takes the namespace down).
 			if box.Cmd != nil {
-				killProcessTree(box.Cmd)
+				killProcessTreeAfter(box.Cmd, isolatedStopGrace)
 			}
 		case "client.bridgeSwap":
 			err = box.Swap(ctx, timeout)
@@ -205,14 +207,33 @@ type bridgeRun struct {
 
 	mu     sync.Mutex
 	box    *clientns.Box // nil until Start returned
+	held   []func()      // what waits for box (whenBoxed)
 	closed bool
 	calls  sync.WaitGroup
 }
 
 func (r *bridgeRun) setBox(b *clientns.Box) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.box = b
+	held := r.held
+	r.held = nil
+	r.mu.Unlock()
+	for _, f := range held {
+		f()
+	}
+}
+
+// whenBoxed runs f once the run has its box, so "attached" never reaches
+// the plugin before its calls can be admitted.
+func (r *bridgeRun) whenBoxed(f func()) {
+	r.mu.Lock()
+	if r.box == nil {
+		r.held = append(r.held, f)
+		r.mu.Unlock()
+		return
+	}
+	r.mu.Unlock()
+	f()
 }
 
 // begin admits one call, unless the run closed or its client hasn't

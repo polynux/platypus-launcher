@@ -211,6 +211,12 @@ func prepareStage1(prefix string) string {
 	} else if changed {
 		logf("info", "stage 1: client Wine settings written to user.reg")
 	}
+	// Check again right before touching the DLL: the user may have opened
+	// the client since the checks above.
+	if running, err := wineserverRunning(wine); err != nil || running || clientRunning(prefix) {
+		logf("warning", "stage 1: libcef left as is, the client's prefix is in use")
+		return ""
+	}
 	dir := pyDir(upcPath(prefix))
 	if what, err := prepareLibcef(dir); err != nil {
 		logf("warning", "stage 1: libcef not realigned (the client runs with the stock DLL): "+err.Error())

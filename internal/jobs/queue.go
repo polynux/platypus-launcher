@@ -217,7 +217,7 @@ func Open(path string, b Backend, emit func([]types.Job)) (*Queue, error) {
 			continue
 		}
 		if j.State == StateRunning {
-			j.State, j.Phase = StateQueued, "resuming"
+			j.State, j.Phase, j.Terms = StateQueued, "resuming", nil
 		}
 		// Files written before canceled_at existed: the last update is
 		// when the job was canceled.

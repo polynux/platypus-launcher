@@ -894,7 +894,7 @@ func TestUbisoftClientOpenSpec(t *testing.T) {
 	}
 	// The standalone client is the same preferred exe the launches use,
 	// with no game args: opening signs in, it launches nothing.
-	if want := `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe`; open.Exe != want {
+	if want := `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe`; open.Exe != want {
 		t.Errorf("exe = %q, want the preferred client path %q", open.Exe, want)
 	}
 	if len(open.Args) != 0 {
