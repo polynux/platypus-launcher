@@ -222,12 +222,22 @@ Login first: without a successful `QueryPassAuthenticate` the install flow is de
 
 ### Launch: NOT verified
 
-Field names from the shell and local-view code only; never sent.
+C3/C4 were attempted on 2026-12-13 and blocked before login (saved session rejected, section 8). `MessagePlayGame` has
+still never been sent.
 
-- `MessagePlayGame {myGameId, myExeIndex, myExeArguments, myLaunchSource, myProtocolSource, myPriorityOrder, myDownloadTriggerInfo}`
-  (the local-view variant adds `myUplayId, myAddonId, myIsPreDownload, myIsLegacyDownload`).
-- Native → page: `MessagePlayStart {myGameId, myProductId, mySpaceId, myUbiservicesAppId}`, later `MessagePlayEnd {myGameId, myId, myError}`.
-  Related: `MessagePlaySessionStarted`, `MessagePlaySessionEnded`.
+Payload the shell builds (cached shell bundles `overlay/default/assets/index-*.js`, `plugin-pc-*.js`, `plugin-client-*.js`):
+
+- Converter: `MessagePlayGame {myGameId, myExeIndex: exeId ? exeId : 0, myExeArguments: exeArguments, myLaunchSource: initiator, myProtocolSource: initiatedFrom.toUpperCase()}`.
+- `initiatedFrom` is always `"BetaClient"` in the PC game-management API, so `myProtocolSource: "BETACLIENT"`.
+- `initiator` is a free string: `"SHELL"` (default), `"QUICK-LAUNCH"` (quick launch), `"DEEPLINKS"` (deep links), or the
+  calling micro-app's `appName` (library, product details).
+- From the bridge page: `pbSend('MessagePlayGame', {myGameId: 111, myExeIndex: 0, myExeArguments: "", myLaunchSource: "SHELL", myProtocolSource: "BETACLIENT"})`, context `-1`.
+- Local-view variant (`uicommon.pak`, `PlayGame(aGameId, aExeIndex, aSource, aIsLaunchedWithGamepad)`):
+  `{myGameId, myExeIndex, myLaunchSource, myIsLaunchedWithGamepad}`. The same file sends `QueryGetGameStartArguments {myGameId, myRequestId}`.
+- Downloads use a numeric `myDownloadTriggerInfo.myInitiator`: Unknown 0, BrandedInstaller 1, LaunchProtocol 2,
+  InstallProtocol 3, InstallProtocolRetail 4, BetaClient 5, XboxApp 6.
+- Native → page (unverified): `MessagePlayStart {myGameId, myProductId, mySpaceId, myUbiservicesAppId}`, later
+  `MessagePlayEnd {myGameId, myId, myError}`; related `MessagePlaySessionStarted`, `MessagePlaySessionEnded`.
 - Statically, the test game's exe loads `uplay32.dll` → `uplay_r1_loader.dll` (`UPLAY_Start`), so games need the running client.
 - The current Platypus launch path (`uplay://launch/<id>/0`) is also untested against this setup.
 
@@ -274,6 +284,20 @@ Keep Ubisoft's shell for the ~10–15 s login, hidden, then swap ConnectView to 
 6. **Drive everything else** with `Runtime.evaluate` on that page (`pbSend`, `pbInbox`, `pbFind`), or with a
    `Runtime.addBinding` callback (`__platypus`) for push events.
 7. **Stop** with `wineserver -k` for that prefix when the job is done; downloads persist and resume on the next start.
+
+**Login can fail silently.** When the saved remember-me ticket is rejected, the shell sends
+`QueryDeleteSecureStorageItem {myKey: "RememberMeTicket"}` about 0.3 s after `POST /v3/profiles/sessions`, opens
+`upn-login-form`, and never sends `QueryPassAuthenticate`. Under `-uplay_silent` the hidden login form keeps one
+renderer at ~100% CPU (888 MB PSS, 114% CPU, 20 procs measured on 13423). Platypus must treat that delete, or no
+`QueryResultPassAuthenticate` within ~20 s, as "needs login": stop the client and show Ubisoft's login visibly.
+The self-update only runs after login: a 13423 client stuck at the login form stayed on 13423.
+
+**DXVK overrides vs the D3D-off override.** Proton puts `d3d11`, `d3d10core`, `d3d9`, `dxgi` and `d3d12` = `n` into
+`WINEDLLOVERRIDES` for every process (`proton` script, `g_session.dlloverrides`). Wine applies environment overrides
+before `AppDefaults`, so under umu/Proton the `UplayWebCore.exe` D3D-off override is likely undone. Under plain `wine`,
+keep D3D DLLs out of the client's `WINEDLLOVERRIDES` and put each game's DXVK overrides under
+`HKCU\Software\Wine\AppDefaults\<game exe>\DllOverrides`. The Proton-made prefix already has DXVK 3.0.2 DLLs in
+`system32`/`syswow64` but no registry overrides. (From the proton source and Wine's load-order rules; not tested live.)
 
 ### Measured effect
 
@@ -442,7 +466,14 @@ native ever calls back into the shell for re-auth.
 
 ## 8. Open items
 
-- **Launch tests C3/C4:** send `MessagePlayGame` (and test `uplay://launch/<id>/0`) under the stage-1 configuration; measure
+- **Saved session lost through prefix copies (2026-12-13).** A byte-identical copy of the real Platypus prefix
+  (`ConnectSecureStorage.dat` last written 2026-11-28) had its remember-me ticket rejected. The likely cause is the earlier
+  research copy logging in ~10 times, which rotated the ticket away from the one the real prefix holds. **Rule: never clone
+  a logged-in client prefix**; the first copy to log in spends the other copies' tickets. A fresh password login in each
+  prefix probably gives independent sessions (unverified).
+- **C3/C4, and install/uninstall under the final config, are still open.** They need a valid session first.
+- **umu/Proton vs the D3D-off override:** see section 5. Verify before shipping stage 1 through umu.
+- **Launch tests C3/C4 (details):** send `MessagePlayGame` (and test `uplay://launch/<id>/0`) under the stage-1 configuration; measure
   footprint during a game; check what happens when the client is killed at the game menu.
 - **Session renewal after the swap:** once the shell is gone, no JS renews the session. Behaviour at expiry is untested.
   Fallback: navigate back to the stock shell briefly before an action, or keep each client run short.
