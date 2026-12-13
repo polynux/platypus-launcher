@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -95,6 +97,39 @@ func TestSearchCapsAtEight(t *testing.T) {
 	}
 	if len(got) != MaxCandidates {
 		t.Fatalf("candidates = %d, want %d", len(got), MaxCandidates)
+	}
+}
+
+// Store titles carry ™, ® and ©; the searches send the words alone, and
+// the exact match still pairs the title with the catalog's plain name.
+func TestSearchesDropTrademarks(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		mu.Lock()
+		got = append(got, q.Get("term")+q.Get("query")+q.Get("search"))
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := &Client{SearchBase: srv.URL, GOGBase: srv.URL, LutrisBase: srv.URL}
+	titles := map[string]string{
+		"Prince of Persia: The Sands of Time™": "Prince of Persia: The Sands of Time",
+		"Assassin's Creed® III":                "Assassin's Creed III",
+		"Might & Magic Heroes VI":              "Might & Magic Heroes VI",
+	}
+	for title, want := range titles {
+		got = nil
+		_, _ = c.Search(title)
+		_, _ = c.SearchGOG(title)
+		_, _ = c.SearchLutris(title)
+		if w := []string{want, "like:" + want, want}; !slices.Equal(got, w) {
+			t.Errorf("%q searched as %q, want %q", title, got, w)
+		}
+		if m := ExactMatch(title, []Candidate{{Name: want}, {Name: want + " Deluxe"}}); m == nil || m.Name != want {
+			t.Errorf("%q doesn't match %q exactly", title, want)
+		}
 	}
 }
 
