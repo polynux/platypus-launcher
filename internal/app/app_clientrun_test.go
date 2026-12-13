@@ -140,8 +140,8 @@ func TestClientRunCancelKillsCommand(t *testing.T) {
 }
 
 // clientOwnsLocation skips the job's installDir: the game lands in the
-// client prefix instead, and the queue-created install folder is removed
-// again while still empty.
+// client prefix instead, and the folders the queue created for the job are
+// removed again while still empty, parents included.
 func TestClientRunClientOwnsLocation(t *testing.T) {
 	e := clientRunEnv(t, map[string]string{
 		"ECHO_CLIENT_RUN_OWNS":    "1",
@@ -155,8 +155,8 @@ func TestClientRunClientOwnsLocation(t *testing.T) {
 		t.Fatalf("InstallGameTo: %v", err)
 	}
 	e.waitJob(t, j.ID, jobs.StateDone)
-	if _, err := os.Stat(folder); !os.IsNotExist(err) {
-		t.Fatalf("job's install folder still there: %v", err)
+	if _, err := os.Stat(filepath.Dir(folder)); !os.IsNotExist(err) {
+		t.Fatalf("job's install folder or its new parent still there: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(clientPrefix(t, e), "drive_c", "echo-client", "games", "tiny", "game.sh")); err != nil {
 		t.Fatalf("client-owned game.sh: %v", err)

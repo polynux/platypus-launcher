@@ -160,6 +160,9 @@ type Queue struct {
 	cleanupAfter time.Duration
 	discarding   map[string]bool
 	cleanupWake  chan struct{}
+	// created holds, by job id, the topmost folder prepare created for a
+	// running install (see CreatedFolder).
+	created map[string]string
 	// updateWindow holds queued updates until it opens (issue #207);
 	// windowTimer is the single wake-up scheduled for the next opening.
 	updateWindow settings.UpdateWindow
@@ -408,11 +411,33 @@ func (q *Queue) prepare(ctx context.Context, job types.Job) error {
 		q.mu.Unlock()
 	}
 	if job.Kind == KindInstall {
+		top := ""
+		for dir := job.InstallDir; ; dir = filepath.Dir(dir) {
+			if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) || filepath.Dir(dir) == dir {
+				break
+			}
+			top = dir
+		}
 		if err := os.MkdirAll(job.InstallDir, 0o755); err != nil {
 			return err
 		}
+		q.mu.Lock()
+		if q.created == nil {
+			q.created = map[string]string{}
+		}
+		q.created[job.ID] = top
+		q.mu.Unlock()
 	}
 	return nil
+}
+
+// CreatedFolder is the topmost folder the queue created for a running
+// install's folder (the folder itself or one of its parents), or "" when
+// it was already there.
+func (q *Queue) CreatedFolder(id string) string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.created[id]
 }
 
 // SetOnInstalled registers the callback for finished installs and updates that
@@ -1045,6 +1070,7 @@ func (q *Queue) finishFrom(source, id, state, msg string) (types.Job, bool) {
 
 func (q *Queue) finish(id, state, msg string) {
 	q.mu.Lock()
+	delete(q.created, id)
 	var ended *types.Job
 	if j := q.find(id); j != nil && j.State == StateRunning {
 		end(j, state, msg)

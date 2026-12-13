@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"platypus/internal/apperr"
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
@@ -144,25 +145,20 @@ func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[stri
 
 // dropEmptyInstallDir removes a fresh install's folder when the plugin's
 // clientOwnsLocation answer says the client owns installs (protocol 1.23):
-// the queue already created it, and the client installs elsewhere. A
-// non-empty folder, or one that predates the job, is left alone; os.Remove
-// only removes empty dirs anyway.
+// the queue created it, and the client installs elsewhere. It removes the
+// folders the queue created for this job, up from the install folder,
+// while they are empty; anything that was there before stays.
 func (a *App) dropEmptyInstallDir(j types.Job) {
-	if j.Kind != jobs.KindInstall || j.InstallDir == "" {
+	top := a.jobs.CreatedFolder(j.ID)
+	if j.Kind != jobs.KindInstall || top == "" {
 		return
 	}
-	st, err := os.Stat(j.InstallDir)
-	if err != nil || !st.IsDir() {
-		return
+	for dir := j.InstallDir; ; dir = filepath.Dir(dir) {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) > 0 || os.Remove(dir) != nil || dir == top {
+			return
+		}
 	}
-	if st.ModTime().Before(time.UnixMilli(j.CreatedAt)) {
-		return
-	}
-	entries, err := os.ReadDir(j.InstallDir)
-	if err != nil || len(entries) > 0 {
-		return
-	}
-	_ = os.Remove(j.InstallDir)
 }
 
 // installing the latest while the UI says the game is pinned.

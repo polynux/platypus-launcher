@@ -129,3 +129,18 @@ func TestClientLaunchGamesAreNotOutsideFolder(t *testing.T) {
 		t.Fatalf("direct-launch game %q is not outside the folder guard: %+v", g.InstallDir, g)
 	}
 }
+
+// A wine-client plugin's client installs the games it owns inside the
+// client prefix: they aren't outside the plugin's folders.
+func TestClientPrefixGamesAreNotOutsideFolder(t *testing.T) {
+	prefix := "/home/user/.local/share/platypus/clients/ubisoft"
+	s := NewPlugin(plugins.NewManager(plugins.Options{}), plugins.Plugin{}, func() []string { return []string{"/home/user/Games/ubisoft"} }).WithClientPrefix(prefix)
+	lib := plugins.LibraryGame{ID: "635", Installed: true, InstallPath: prefix + "/pfx/drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Game"}
+	if g := s.toGame(lib, s.installFolders()); g.OutsideFolder {
+		t.Fatalf("client-owned game %q is outside the folder guard", g.InstallDir)
+	}
+	lib.InstallPath = "/home/user/Elsewhere/Game"
+	if g := s.toGame(lib, s.installFolders()); !g.OutsideFolder {
+		t.Fatalf("game %q outside both folders is not flagged", g.InstallDir)
+	}
+}
