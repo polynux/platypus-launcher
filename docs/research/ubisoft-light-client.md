@@ -253,6 +253,7 @@ Where the payload comes from (cached shell bundles `overlay/default/assets/index
   `{myGameId, myExeIndex, myLaunchSource, myIsLaunchedWithGamepad}`. The same file sends `QueryGetGameStartArguments {myGameId, myRequestId}`.
 - Downloads use a numeric `myDownloadTriggerInfo.myInitiator`: Unknown 0, BrandedInstaller 1, LaunchProtocol 2,
   InstallProtocol 3, InstallProtocolRetail 4, BetaClient 5, XboxApp 6.
+
 ### Stopping the client
 
 - `MessageShutdown` (no payload) quits cleanly: "Received shutdown message (quit), returnCode: 0", all processes gone in 5–8 s.
