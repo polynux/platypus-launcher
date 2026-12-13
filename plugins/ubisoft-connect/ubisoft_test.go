@@ -5,7 +5,7 @@
 // executable are synthetic fixtures in a temp prefix, encoded here by hand
 // from docs/research/ubisoft-library-format.md. No network, no Wine, no
 // Ubisoft account, no real Ubisoft file.
-package ubisoft_test
+package main_test
 
 import (
 	"bytes"

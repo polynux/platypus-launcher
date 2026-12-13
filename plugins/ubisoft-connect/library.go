@@ -1,0 +1,845 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// The client's on-disk library state in the prefix (issue #192, written
+// clean-room from docs/research/ubisoft-library-format.md): the product
+// catalogue `AppData/Local/Ubisoft Game Launcher/cache/configuration/configurations`,
+// the account's `cache/ownership/<userId>`, and the install records in
+// Wine's `system.reg`
+// (`HKLM\Software\Wow6432Node\Ubisoft\Launcher\Installs\<id>\InstallDir`,
+// plus the unredirected key). All of it is read-only. Owned, launchable games
+// are listed; DLC/add-ons and other stores' copies are filtered out;
+// installed ones carry the registry path. When the caches are missing,
+// encrypted (the 2026 `.vdat` container) or unreadable, the plugin answers
+// one clear status instead of a per-call error.
+
+const (
+	maxCacheBytes   = 32 << 20 // a real configurations file is a few MB
+	maxRegBytes     = 32 << 20 // system.reg is ~1 MB in a normal prefix
+	maxCacheRecords = 50000
+)
+
+// layouts are the Wine and Proton prefix layouts, probed in this order.
+var layouts = []string{"drive_c", "pfx/drive_c"}
+
+var installsRE = regexp.MustCompile(`(?i)^software\\(wow6432node\\)?ubisoft\\launcher\\installs\\([0-9]+)$`)
+
+var (
+	cacheMu sync.Mutex
+	// warnedVdat: the .vdat detail is logged once per process, not per
+	// library.list call.
+	warnedVdat bool
+	// Stat-keyed parse caches: the library (a few MB of protobuf/YAML) and
+	// the install registry (read by the 2 s clientStatus polls and the job
+	// watch).
+	libraryCache  = map[string]libraryEntry{}
+	installsCache = map[string]installsEntry{}
+)
+
+type libraryEntry struct {
+	stamp string
+	lib   library
+}
+
+type installsEntry struct {
+	stamp    string
+	installs map[string]string
+}
+
+// drives are the Wine and Proton drive layouts under the prefix, in probe
+// order.
+func drives(prefix string) []string {
+	out := make([]string, len(layouts))
+	for i, lay := range layouts {
+		out[i] = pyJoin(prefix, lay)
+	}
+	return out
+}
+
+func isFile(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+func isDir(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
+// listDir is the folder's entry names, sorted; none when it can't be read.
+func listDir(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names
+}
+
+// existingDrive is the first drive layout that exists, else the Wine one.
+func existingDrive(prefix string) string {
+	for _, d := range drives(prefix) {
+		if isDir(d) {
+			return d
+		}
+	}
+	return pyJoin(prefix, layouts[0])
+}
+
+// The client's caches are protobuf containers of bounded varint/
+// length-delimited fields (docs/research/ubisoft-library-format.md §§2-3).
+// The walker below refuses truncated or oversized input instead of reading
+// past it, and every caller turns a refusal into the one "unreadable" state.
+
+var errMalformed = errors.New("malformed cache")
+
+// pbVarint is one base-128 varint at i and the index after it. A varint
+// longer than ten bytes, or past 64 bits, is malformed.
+func pbVarint(buf []byte, i int) (uint64, int, error) {
+	var value uint64
+	for shift := uint(0); ; shift += 7 {
+		if i >= len(buf) || shift > 63 {
+			return 0, i, errMalformed
+		}
+		b := buf[i]
+		i++
+		if shift == 63 && b&0x7f > 1 {
+			return 0, i, errMalformed
+		}
+		value |= uint64(b&0x7f) << shift
+		if b&0x80 == 0 {
+			return value, i, nil
+		}
+	}
+}
+
+// pbField is one protobuf field: a varint (isInt, val) or length-delimited
+// bytes (data).
+type pbField struct {
+	num   uint64
+	isInt bool
+	val   uint64
+	data  []byte
+}
+
+// pbWalk calls fn for each varint and length-delimited field in buf, in
+// order, until fn returns false. Fixed-width fields are skipped: the
+// client's caches use no packed fixed-width fields. A truncated or malformed
+// field met before fn stops is an error.
+func pbWalk(buf []byte, fn func(pbField) bool) error {
+	i := 0
+	for i < len(buf) {
+		key, next, err := pbVarint(buf, i)
+		if err != nil {
+			return err
+		}
+		i = next
+		num, wire := key>>3, key&7
+		if num == 0 {
+			return errMalformed
+		}
+		switch wire {
+		case 0:
+			value, next, err := pbVarint(buf, i)
+			if err != nil {
+				return err
+			}
+			i = next
+			if !fn(pbField{num: num, isInt: true, val: value}) {
+				return nil
+			}
+		case 2:
+			size, next, err := pbVarint(buf, i)
+			if err != nil {
+				return err
+			}
+			i = next
+			if size > uint64(len(buf)-i) {
+				return errMalformed
+			}
+			data := buf[i : i+int(size)]
+			i += int(size)
+			if !fn(pbField{num: num, data: data}) {
+				return nil
+			}
+		case 1:
+			if len(buf)-i < 8 {
+				return errMalformed
+			}
+			i += 8
+		case 5:
+			if len(buf)-i < 4 {
+				return errMalformed
+			}
+			i += 4
+		default:
+			return errMalformed
+		}
+	}
+	return nil
+}
+
+// product is one catalogue record: the product id and its YAML config.
+type product struct {
+	id   uint64
+	yaml string
+}
+
+// parseConfigurations is the records of a `configurations` payload.
+// ConfigurationCache's repeated field 1 holds one Configuration per product:
+// field 1 product id, field 2 uplay id, field 3 the YAML blob.
+func parseConfigurations(data []byte) ([]product, error) {
+	var out []product
+	var inner error
+	err := pbWalk(data, func(f pbField) bool {
+		if f.num != 1 || f.isInt {
+			return true
+		}
+		var id uint64
+		text := ""
+		inner = pbWalk(f.data, func(s pbField) bool {
+			if s.num == 1 && s.isInt {
+				id = s.val
+			} else if s.num == 3 && !s.isInt {
+				text = decodeUTF8(s.data)
+			}
+			return true
+		})
+		if inner != nil {
+			return false
+		}
+		if id != 0 && text != "" {
+			out = append(out, product{id, text})
+			if len(out) >= maxCacheRecords {
+				return false
+			}
+		}
+		return true
+	})
+	if err == nil {
+		err = inner
+	}
+	return out, err
+}
+
+// packedIDs adds the non-zero varints of a packed uint32 list to owned.
+func packedIDs(buf []byte, owned map[uint64]bool) error {
+	for i := 0; i < len(buf); {
+		id, next, err := pbVarint(buf, i)
+		if err != nil {
+			return err
+		}
+		i = next
+		if id != 0 {
+			owned[id] = true
+		}
+	}
+	return nil
+}
+
+// parseOwnership is the product ids an `ownership/<userId>` payload says the
+// account owns. OwnershipCache: field 1 is one OwnedGame per product (product
+// id in field 1), field 2 the same set as plain/packed uint32 ids. Field 3
+// (visible or installable) is a superset that includes add-ons, so it is not
+// read on its own.
+func parseOwnership(data []byte) (map[uint64]bool, error) {
+	owned := map[uint64]bool{}
+	var inner error
+	err := pbWalk(data, func(f pbField) bool {
+		switch {
+		case f.num == 1 && !f.isInt:
+			if pbWalk(f.data, func(s pbField) bool {
+				if s.num == 1 && s.isInt && s.val != 0 {
+					owned[s.val] = true
+				}
+				return true
+			}) == nil {
+				return true
+			}
+			// Not an OwnedGame list: read it as packed ids.
+			inner = packedIDs(f.data, owned)
+		case f.num == 2 && f.isInt && f.val != 0:
+			owned[f.val] = true
+		case f.num == 2 && !f.isInt:
+			inner = packedIDs(f.data, owned)
+		}
+		return inner == nil
+	})
+	if err == nil {
+		err = inner
+	}
+	return owned, err
+}
+
+func yamlValue(text string) string {
+	text = pyStrip(text)
+	if len(text) >= 2 && text[0] == text[len(text)-1] && (text[0] == '"' || text[0] == '\'') {
+		return text[1 : len(text)-1]
+	}
+	if cut := strings.Index(text, " #"); cut >= 0 {
+		text = pyRStrip(text[:cut])
+	}
+	return text
+}
+
+// hints is what the library needs from one product's YAML config.
+type hints struct {
+	title      string
+	ulc        bool
+	thirdParty bool
+	exe        string
+}
+
+// configHints reads one product's YAML config. A deliberately small key
+// scanner, not a YAML parser: it follows the `root:` block by indentation
+// and reads only the keys the library needs
+// (docs/research/ubisoft-library-format.md §2). exe is the basename of the
+// first `start_game` executable. -1 is an unset indent.
+func configHints(text string) hints {
+	var h hints
+	identifier := ""
+	inRoot := false
+	childIndent, installerIndent, startIndent, execIndent := -1, -1, -1, -1
+	for _, raw := range splitLines(text) {
+		line := strings.TrimRight(raw, "\r")
+		stripped := pyStrip(line)
+		if stripped == "" || strings.HasPrefix(stripped, "#") {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if indent == 0 {
+			inRoot = stripped == "root:"
+			childIndent, installerIndent, startIndent, execIndent = -1, -1, -1, -1
+			continue
+		}
+		if !inRoot {
+			continue
+		}
+		if childIndent < 0 && !strings.HasPrefix(stripped, "-") {
+			childIndent = indent
+		}
+		key, rest, _ := strings.Cut(stripped, ":")
+		key = pyStrip(key)
+		value := pyStrip(rest)
+		if installerIndent >= 0 {
+			if indent <= installerIndent {
+				installerIndent = -1
+			} else if key == "game_identifier" && identifier == "" {
+				identifier = yamlValue(value)
+			}
+		}
+		if startIndent >= 0 {
+			switch {
+			case indent <= startIndent:
+				startIndent, execIndent = -1, -1
+			case key == "executables":
+				execIndent = indent
+			case execIndent >= 0:
+				// The list items sit either below the key or at its own
+				// indent ("executables:" then "- path:"); the first
+				// relative path in the block is the game executable (an
+				// updater entry may follow it).
+				if indent <= execIndent && !strings.HasPrefix(stripped, "- ") {
+					execIndent = -1
+				} else if key == "relative" && h.exe == "" {
+					h.exe = pyBase(strings.ReplaceAll(yamlValue(value), `\`, "/"))
+				}
+			}
+		}
+		if indent != childIndent || strings.HasPrefix(stripped, "-") {
+			continue
+		}
+		startIndent, execIndent = -1, -1
+		switch key {
+		case "name":
+			h.title = yamlValue(value)
+		case "is_ulc":
+			switch strings.ToLower(yamlValue(value)) {
+			case "yes", "true", "on", "y", "1":
+				h.ulc = true
+			default:
+				h.ulc = false
+			}
+		case "third_party_platform":
+			h.thirdParty = true
+		case "installer":
+			installerIndent = indent
+		case "start_game":
+			startIndent = indent
+		}
+	}
+	if h.title == "" {
+		h.title = identifier
+	}
+	return h
+}
+
+// regQuoted is one .reg quoted string at the start of text (\\, \", \n, \r
+// and \t unescaped) and the text after its closing quote.
+func regQuoted(text string) (string, string, bool) {
+	if !strings.HasPrefix(text, `"`) {
+		return "", text, false
+	}
+	var sb strings.Builder
+	for i := 1; i < len(text); {
+		c := text[i]
+		if c == '\\' && i+1 < len(text) {
+			switch next := text[i+1]; next {
+			case 'n':
+				sb.WriteByte('\n')
+			case 'r':
+				sb.WriteByte('\r')
+			case 't':
+				sb.WriteByte('\t')
+			default:
+				sb.WriteByte(next)
+			}
+			i += 2
+			continue
+		}
+		if c == '"' {
+			return sb.String(), text[i+1:], true
+		}
+		sb.WriteByte(c)
+		i++
+	}
+	return "", text, false
+}
+
+// parseInstalls is product id -> Windows install dir from a Wine
+// `system.reg`. Only the client's own install keys count:
+// HKLM\Software[\Wow6432Node]\Ubisoft\Launcher\Installs\<id>. Keys and
+// strings are escaped like any .reg text (\\ and \"); the first view listed
+// wins.
+func parseInstalls(text string) map[string]string {
+	out := map[string]string{}
+	current, inKey := "", false
+	for _, raw := range splitLines(text) {
+		line := pyStrip(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			end := strings.Index(line, "]")
+			inKey = false
+			if end > 0 {
+				key := strings.ReplaceAll(line[1:end], `\\`, `\`)
+				if m := installsRE.FindStringSubmatch(key); m != nil {
+					current, inKey = m[2], true
+				}
+			}
+			continue
+		}
+		if !inKey || !strings.HasPrefix(line, `"`) {
+			continue
+		}
+		name, rest, ok := regQuoted(line)
+		if !ok {
+			continue
+		}
+		rest = pyLStrip(rest)
+		if !strings.HasPrefix(rest, "=") {
+			continue
+		}
+		value, _, ok := regQuoted(pyLStrip(rest[1:]))
+		if name == "InstallDir" && ok && value != "" {
+			if _, seen := out[current]; !seen {
+				out[current] = value
+			}
+		}
+	}
+	return out
+}
+
+// installs is the client's install registry in this prefix (stat-cached).
+func installs(prefix string) map[string]string {
+	path := pyJoin(prefix, "system.reg")
+	fi, err := os.Stat(path)
+	if err != nil {
+		return map[string]string{}
+	}
+	stamp := fmt.Sprintf("%d\x00%d", fi.ModTime().UnixNano(), fi.Size())
+	cacheMu.Lock()
+	hit, ok := installsCache[prefix]
+	cacheMu.Unlock()
+	if ok && hit.stamp == stamp {
+		return hit.installs
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return map[string]string{}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxRegBytes))
+	f.Close()
+	if err != nil {
+		return map[string]string{}
+	}
+	parsed := parseInstalls(decodeUTF8(data))
+	cacheMu.Lock()
+	installsCache[prefix] = installsEntry{stamp, parsed}
+	cacheMu.Unlock()
+	return parsed
+}
+
+// installDir is the Windows install dir the client recorded for app, or "".
+func installDir(prefix, app string) string {
+	return installs(prefix)[app]
+}
+
+// windowsPath is the Linux path of a registry Windows path, or "" if
+// unmappable (no drive, a ".." part, or an unmapped drive letter).
+func windowsPath(prefix, winpath string) string {
+	text := strings.ReplaceAll(winpath, "/", `\`)
+	drive, rest, ok := strings.Cut(text, ":")
+	if !ok || len([]rune(drive)) != 1 {
+		return ""
+	}
+	var parts []string
+	for _, part := range strings.Split(rest, `\`) {
+		switch part {
+		case "":
+		case "..":
+			return ""
+		case ".":
+		default:
+			parts = append(parts, part)
+		}
+	}
+	var base string
+	if strings.ToUpper(drive) == "C" {
+		base = existingDrive(prefix)
+	} else {
+		// Wine drive letters are the prefix's own dosdevices mappings (Z:
+		// is / by default), so the result is a host path outside the
+		// prefix: that is where the client really installed the game.
+		link, err := filepath.Abs(pyJoin(prefix, "dosdevices", strings.ToLower(drive)+":"))
+		if err != nil {
+			return ""
+		}
+		if base, err = filepath.EvalSymlinks(link); err != nil || !isDir(base) {
+			return ""
+		}
+	}
+	return pyJoin(base, parts...)
+}
+
+// launcherRoots are the `Ubisoft Game Launcher` folders a prefix may hold,
+// users first.
+func launcherRoots(prefix string) []string {
+	var roots []string
+	for _, drive := range drives(prefix) {
+		users := pyJoin(drive, "users")
+		for _, name := range listDir(users) {
+			roots = append(roots, pyJoin(users, name, "AppData", "Local", "Ubisoft Game Launcher"))
+		}
+		roots = append(roots, pyJoin(drive, "Program Files (x86)", "Ubisoft", "Ubisoft Game Launcher"))
+	}
+	return roots
+}
+
+// cacheSet is the cache files of one launcher root; empty when absent.
+type cacheSet struct {
+	root, config, vdat string
+	own, ownVdat       []string
+}
+
+func cacheFiles(root string) cacheSet {
+	configDir := pyJoin(root, "cache", "configuration")
+	set := cacheSet{root: root}
+	if p := pyJoin(configDir, "configurations"); isFile(p) {
+		set.config = p
+	}
+	if p := pyJoin(configDir, "configurations.vdat"); isFile(p) {
+		set.vdat = p
+	}
+	ownDir := pyJoin(root, "cache", "ownership")
+	for _, name := range listDir(ownDir) {
+		path := pyJoin(ownDir, name)
+		if !isFile(path) {
+			continue
+		}
+		if strings.HasSuffix(name, ".vdat") {
+			set.ownVdat = append(set.ownVdat, path)
+		} else {
+			set.own = append(set.own, path)
+		}
+	}
+	return set
+}
+
+// cacheState is the cache files of the first launcher root that has a
+// catalogue.
+func cacheState(prefix string) cacheSet {
+	for _, root := range launcherRoots(prefix) {
+		if set := cacheFiles(root); set.config != "" || set.vdat != "" {
+			return set
+		}
+	}
+	return cacheSet{}
+}
+
+// cacheStamp is the identity of the cache files now: it changes when the
+// client rewrites them, which is what the install watch and the parse cache
+// key on.
+func cacheStamp(prefix string) string {
+	set := cacheState(prefix)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%s\x00%s\x00%s", set.root, set.config, set.vdat)
+	paths := append([]string{set.config, set.vdat}, set.own...)
+	for _, path := range append(paths, set.ownVdat...) {
+		if path == "" {
+			continue
+		}
+		if fi, err := os.Stat(path); err == nil {
+			fmt.Fprintf(&sb, "\x00%s\x00%d\x00%d", path, fi.Size(), fi.ModTime().UnixNano())
+		} else {
+			fmt.Fprintf(&sb, "\x00%s\x00-\x00-", path)
+		}
+	}
+	return sb.String()
+}
+
+// readCache is the file's bytes, refusing a file over the cap.
+func readCache(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxCacheBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxCacheBytes {
+		return nil, errors.New("cache file too large")
+	}
+	return data, nil
+}
+
+// vdatInfo is the (version, scheme) of an encrypted `versioned_storage`
+// envelope. Detection only, never decryption: the 2026 client wraps the
+// cache in this container and keeps the AES-256-GCM key DPAPI-protected
+// outside the prefix (docs/research/ubisoft-library-format.md §5).
+func vdatInfo(data []byte) (version, scheme string, ok bool) {
+	failed := false
+	err := pbWalk(data, func(f pbField) bool {
+		if f.num != 1 || f.isInt {
+			return true
+		}
+		err := pbWalk(f.data, func(s pbField) bool {
+			if s.num != 1 || s.isInt {
+				return true
+			}
+			version, scheme = "0", "-1"
+			err := pbWalk(s.data, func(h pbField) bool {
+				if h.num == 1 && h.isInt {
+					version = strconv.FormatUint(h.val, 10)
+				} else if h.num == 2 && !h.isInt {
+					if pbWalk(h.data, func(c pbField) bool {
+						if c.num == 1 && c.isInt {
+							scheme = strconv.FormatUint(c.val, 10)
+						}
+						return true
+					}) != nil {
+						failed = true
+						return false
+					}
+				}
+				return true
+			})
+			if err != nil {
+				failed = true
+			}
+			ok = !failed
+			return false
+		})
+		if err != nil {
+			failed = true
+		}
+		return !failed && !ok
+	})
+	if err != nil || failed {
+		return "", "", false
+	}
+	return version, scheme, ok
+}
+
+// warnVdat logs the .vdat detail once (the user-facing state is the same
+// hint).
+func warnVdat(path string) {
+	cacheMu.Lock()
+	if warnedVdat {
+		cacheMu.Unlock()
+		return
+	}
+	warnedVdat = true
+	cacheMu.Unlock()
+	detail := ""
+	if data, err := readCache(path); err == nil {
+		if version, scheme, ok := vdatInfo(data); ok {
+			detail = " (envelope version " + version + ", encryption scheme " + scheme + ")"
+		}
+	}
+	logf("warning", "the Ubisoft Connect cache is encrypted (.vdat)"+detail+
+		": Platypus can't read the library from it")
+}
+
+// game is one library.list entry.
+type game struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Installed   bool   `json:"installed"`
+	Installable bool   `json:"installable"`
+	InstallPath string `json:"installPath,omitempty"`
+}
+
+// library is what the client's caches say: the owned launchable games, or
+// unreadable, and each game's exe name (the launch find).
+type library struct {
+	games      []game
+	unreadable bool
+	exes       map[string]string
+}
+
+var unreadable = library{games: []game{}, unreadable: true, exes: map[string]string{}}
+
+// readLibrary reads the client's caches (stat-cached). Missing, encrypted or
+// garbage caches all answer unreadable; a cache that parses with nothing
+// owned answers no games: the account simply has none.
+func readLibrary(prefix string) library {
+	stamp := cacheStamp(prefix)
+	cacheMu.Lock()
+	hit, ok := libraryCache[prefix]
+	cacheMu.Unlock()
+	if ok && hit.stamp == stamp {
+		return hit.lib
+	}
+	lib := parseLibrary(prefix)
+	cacheMu.Lock()
+	libraryCache[prefix] = libraryEntry{stamp, lib}
+	cacheMu.Unlock()
+	return lib
+}
+
+func parseLibrary(prefix string) library {
+	set := cacheState(prefix)
+	if set.config == "" {
+		if set.vdat != "" {
+			warnVdat(set.vdat)
+		} else if len(set.ownVdat) > 0 {
+			warnVdat(set.ownVdat[0])
+		}
+		return unreadable
+	}
+	if len(set.own) == 0 {
+		return unreadable
+	}
+	data, err := readCache(set.config)
+	if err != nil {
+		return unreadable
+	}
+	configs, err := parseConfigurations(data)
+	if err != nil || len(configs) == 0 {
+		return unreadable
+	}
+	owned := map[uint64]bool{}
+	parsed := false
+	for _, path := range set.own {
+		data, err := readCache(path)
+		if err != nil {
+			continue
+		}
+		ids, err := parseOwnership(data)
+		if err != nil {
+			continue // a stale/garbage sidecar must not hide the others
+		}
+		for id := range ids {
+			owned[id] = true
+		}
+		parsed = true
+	}
+	if !parsed {
+		return unreadable
+	}
+	installed := installs(prefix)
+	lib := library{games: []game{}, exes: map[string]string{}}
+	seen := map[uint64]bool{}
+	for _, p := range configs {
+		if !owned[p.id] || seen[p.id] {
+			continue
+		}
+		seen[p.id] = true
+		h := configHints(p.yaml)
+		if h.ulc || h.thirdParty || h.exe == "" {
+			continue
+		}
+		id := strconv.FormatUint(p.id, 10)
+		g := game{ID: id, Title: h.title, Installable: true}
+		if g.Title == "" {
+			g.Title = "Ubisoft " + id
+		}
+		if win := installed[id]; win != "" {
+			g.Installed = true
+			g.InstallPath = windowsPath(prefix, win)
+		}
+		lib.exes[id] = h.exe
+		lib.games = append(lib.games, g)
+	}
+	sort.SliceStable(lib.games, func(i, j int) bool {
+		return caseFold(lib.games[i].Title) < caseFold(lib.games[j].Title)
+	})
+	return lib
+}
+
+// libraryList answers the owned games from the client's caches (issue
+// #192). A cache that is missing, encrypted or unreadable answers the one
+// localized status the library shows, not a per-call error.
+func libraryList(params) (any, error) {
+	prefix := rememberedPrefix()
+	if prefix == "" {
+		return nil, needsClient()
+	}
+	lib := readLibrary(prefix)
+	if lib.unreadable {
+		return nil, needsClient()
+	}
+	return map[string]any{"games": lib.games}, nil
+}
+
+// gameDetails has no metadata source: a known game answers {}, an unknown
+// id errors.
+func gameDetails(p params) (any, error) {
+	app, err := p.required("id")
+	if err != nil {
+		return nil, err
+	}
+	prefix := rememberedPrefix()
+	if prefix == "" {
+		return nil, needsClient()
+	}
+	lib := readLibrary(prefix)
+	if lib.unreadable {
+		return nil, needsClient()
+	}
+	for _, g := range lib.games {
+		if g.ID == app {
+			return struct{}{}, nil
+		}
+	}
+	return nil, errorf(-32000, app+" is unknown to the Ubisoft library")
+}
