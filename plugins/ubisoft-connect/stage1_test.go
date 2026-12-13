@@ -972,3 +972,31 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(data)
 }
+
+// "Arrêter" on a stage-1 launch: the core stops the isolated run, the game
+// with it. The run closing ends the launch: its status goes idle, and the
+// plugin sends the client nothing more (no shutdown, no second stop).
+func TestStage1StopEndsTheLaunch(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": false}, nil)
+	since := time.Now().Unix()
+	status := func() string {
+		var st struct {
+			State string `json:"state"`
+		}
+		call(t, sess, "game.clientStatus", map[string]any{"id": "635", "since": since}, &st)
+		return st.State
+	}
+	fc.login("r1", "")
+	fc.waitSend("MessagePlayGame")
+	fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
+	fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
+	waitFor(t, "clientStatus running", 10*time.Second, func() bool { return status() == "running" })
+	fc.state("r1", "closed", "")
+	waitFor(t, "clientStatus idle", 10*time.Second, func() bool { return status() == "idle" })
+	time.Sleep(300 * time.Millisecond)
+	if _, stops := fc.counts(); fc.sendCount("MessageShutdown") != 0 || stops != 0 {
+		t.Fatalf("after the core stopped the run: %v, %d stops", fc.sendNames(), stops)
+	}
+}

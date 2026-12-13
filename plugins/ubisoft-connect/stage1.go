@@ -871,6 +871,9 @@ func (r *s1Run) play() error {
 		}, nil)
 		switch errKind(err) {
 		case "closed":
+			// The client quit, or the core stopped the run ("Arrêter"),
+			// the game with it.
+			setLaunchStatus(app, "idle", "")
 			return nil
 		case "":
 		default:
