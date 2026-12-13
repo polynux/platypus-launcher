@@ -4,14 +4,18 @@
 // adapter's library and wine-client launch, and the client.setup, clientRun
 // and client.openSpec validators. Fixtures are the synthetic caches of
 // ubisoft_test.go in a temp prefix and a loopback installer. No network, no
-// Wine, no Ubisoft account.
+// Wine, no Ubisoft account. Over 1.26 (stage 1) the isolated answers
+// validate with their isolation; the isolation tools are stand-ins on PATH
+// the plugin only looks for.
 package main_test
 
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,9 +27,10 @@ import (
 
 func TestConformanceUbisoft(t *testing.T) {
 	testenv.RequireSlow(t)
-	data := fakeInstaller()
-	srv, _ := pinServer(t, data)
-	sess := suite(pinEnv(srv, data)).Handshake(t)
+	env, tools := stage1Env(t, nil)
+	s := suite(env)
+	s.FakeCLI = tools
+	sess := s.Handshake(t)
 	dir, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +139,50 @@ func TestConformanceUbisoft(t *testing.T) {
 		t.Fatalf("client.openSpec = %+v, %v, want the client with no args", o, err)
 	}
 
+	// Over 1.26, with isolation available and the prefix ready (upc.exe,
+	// user.reg), install and launch ask for the hidden isolated upc.exe
+	// and validate with their bridge; the open stays the visible client.
+	call(t, sess, "initialize", map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
+	if init.Protocol != "1.26" {
+		t.Fatalf("protocol = %q, want 1.26", init.Protocol)
+	}
+	plantClient(t, prefix, "drive_c", "upc.exe")
+	if err := os.WriteFile(filepath.Join(prefix, "user.reg"), []byte(stage1UserReg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantUpc := filepath.Join(filepath.Dir(wantExe), "upc.exe")
+	var rawInstall json.RawMessage
+	call(t, sess, "game.install", map[string]any{"id": "636", "jobId": "install-iso"}, &rawInstall)
+	noBareDevTools(t, "game.install", rawInstall)
+	var iso plugins.InstallAnswer
+	if err := json.Unmarshal(rawInstall, &iso); err != nil || iso.ClientRun == nil {
+		t.Fatalf("game.install = %s, want a clientRun", rawInstall)
+	}
+	isoRun, err := stores.ValidateClientRun(*iso.ClientRun, man, folders, prefix)
+	if err != nil {
+		t.Fatalf("isolated clientRun refused by the core: %v", err)
+	}
+	if isoRun.Exe != wantUpc || isoRun.Isolation == nil || isoRun.Isolation.Bridge == nil {
+		t.Errorf("isolated clientRun = %+v, want %s with its bridge", isoRun, wantUpc)
+	}
+	call(t, sess, "job.cancel", map[string]any{"jobId": "install-iso"}, nil)
+	var rawLaunch json.RawMessage
+	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": true}, &rawLaunch)
+	noBareDevTools(t, "game.launchSpec", rawLaunch)
+	isoLaunch, err := store.Launch(ctx, game, true)
+	if err != nil || isoLaunch.Client == nil || isoLaunch.Client.Wine == nil {
+		t.Fatalf("isolated launch = %+v, %v, want a wine-client launch", isoLaunch, err)
+	}
+	if w := isoLaunch.Client.Wine; w.Exe != wantUpc || w.Isolation == nil || w.Isolation.Bridge == nil {
+		t.Errorf("isolated wine launch = %+v, want %s with its bridge", w, wantUpc)
+	}
+	var rawOpen json.RawMessage
+	call(t, sess, "client.openSpec", map[string]any{"prefix": prefix}, &rawOpen)
+	noBareDevTools(t, "client.openSpec", rawOpen)
+	if strings.Contains(string(rawOpen), "isolation") {
+		t.Errorf("client.openSpec = %s, want the visible client (where the user signs in)", rawOpen)
+	}
+
 	// clientStatus answers only the protocol's states.
 	var status struct {
 		State string `json:"state"`
@@ -148,5 +197,22 @@ func TestConformanceUbisoft(t *testing.T) {
 		if !slices.Contains([]string{"idle", "updating", "launching", "signin"}, status.State) || status.Label == "" {
 			t.Errorf("clientStatus %s = %s, want a protocol state with a label", app, raw)
 		}
+	}
+}
+
+// noBareDevTools fails when an answer passes the client's DevTools flag
+// without isolation: the DevTools port must never be on the host network.
+func noBareDevTools(t *testing.T, what string, raw json.RawMessage) {
+	t.Helper()
+	var spec struct {
+		Isolation *plugins.ClientIsolation `json:"isolation"`
+		ClientRun *struct {
+			Isolation *plugins.ClientIsolation `json:"isolation"`
+		} `json:"clientRun"`
+	}
+	_ = json.Unmarshal(raw, &spec)
+	isolated := spec.Isolation != nil || (spec.ClientRun != nil && spec.ClientRun.Isolation != nil)
+	if strings.Contains(string(raw), "-upc_enable_dev_ui_tools") && !isolated {
+		t.Errorf("%s = %s passes the DevTools flag without isolation", what, raw)
 	}
 }
