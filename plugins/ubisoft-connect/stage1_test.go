@@ -1,0 +1,741 @@
+// Stage-1 state-machine tests (issue #217, protocol 1.26): the built plugin
+// through the real plugin path, with this file playing the core's side of
+// the page bridge. The bridge traffic is synthetic: message names from
+// docs/research/ubisoft-light-client.md, payloads made up here (no real
+// capture, no ticket, no account). No namespace, no Wine, no network: the
+// isolation tools the plugin looks for are stand-ins on PATH it never runs.
+package main_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"platypus/internal/plugins"
+	"platypus/internal/plugtest"
+)
+
+// sentMsg is one message the plugin sent the client through __pbSend.
+type sentMsg struct {
+	Name    string
+	Payload map[string]any
+}
+
+type seenNote struct {
+	Method string
+	Params json.RawMessage
+}
+
+type outNote struct {
+	method string
+	params any
+}
+
+// fakeCore answers the plugin's bridge requests as the core would and
+// records everything the plugin sent. Its notifications reach the plugin
+// in order, from one goroutine.
+type fakeCore struct {
+	t    *testing.T
+	sess *plugtest.Session
+
+	outMu   sync.Mutex
+	out     chan outNote
+	outShut bool
+
+	mu     sync.Mutex
+	notes  []seenNote
+	sends  []sentMsg
+	taken  map[string]int // sends already matched by waitSend, by name
+	swaps  int
+	stops  int
+	silent map[string]bool // __pbSend names the core never answers
+	runs   map[string]bool // runs closed by a stop
+}
+
+func newFakeCore(t *testing.T) *fakeCore {
+	return &fakeCore{t: t, out: make(chan outNote, 256), taken: map[string]int{},
+		silent: map[string]bool{}, runs: map[string]bool{}}
+}
+
+func (fc *fakeCore) start(sess *plugtest.Session) {
+	fc.sess = sess
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := range fc.out {
+			_ = sess.Notify(n.method, n.params)
+		}
+	}()
+	fc.t.Cleanup(func() {
+		fc.outMu.Lock()
+		fc.outShut = true
+		close(fc.out)
+		fc.outMu.Unlock()
+		<-done
+	})
+}
+
+// send queues one notification for the plugin; none once the test ended
+// (the plugin may still be talking while the session closes).
+func (fc *fakeCore) send(method string, params any) {
+	fc.outMu.Lock()
+	defer fc.outMu.Unlock()
+	if !fc.outShut {
+		fc.out <- outNote{method, params}
+	}
+}
+
+func (fc *fakeCore) onNotify(method string, params json.RawMessage) {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	fc.notes = append(fc.notes, seenNote{method, params})
+	var req struct {
+		CallID   string            `json:"callId"`
+		Run      string            `json:"run"`
+		Function string            `json:"function"`
+		Args     []json.RawMessage `json:"args"`
+	}
+	_ = json.Unmarshal(params, &req)
+	switch method {
+	case "client.bridgeCall":
+		if req.Function == "__pbSend" && len(req.Args) >= 2 {
+			var msg sentMsg
+			_ = json.Unmarshal(req.Args[0], &msg.Name)
+			_ = json.Unmarshal(req.Args[1], &msg.Payload)
+			fc.sends = append(fc.sends, msg)
+			if fc.silent[msg.Name] {
+				return
+			}
+		}
+		fc.send("client.bridgeResult", map[string]any{"callId": req.CallID, "value": nil})
+	case "client.bridgeSwap":
+		fc.swaps++
+		fc.send("client.bridgeResult", map[string]any{"callId": req.CallID})
+	case "client.bridgeStop":
+		fc.stops++
+		fc.send("client.bridgeResult", map[string]any{"callId": req.CallID})
+		fc.send("client.bridgeState", map[string]any{"run": req.Run, "state": "closed"})
+	}
+}
+
+// state, event: the core's bridge notifications for a run.
+func (fc *fakeCore) state(run, state, jobID string) {
+	p := map[string]any{"run": run, "state": state}
+	if jobID != "" {
+		p["jobId"] = jobID
+	}
+	fc.send("client.bridgeState", p)
+}
+
+func (fc *fakeCore) event(run, name string, payload map[string]any) {
+	data, _ := json.Marshal(map[string]any{"d": "n", "n": name, "p": payload})
+	fc.send("client.bridgeEvent", map[string]any{"run": run, "data": string(data)})
+}
+
+// login plays a run's start: started, attached, a successful sign-in.
+func (fc *fakeCore) login(run, jobID string) {
+	fc.state(run, "started", jobID)
+	fc.state(run, "attached", jobID)
+	fc.event(run, "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": true})
+}
+
+func waitFor(t *testing.T, what string, within time.Duration, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitSend waits for the plugin's next unmatched send of name.
+func (fc *fakeCore) waitSend(name string) sentMsg {
+	fc.t.Helper()
+	var got sentMsg
+	waitFor(fc.t, "the plugin to send "+name, 10*time.Second, func() bool {
+		fc.mu.Lock()
+		defer fc.mu.Unlock()
+		n := 0
+		for _, s := range fc.sends {
+			if s.Name == name {
+				if n == fc.taken[name] {
+					fc.taken[name]++
+					got = s
+					return true
+				}
+				n++
+			}
+		}
+		return false
+	})
+	return got
+}
+
+func (fc *fakeCore) sendCount(name string) int {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	n := 0
+	for _, s := range fc.sends {
+		if s.Name == name {
+			n++
+		}
+	}
+	return n
+}
+
+func (fc *fakeCore) counts() (swaps, stops int) {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return fc.swaps, fc.stops
+}
+
+func (fc *fakeCore) sendNames() []string {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	var out []string
+	for _, s := range fc.sends {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// logs are the plugin's log lines so far (the core keeps `log`
+// notifications in the plugin's log file).
+func (fc *fakeCore) logs() []string {
+	data, _ := os.ReadFile(fc.sess.Log)
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+// jobNotes are the plugin's notifications of one method for one job.
+func (fc *fakeCore) jobNotes(method, jobID string) []json.RawMessage {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	var out []json.RawMessage
+	for _, n := range fc.notes {
+		var p struct {
+			JobID string `json:"jobId"`
+		}
+		if n.Method == method && json.Unmarshal(n.Params, &p) == nil && p.JobID == jobID {
+			out = append(out, n.Params)
+		}
+	}
+	return out
+}
+
+func (fc *fakeCore) waitJobNote(method, jobID string) json.RawMessage {
+	fc.t.Helper()
+	var got json.RawMessage
+	waitFor(fc.t, method+" for "+jobID, 10*time.Second, func() bool {
+		notes := fc.jobNotes(method, jobID)
+		if len(notes) > 0 {
+			got = notes[len(notes)-1]
+			return true
+		}
+		return false
+	})
+	return got
+}
+
+// jobError waits for the job's job.failed and returns its error.
+func (fc *fakeCore) jobError(jobID string) string {
+	fc.t.Helper()
+	var p struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(fc.waitJobNote("job.failed", jobID), &p)
+	return p.Error
+}
+
+const stage1UserReg = "WINE REGISTRY Version 2\n;; All keys relative to \\\\User\\\\S-1-5-21-0-0-0-1000\n\n#arch=win64\n"
+
+// stage1Env is a machine where stage 1 can run: isolation tools on PATH
+// (stand-ins), user namespaces allowed, no wineserver, short timeouts.
+func stage1Env(t *testing.T, extra map[string]string) (map[string]string, map[string]string) {
+	t.Helper()
+	data := fakeInstaller()
+	srv, _ := pinServer(t, data)
+	env := pinEnv(srv, data)
+	for k, v := range map[string]string{
+		"PLATYPUS_UBISOFT_PROC_SYS":         t.TempDir(),
+		"PLATYPUS_UBISOFT_WINE_TMP":         t.TempDir(),
+		"PLATYPUS_UBISOFT_WINESERVER_GRACE": "0",
+		"PLATYPUS_UBISOFT_T_ATTACH":         "10",
+		"PLATYPUS_UBISOFT_T_LOGIN":          "3",
+		"PLATYPUS_UBISOFT_T_SWAP":           "0.05",
+		"PLATYPUS_UBISOFT_T_STEP":           "4",
+		"PLATYPUS_UBISOFT_T_CALL":           "2",
+		"PLATYPUS_UBISOFT_T_GRACE":          "1",
+		"PLATYPUS_UBISOFT_T_SHUTDOWN":       "1.5",
+		"PLATYPUS_UBISOFT_T_TERMS":          "10",
+		"PLATYPUS_UBISOFT_T_IDLE":           "10",
+		"PLATYPUS_UBISOFT_T_POLL":           "0.4",
+		"PLATYPUS_UBISOFT_T_DISK":           "3",
+		"PLATYPUS_UBISOFT_WATCH_POLL":       "0.05",
+		"PLATYPUS_UBISOFT_WATCH_TIMEOUT":    "10",
+		"PLATYPUS_UBISOFT_SIGNIN_GRACE":     "30",
+		"PLATYPUS_UBISOFT_INSTALLER_SIZE":   env["PLATYPUS_UBISOFT_INSTALLER_SIZE"],
+		"PLATYPUS_UBISOFT_INSTALLER_SHA256": env["PLATYPUS_UBISOFT_INSTALLER_SHA256"],
+		"PLATYPUS_UBISOFT_INSTALLER_URL":    env["PLATYPUS_UBISOFT_INSTALLER_URL"],
+	} {
+		env[k] = v
+	}
+	for k, v := range extra {
+		env[k] = v
+	}
+	tool := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return env, map[string]string{"unshare": tool, "pasta": tool}
+}
+
+// stage1Start runs the plugin with the fake core on a stage-1-ready
+// prefix: the client (stub and upc.exe), a user.reg, and game 635 in the
+// catalogue.
+func stage1Start(t *testing.T, extra map[string]string) (*plugtest.Session, *fakeCore, string) {
+	t.Helper()
+	env, tools := stage1Env(t, extra)
+	fc := newFakeCore(t)
+	s := suite(env)
+	s.FakeCLI = tools
+	s.OnNotify = fc.onNotify
+	sess := s.Start(t)
+	fc.start(sess)
+	prefix := filepath.Join(t.TempDir(), "client")
+	setupPrefix(t, sess, prefix)
+	plantClient(t, prefix, "drive_c", "upc.exe")
+	if err := os.WriteFile(filepath.Join(prefix, "user.reg"), []byte(stage1UserReg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plantCaches(t, prefix, [][]byte{configRecord(635, 0, gameYAML("Game", "Game.exe"))}, 635)
+	return sess, fc, prefix
+}
+
+const upcExe = `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe`
+
+var stage1Args = []string{"-uplay_silent", "-upc_enable_dev_ui_tools"}
+
+// wantStage1Run checks a clientRun answer is the isolated upc.exe.
+func wantStage1Run(t *testing.T, ans plugins.InstallAnswer) {
+	t.Helper()
+	run := ans.ClientRun
+	if run == nil || run.Exe != upcExe || !slices.Equal(run.Args, stage1Args) || !ans.ClientOwnsLocation {
+		t.Fatalf("answer = %+v, want the isolated upc.exe with %v", ans, stage1Args)
+	}
+	iso := run.Isolation
+	if iso == nil || iso.Network != "private" || iso.Bridge == nil || iso.Bridge.Port != 9222 ||
+		iso.Bridge.Target != "https://connect.cdn.ubisoft.com/overlay/" || iso.Bridge.Page == nil ||
+		iso.Bridge.Page.URL != "https://connect.cdn.ubisoft.com/overlay/platypus/min.html" ||
+		!strings.Contains(iso.Bridge.Observer, "__platypus") || iso.Bridge.Page.HTML == "" {
+		t.Fatalf("isolation = %+v, want the private network and the Ubisoft bridge", iso)
+	}
+}
+
+func payloadNum(m sentMsg, key string) float64 {
+	f, _ := m.Payload[key].(float64)
+	return f
+}
+
+// The install walks the client's own flow on the bridge page: language,
+// folder, the licence shown in Platypus and accepted only once the user
+// agreed, progress mapped onto the job, then shutdown and the on-disk
+// check. The prefix was prepared first (per-exe settings in user.reg).
+func TestStage1InstallWithLicence(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	var ans plugins.InstallAnswer
+	call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-1"}, &ans)
+	wantStage1Run(t, ans)
+	reg, err := os.ReadFile(filepath.Join(prefix, "user.reg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`[Software\\Wine\\AppDefaults\\UplayWebCore.exe\\DllOverrides]`, `"d3d11"=""`,
+		`[Software\\Wine\\AppDefaults\\upc.exe\\Direct3D]`, `"renderer"="gdi"`} {
+		if !strings.Contains(string(reg), want) {
+			t.Errorf("user.reg lacks %s:\n%s", want, reg)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "user.reg.platypus-bak")); err != nil {
+		t.Errorf("no user.reg backup: %v", err)
+	}
+
+	fc.login("r1", "install-1")
+	waitFor(t, "the bridge page swap", 10*time.Second, func() bool { s, _ := fc.counts(); return s == 1 })
+	dl := fc.waitSend("MessageDownloadGame")
+	if payloadNum(dl, "myGameId") != 635 {
+		t.Fatalf("MessageDownloadGame = %+v, want game 635", dl.Payload)
+	}
+	fc.event("r1", "MessageDownloadSetupLanguageRequired", map[string]any{"myGameId": 635, "myLanguages": []string{"de-DE", "en-US", "fr-FR"}})
+	lang := fc.waitSend("MessageDownloadSetupLanguageSelected")
+	if lang.Payload["myLanguage"] != "en-US" {
+		t.Errorf("language = %v, want en-US (the user's locale)", lang.Payload["myLanguage"])
+	}
+	fc.event("r1", "MessageDownloadSetupInstallDirRequired", map[string]any{"myGameId": 635,
+		"myRequiredDiskSpaceInBytes": 1000, "myAvailableDiskSpaceInBytes": 5000})
+	dir := fc.waitSend("MessageDownloadSetupInstallDirSelected")
+	if dir.Payload["myCreateDesktopShortcut"] != false {
+		t.Errorf("install dir answer = %+v, want no desktop shortcut", dir.Payload)
+	}
+	fc.event("r1", "MessageDownloadSetupLicensesAcceptanceRequired", map[string]any{"myGameId": 635,
+		"myLicenses": []any{map[string]any{"myIdentifier": "eula", "myVersion": 3, "myFormat": "html",
+			"myLocales": []any{map[string]any{"myLanguage": "en-US", "myText": "<p>Be &amp; nice</p>"}}}}})
+	var terms struct {
+		Terms []struct {
+			ID, Title, Version, Text string
+		} `json:"terms"`
+	}
+	_ = json.Unmarshal(fc.waitJobNote("job.terms", "install-1"), &terms)
+	if len(terms.Terms) != 1 || terms.Terms[0].ID != "eula" || terms.Terms[0].Version != "3" ||
+		terms.Terms[0].Text != "Be & nice" || terms.Terms[0].Title == "" {
+		t.Fatalf("job.terms = %+v, want the EULA as text", terms)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if fc.sendCount("MessageDownloadSetupLicensesAccepted") != 0 {
+		t.Fatal("the licence was accepted before the user agreed")
+	}
+	fc.send("job.termsAccepted", map[string]any{"jobId": "install-1"})
+	fc.waitSend("MessageDownloadSetupLicensesAccepted")
+
+	fc.event("r1", "MessageDownloadProgress", map[string]any{"myGameId": 635,
+		"myProgress": map[string]any{"myBytesDownloaded": 500, "myBytesToDownload": 1000, "mySessionBytesPerSecond": 250}})
+	var prog plugins.JobUpdate
+	_ = json.Unmarshal(fc.waitJobNote("job.progress", "install-1"), &prog)
+	if prog.Bytes != 500 || prog.Total != 1000 || prog.Speed != 250 || prog.Phase != "downloading" {
+		t.Errorf("progress = %+v, want 500/1000 at 250 B/s", prog)
+	}
+	// No push for a while: the plugin asks for the progress.
+	fc.waitSend("QueryDownloadProgress")
+	fc.event("r1", "QueryResultDownloadProgress", map[string]any{"myGameId": 635,
+		"myProgress": map[string]any{"myBytesDownloaded": 800, "myBytesToDownload": 1000}})
+	waitFor(t, "the pulled progress", 10*time.Second, func() bool {
+		notes := fc.jobNotes("job.progress", "install-1")
+		_ = json.Unmarshal(notes[len(notes)-1], &prog)
+		return prog.Bytes == 800
+	})
+
+	fc.event("r1", "MessageInstallCompleted", map[string]any{"myGameId": 635})
+	fc.waitSend("MessageShutdown")
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	fc.state("r1", "closed", "install-1")
+	fc.waitJobNote("job.done", "install-1")
+	if len(fc.jobNotes("job.failed", "install-1")) != 0 {
+		t.Fatal("the install also failed")
+	}
+	if _, stops := fc.counts(); stops != 0 {
+		t.Errorf("bridgeStop sent %d times for a client that quit", stops)
+	}
+	logs := fc.logs()
+	if !slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "sent MessageDownloadSetupLicensesAccepted") }) {
+		t.Errorf("the log doesn't name the messages sent: %q", logs)
+	}
+	for _, l := range logs {
+		if strings.Contains(l, "nice") || strings.Contains(l, "myBytes") || strings.Contains(l, "{") {
+			t.Errorf("a log line carries a payload: %q", l)
+		}
+	}
+}
+
+// Refusing the licence cancels the job: the core cancels it and stops the
+// run; the plugin never accepts the licence and says nothing more.
+func TestStage1InstallLicenceRefused(t *testing.T) {
+	sess, fc, _ := stage1Start(t, nil)
+	var ans plugins.InstallAnswer
+	call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-2"}, &ans)
+	wantStage1Run(t, ans)
+	fc.login("r1", "install-2")
+	fc.waitSend("MessageDownloadGame")
+	fc.event("r1", "MessageDownloadSetupLanguageRequired", map[string]any{"myGameId": 635, "myLanguages": []string{"en-US"}})
+	fc.waitSend("MessageDownloadSetupLanguageSelected")
+	fc.event("r1", "MessageDownloadSetupInstallDirRequired", map[string]any{"myGameId": 635})
+	fc.waitSend("MessageDownloadSetupInstallDirSelected")
+	fc.event("r1", "MessageDownloadSetupLicensesAcceptanceRequired", map[string]any{"myGameId": 635,
+		"myLicenses": []any{map[string]any{"myIdentifier": "eula", "myVersion": "1",
+			"myLocales": []any{map[string]any{"myLanguage": "en-US", "myText": "Terms."}}}}})
+	fc.waitJobNote("job.terms", "install-2")
+	call(t, sess, "job.cancel", map[string]any{"jobId": "install-2"}, nil)
+	fc.state("r1", "closed", "install-2")
+	time.Sleep(500 * time.Millisecond)
+	if fc.sendCount("MessageDownloadSetupLicensesAccepted") != 0 {
+		t.Fatal("a refused licence was accepted")
+	}
+	if len(fc.jobNotes("job.failed", "install-2"))+len(fc.jobNotes("job.done", "install-2")) != 0 {
+		t.Fatal("a canceled job got an outcome from the plugin")
+	}
+}
+
+// A session that needs a new sign-in (the shell deletes the remembered
+// ticket, or no sign-in result comes) stops the run and fails the job
+// with a message pointing to the client's visible open action. A client
+// that doesn't quit when asked is stopped through the core.
+func TestStage1NeedsLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		event func(fc *fakeCore)
+	}{
+		{"ticket deleted", func(fc *fakeCore) {
+			data, _ := json.Marshal(map[string]any{"d": "u", "n": "QueryDeleteSecureStorageItem", "p": map[string]any{"myKey": "RememberMeTicket"}})
+			fc.send("client.bridgeEvent", map[string]any{"run": "r1", "data": string(data)})
+		}},
+		{"failed sign-in", func(fc *fakeCore) {
+			fc.event("r1", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": false})
+		}},
+		{"no sign-in result", func(fc *fakeCore) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "1"})
+			var ans plugins.InstallAnswer
+			call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-3"}, &ans)
+			wantStage1Run(t, ans)
+			fc.state("r1", "started", "install-3")
+			fc.state("r1", "attached", "install-3")
+			tc.event(fc)
+			fc.waitSend("MessageShutdown")
+			msg := fc.jobError("install-3")
+			if !strings.Contains(msg, "sign in again") || !strings.Contains(msg, "Open Ubisoft Connect") {
+				t.Fatalf("job error = %q, want the sign-in message pointing to the card's open action", msg)
+			}
+			if swaps, stops := fc.counts(); swaps != 0 || stops != 1 {
+				t.Errorf("swaps, stops = %d, %d; want no swap and one stop of the client that didn't quit", swaps, stops)
+			}
+			if fc.sendCount("MessageDownloadGame") != 0 {
+				t.Error("the install went on without a session")
+			}
+		})
+	}
+}
+
+// The French message names the card's action as the French UI does.
+func TestStage1NeedsLoginFrench(t *testing.T) {
+	sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5"})
+	if err := sess.Notify("locale.changed", map[string]string{"locale": "fr-FR"}); err != nil {
+		t.Fatal(err)
+	}
+	var ans plugins.InstallAnswer
+	call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-fr"}, &ans)
+	fc.state("r1", "started", "install-fr")
+	fc.state("r1", "attached", "install-fr")
+	fc.waitSend("MessageShutdown")
+	fc.state("r1", "closed", "install-fr")
+	if msg := fc.jobError("install-fr"); !strings.Contains(msg, "« Ouvrir Ubisoft Connect »") || !strings.Contains(msg, "Extensions") {
+		t.Fatalf("job error = %q, want the French sign-in message", msg)
+	}
+}
+
+// The uninstall confirms with both ids the client's confirmation names,
+// then ends on MessageGameUninstalled and the install key being gone.
+func TestStage1Uninstall(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	var ans plugins.InstallAnswer
+	call(t, sess, "game.uninstall", map[string]any{"id": "635", "jobId": "uninstall-1"}, &ans)
+	wantStage1Run(t, ans)
+	fc.login("r1", "uninstall-1")
+	fc.waitSend("MessageUninstallGame")
+	fc.event("r1", "MessageConfirmUninstallGame", map[string]any{"myGameId": 635, "myUplayId": 46})
+	conf := fc.waitSend("MessageUninstallGameConfirmed")
+	if payloadNum(conf, "myUplayId") != 46 || payloadNum(conf, "myGameId") != 635 {
+		t.Fatalf("confirmation = %+v, want uplay id 46 and game 635", conf.Payload)
+	}
+	fc.event("r1", "MessageGameUninstalled", map[string]any{"myGameId": 635, "myUplayId": 46})
+	fc.waitSend("MessageShutdown")
+	plantInstalls(t, prefix, map[string]string{})
+	fc.state("r1", "closed", "uninstall-1")
+	fc.waitJobNote("job.done", "uninstall-1")
+}
+
+// A launch sends MessagePlayGame, keeps the client up while the game runs,
+// shuts it down on MessagePlayEnd, and waits when the client refuses
+// because a game still runs: never a stop while a game runs.
+func TestStage1LaunchAndShutdown(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	var spec struct {
+		Exe       string   `json:"exe"`
+		Args      []string `json:"args"`
+		Isolation *struct {
+			Network string `json:"network"`
+		} `json:"isolation"`
+		Find struct {
+			Cmdline []string `json:"cmdline"`
+		} `json:"find"`
+	}
+	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": false}, &spec)
+	if spec.Exe != upcExe || !slices.Equal(spec.Args, stage1Args) || spec.Isolation == nil ||
+		spec.Isolation.Network != "private" || !slices.Equal(spec.Find.Cmdline, []string{"Game.exe"}) {
+		t.Fatalf("launch spec = %+v, want the isolated upc.exe finding Game.exe", spec)
+	}
+	reg, _ := os.ReadFile(filepath.Join(prefix, "user.reg"))
+	if !strings.Contains(string(reg), `[Software\\Wine\\AppDefaults\\Game.exe\\DllOverrides]`) ||
+		!strings.Contains(string(reg), `"dxgi"="native,builtin"`) {
+		t.Errorf("user.reg lacks the game's DXVK overrides:\n%s", reg)
+	}
+	since := time.Now().Unix()
+	status := func() string {
+		var st struct {
+			State string `json:"state"`
+			Label string `json:"label"`
+		}
+		call(t, sess, "game.clientStatus", map[string]any{"id": "635", "since": since}, &st)
+		return st.State
+	}
+	if s := status(); s != "updating" {
+		t.Errorf("clientStatus before the run = %q, want updating", s)
+	}
+	fc.login("r1", "")
+	play := fc.waitSend("MessagePlayGame")
+	want := map[string]any{"myGameId": 635.0, "myExeIndex": 0.0, "myExeArguments": "", "myLaunchSource": "SHELL", "myProtocolSource": "BETACLIENT"}
+	for k, v := range want {
+		if play.Payload[k] != v {
+			t.Errorf("MessagePlayGame %s = %v, want %v", k, play.Payload[k], v)
+		}
+	}
+	fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
+	waitFor(t, "clientStatus launching", 10*time.Second, func() bool { return status() == "launching" })
+	time.Sleep(300 * time.Millisecond)
+	if fc.sendCount("MessageShutdown") != 0 {
+		t.Fatal("the client was asked to quit while the game runs")
+	}
+	fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 635})
+	fc.waitSend("MessageShutdown")
+	fc.event("r1", "MessageShutdownFailedGameRunning", nil)
+	time.Sleep(2500 * time.Millisecond) // past the shutdown timeout
+	if _, stops := fc.counts(); stops != 0 {
+		t.Fatal("the run was stopped while the client says a game runs")
+	}
+	fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 635})
+	fc.waitSend("MessageShutdown")
+	fc.state("r1", "closed", "")
+	time.Sleep(200 * time.Millisecond)
+	if _, stops := fc.counts(); stops != 0 {
+		t.Fatal("a client that quit was stopped")
+	}
+}
+
+// The client closing in the middle of an install fails the job with a
+// readable message; nothing is sent to the closed run.
+func TestStage1ClientExitsMidInstall(t *testing.T) {
+	sess, fc, _ := stage1Start(t, nil)
+	var ans plugins.InstallAnswer
+	call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-4"}, &ans)
+	fc.login("r1", "install-4")
+	fc.waitSend("MessageDownloadGame")
+	fc.state("r1", "closed", "install-4")
+	if msg := fc.jobError("install-4"); !strings.Contains(msg, "closed before it finished") {
+		t.Fatalf("job error = %q, want the client-closed message", msg)
+	}
+	if n := fc.sendCount("MessageShutdown"); n != 0 {
+		t.Errorf("MessageShutdown sent %d times to a closed run", n)
+	}
+}
+
+// A bridge call the core never answers, and a step the client never
+// answers, each end the job after their timeout, naming what didn't come.
+func TestStage1Timeouts(t *testing.T) {
+	t.Run("call", func(t *testing.T) {
+		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_CALL": "0.5", "PLATYPUS_UBISOFT_T_GRACE": "0.5"})
+		fc.mu.Lock()
+		fc.silent["MessageDownloadGame"] = true
+		fc.mu.Unlock()
+		var ans plugins.InstallAnswer
+		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-5"}, &ans)
+		fc.login("r1", "install-5")
+		if msg := fc.jobError("install-5"); !strings.Contains(msg, "didn't answer in time (MessageDownloadGame)") {
+			t.Fatalf("job error = %q, want the call timeout", msg)
+		}
+		if fc.sendCount("MessageShutdown") != 1 {
+			t.Errorf("sends = %v, want one MessageShutdown", fc.sendNames())
+		}
+	})
+	t.Run("step", func(t *testing.T) {
+		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_STEP": "0.5"})
+		var ans plugins.InstallAnswer
+		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-6"}, &ans)
+		fc.login("r1", "install-6")
+		fc.waitSend("MessageDownloadGame")
+		fc.waitSend("MessageShutdown")
+		fc.state("r1", "closed", "install-6")
+		if msg := fc.jobError("install-6"); !strings.Contains(msg, "(MessageDownloadSetupLanguageRequired)") {
+			t.Fatalf("job error = %q, want the step timeout", msg)
+		}
+	})
+}
+
+// Without isolation (user namespaces off, an older core, an unprepared
+// prefix) the plugin keeps today's visible client commands, says why in
+// one log line, and never sends the DevTools flag.
+func TestStage1Fallback(t *testing.T) {
+	legacyInstall := func(t *testing.T, sess *plugtest.Session, jobID string) {
+		t.Helper()
+		var raw json.RawMessage
+		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": jobID}, &raw)
+		if strings.Contains(string(raw), "upc_enable_dev_ui_tools") || strings.Contains(string(raw), "isolation") {
+			t.Fatalf("game.install = %s, want no isolation and no DevTools flag", raw)
+		}
+		var ans clientRunAnswer
+		_ = json.Unmarshal(raw, &ans)
+		if !slices.Equal(ans.ClientRun.Args, []string{"uplay://install/635"}) {
+			t.Fatalf("game.install = %s, want the visible uplay:// command", raw)
+		}
+		call(t, sess, "job.cancel", map[string]any{"jobId": jobID}, nil)
+	}
+	wantLog := func(t *testing.T, fc *fakeCore, why string) {
+		t.Helper()
+		waitFor(t, "the fallback log line", 5*time.Second, func() bool {
+			return slices.ContainsFunc(fc.logs(), func(l string) bool {
+				return strings.Contains(l, "stage 1 off") && strings.Contains(l, why)
+			})
+		})
+	}
+
+	t.Run("user namespaces off", func(t *testing.T) {
+		procSys := t.TempDir()
+		os.MkdirAll(filepath.Join(procSys, "user"), 0o755)
+		os.WriteFile(filepath.Join(procSys, "user", "max_user_namespaces"), []byte("0\n"), 0o644)
+		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_PROC_SYS": procSys})
+		legacyInstall(t, sess, "fb-1")
+		wantLog(t, fc, "user namespaces are off")
+		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+		var raw json.RawMessage
+		call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, &raw)
+		if strings.Contains(string(raw), "upc_enable_dev_ui_tools") || strings.Contains(string(raw), "isolation") ||
+			!strings.Contains(string(raw), "uplay://launch/635/0") {
+			t.Fatalf("launchSpec = %s, want the visible uplay:// launch", raw)
+		}
+		reg, _ := os.ReadFile(filepath.Join(prefix, "user.reg"))
+		if string(reg) != stage1UserReg {
+			t.Error("the fallback edited user.reg")
+		}
+	})
+	t.Run("older core", func(t *testing.T) {
+		sess, fc, _ := stage1Start(t, nil)
+		var init struct {
+			Protocol string `json:"protocol"`
+		}
+		call(t, sess, "initialize", map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25"}}, &init)
+		legacyInstall(t, sess, "fb-2")
+		wantLog(t, fc, "older protocol")
+	})
+	t.Run("no user.reg yet", func(t *testing.T) {
+		sess, fc, prefix := stage1Start(t, nil)
+		os.Remove(filepath.Join(prefix, "user.reg"))
+		legacyInstall(t, sess, "fb-3")
+		wantLog(t, fc, "no user.reg")
+	})
+	t.Run("update", func(t *testing.T) {
+		sess, _, prefix := stage1Start(t, nil)
+		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+		var raw json.RawMessage
+		call(t, sess, "game.update", map[string]any{"id": "635", "jobId": "fb-4"}, &raw)
+		if strings.Contains(string(raw), "isolation") || !strings.Contains(string(raw), "uplay://install/635") {
+			t.Fatalf("game.update = %s, want the visible uplay:// command", raw)
+		}
+		call(t, sess, "job.cancel", map[string]any{"jobId": "fb-4"}, nil)
+	})
+}

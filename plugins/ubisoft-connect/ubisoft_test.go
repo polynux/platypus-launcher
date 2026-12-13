@@ -325,8 +325,9 @@ func plantClient(t *testing.T, prefix, layout, name string) {
 func TestUbisoftHandshake(t *testing.T) {
 	s := suite(nil).Handshake(t)
 	// The manifest speaks 1.20 (setup + launch), 1.23 (plus the core-run
-	// client commands) and 1.25 (plus client.openSpec for the plugin card);
-	// the core offering up to 1.25 negotiates exactly that.
+	// client commands), 1.25 (plus client.openSpec for the plugin card) and
+	// 1.26 (isolated client runs: stage 1); a core offering up to 1.25
+	// negotiates exactly that.
 	data, err := os.ReadFile("plugin.json")
 	if err != nil {
 		t.Fatal(err)
@@ -344,11 +345,11 @@ func TestUbisoftHandshake(t *testing.T) {
 	if err := json.Unmarshal(data, &man); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25"}) {
-		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25]", man.Protocol.Versions)
+	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26"}) {
+		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26]", man.Protocol.Versions)
 	}
-	if man.Version != "0.4.0" {
-		t.Fatalf("manifest version = %q, want 0.4.0", man.Version)
+	if man.Version != "0.5.0" {
+		t.Fatalf("manifest version = %q, want 0.5.0", man.Version)
 	}
 	// The plugin is a Go binary (issue #217): it needs no interpreter.
 	for _, req := range man.Requires {
@@ -362,6 +363,14 @@ func TestUbisoftHandshake(t *testing.T) {
 	var init struct {
 		Protocol     string   `json:"protocol"`
 		Capabilities []string `json:"capabilities"`
+	}
+	call(t, s, "initialize",
+		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
+	if init.Protocol != "1.26" {
+		t.Fatalf("protocol = %q, want the 1.26 pick", init.Protocol)
+	}
+	if !slices.Equal(init.Capabilities, []string{"library", "install", "launch"}) {
+		t.Fatalf("capabilities = %v, want [library install launch] over 1.26", init.Capabilities)
 	}
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25"}}, &init)
