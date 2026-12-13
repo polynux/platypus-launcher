@@ -1,4 +1,4 @@
-# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.25)
+# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.26)
 
 Ubisoft games through the official Ubisoft Connect client in one
 Platypus-managed Wine prefix. The client owns installs and launches; this
@@ -15,16 +15,71 @@ and issues
 
 The plugin starts no process of its own: only the core runs Wine (installer,
 client, client commands), from the specs this plugin answers. It speaks
-protocol 1.20, 1.23 and 1.25 (the `install` capability is on only over 1.23).
+protocol 1.20, 1.23, 1.25 and 1.26 (the `install` capability is on only over
+1.23; stage 1 below needs 1.26).
 
 It is a Go binary (issue #217; it was a Python script up to 0.3.1, and the
 Go port answers the same JSON, checked by a differential run against it).
 `plugins/install.sh ubisoft-connect` builds it; it needs nothing else
-installed. The code splits by concern so a stage-1 bridge can sit next to
-it: `library.go` (the cache and registry reader), `installer.go` (the pinned
-installer, `client.setup`), `client.go` (launch, open and clientRun specs,
-`clientStatus`), `jobs.go` (the install watch), `process.go` (the `/proc`
-scan), `main.go` (the JSON-RPC loop).
+installed. The code splits by concern: `library.go` (the cache and registry
+reader), `installer.go` (the pinned installer, `client.setup`), `client.go`
+(launch, open and clientRun specs, `clientStatus`), `jobs.go` (the install
+watch), `process.go` (the `/proc` scan), `main.go` (the JSON-RPC loop), and
+stage 1: `isolation.go` (when it runs, the isolation request, the prefix
+preparation), `stage1.go` (the bridge driver), `realign.go` (libcef),
+`regedit.go` and `wineserver_linux.go` (user.reg), `bridge/` (the observer
+and the bridge page).
+
+## Stage 1: the hidden, isolated, short-lived client (protocol 1.26, #217)
+
+Over 1.26, `game.install`, `game.uninstall` and `game.launchSpec` answer the
+real client, `upc.exe -uplay_silent -upc_enable_dev_ui_tools`, with
+`isolation: {network: "private", bridge}`: the core runs it hidden in its own
+network namespace, and the plugin drives it over the core's page bridge
+(`docs/research/ubisoft-light-client.md` §3-§6, `docs/plugins/protocol.md`
+"Isolated clients"). Each run:
+
+1. waits for the client's DevTools (`attached`);
+2. lets the hidden shell sign in from the saved session:
+   `QueryResultPassAuthenticate {myIsSuccess: true}`, then ~1.5 s later swaps
+   ConnectView to the 2 KB bridge page (`client.bridgeSwap`). The shell
+   deleting `RememberMeTicket`, a failed result, or nothing within 30 s means
+   the session expired: the run stops and the job fails with "Ubisoft Connect
+   needs you to sign in again. Open it with "Open Ubisoft Connect" on its card
+   in Plugins…" (the card's open stays the visible, unisolated client);
+3. plays the job through the client's own messages: install
+   (`MessageDownloadGame`, language, folder, the licence shown in Platypus as
+   `job.terms` and accepted only after the user agreed, then
+   `MessageDownloadProgress`/`QueryDownloadProgress` as `job.progress` until
+   `MessageInstallCompleted`); uninstall (`MessageUninstallGame`, then
+   `MessageUninstallGameConfirmed` with the confirmation's uplay id); launch
+   (`MessagePlayGame`, the client kept up while the game runs);
+4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
+   `MessageShutdownFailedGameRunning` means wait). A client that neither
+   quits nor refuses is stopped through the core (`client.bridgeStop`), never
+   while a game runs. An install or uninstall is done only once the client's
+   on-disk install registry agrees.
+
+Before a start, while the client isn't running and no wineserver holds the
+prefix (5 s grace), the prefix is prepared: per-exe settings in `user.reg`
+(edited directly, since the core has no registry step: strict parse, backup
+`user.reg.platypus-bak`, atomic write) — `UplayWebCore.exe` without D3D,
+`upc.exe` on the GDI renderer, each installed game's exe on DXVK
+(`native,builtin`) — and `libcef.dll` realigned so Wine maps it instead of
+copying it (the stock DLL kept as `libcef.dll.platypus-stock`, re-realigned
+when the client replaced it, the stock one restored when realigning fails).
+
+Stage 1 is off, and the plugin answers today's visible `uplay://` commands
+with no DevTools flag and logs one line saying why, when: the core speaks
+below 1.26; `unshare` or `pasta` is missing or unprivileged user namespaces
+are off (the plugin mirrors the core's check from PATH and sysctls: it can't
+ask the core, and the core's own check stays authoritative); `upc.exe` or
+`user.reg` is missing; the client already runs; a wineserver still runs; or
+the registry can't be written. `game.update` always takes the visible path
+(no bridge flow for it is verified yet).
+
+Bridge payloads carry tickets, session ids and emails: the observer passes
+only the fields the plugin reads, and the plugin logs message names only.
 
 ## Verified vs pending (live checks L-U1/L-U2, #195)
 
@@ -98,3 +153,10 @@ noted in #195.
 - `PLATYPUS_UBISOFT_WATCH_TIMEOUT` / `_WATCH_POLL`: bound the
   install/uninstall watch.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
+- `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
+  `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`, `POLL`,
+  `DISK`; defaults in `stage1.go`).
+- `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
+  check; `PLATYPUS_UBISOFT_WINE_TMP`: the folder holding Wine's
+  `.wine-<uid>` server dirs; `PLATYPUS_UBISOFT_WINESERVER_GRACE`: how long a
+  start waits for a lingering wineserver.
