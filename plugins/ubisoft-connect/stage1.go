@@ -39,7 +39,8 @@ import (
 // Timeouts, in seconds (hooks for tests: PLATYPUS_UBISOFT_T_<NAME>).
 var s1Defaults = map[string]float64{
 	"ATTACH":   180,  // the client's DevTools come up
-	"LOGIN":    30,   // QueryResultPassAuthenticate after attach
+	"LOGIN":    30,   // the shell refreshing the saved session after attach
+	"PASSAUTH": 240,  // QueryResultPassAuthenticate once it did (seen live: ~2 min)
 	"SWAP":     1.5,  // delay between the login and the swap
 	"STEP":     60,   // the client's reply to one install/uninstall/launch step
 	"CALL":     15,   // one bridge call (the core's timeoutMs)
@@ -514,20 +515,41 @@ func (r *s1Run) login() error {
 	if r.launch != "" {
 		setLaunchStatus(r.launch, "updating", tr("status_signing_in"))
 	}
-	it, err := r.wait(s1Timeout("LOGIN"), "login", func(it s1Item) bool {
-		switch it.ev.Name {
-		case "QueryResultPassAuthenticate":
-			return true
-		case "QueryDeleteSecureStorageItem":
-			return strings.Trim(string(it.ev.field("myKey")), `"`) == "RememberMeTicket"
+	// The shell writes the refreshed session back
+	// (QueryResultSetSecureStorageItem) before the client's own product and
+	// ownership step, which took ~2 min in some live runs: past that write
+	// the session is good, so the result gets the longer PASSAUTH wait, and
+	// a client that still doesn't answer is a timeout, not "sign in again".
+	refreshed := false
+	timeout := s1Timeout("LOGIN")
+	var it s1Item
+	for {
+		var err error
+		it, err = r.wait(timeout, "login", func(it s1Item) bool {
+			switch it.ev.Name {
+			case "QueryResultPassAuthenticate":
+				return true
+			case "QueryResultSetSecureStorageItem":
+				return !refreshed
+			case "QueryDeleteSecureStorageItem":
+				return strings.Trim(string(it.ev.field("myKey")), `"`) == "RememberMeTicket"
+			}
+			return false
+		}, nil)
+		if errKind(err) == "timeout" {
+			if refreshed {
+				return s1Fail("timeout", "QueryResultPassAuthenticate")
+			}
+			return s1Fail("login", "no sign-in result")
 		}
-		return false
-	}, nil)
-	if errKind(err) == "timeout" {
-		return s1Fail("login", "no sign-in result")
-	}
-	if err != nil {
-		return err
+		if err != nil {
+			return err
+		}
+		if it.ev.Name != "QueryResultSetSecureStorageItem" {
+			break
+		}
+		refreshed = true
+		timeout = s1Timeout("PASSAUTH")
 	}
 	if it.ev.Name != "QueryResultPassAuthenticate" || string(it.ev.field("myIsSuccess")) != "true" {
 		return s1Fail("login", it.ev.Name)

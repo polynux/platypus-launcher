@@ -511,6 +511,42 @@ func TestStage1NeedsLogin(t *testing.T) {
 	}
 }
 
+// Once the hidden shell wrote the refreshed session back
+// (QueryResultSetSecureStorageItem), the session is good: the client's own
+// product and ownership step after it took ~2 min in live runs (#217
+// slice D). The run waits for the sign-in result past the login timeout,
+// and a client that still never answers is a timeout, not "sign in again".
+func TestStage1SlowSignIn(t *testing.T) {
+	t.Run("answers late", func(t *testing.T) {
+		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5", "PLATYPUS_UBISOFT_T_PASSAUTH": "10"})
+		var ans plugins.InstallAnswer
+		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-slow"}, &ans)
+		fc.state("r1", "started", "install-slow")
+		fc.state("r1", "attached", "install-slow")
+		fc.event("r1", "QueryResultSetSecureStorageItem", nil)
+		time.Sleep(1500 * time.Millisecond)
+		if n := fc.sendCount("MessageShutdown"); n != 0 {
+			t.Fatalf("the client was shut down %d time(s) while it was still signing in", n)
+		}
+		fc.event("r1", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": true})
+		fc.waitSend("MessageDownloadGame")
+	})
+	t.Run("never answers", func(t *testing.T) {
+		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5", "PLATYPUS_UBISOFT_T_PASSAUTH": "1"})
+		var ans plugins.InstallAnswer
+		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-stuck"}, &ans)
+		fc.state("r1", "started", "install-stuck")
+		fc.state("r1", "attached", "install-stuck")
+		fc.event("r1", "QueryResultSetSecureStorageItem", nil)
+		fc.waitSend("MessageShutdown")
+		fc.state("r1", "closed", "install-stuck")
+		msg := fc.jobError("install-stuck")
+		if strings.Contains(msg, "sign in again") || !strings.Contains(msg, "didn't answer") {
+			t.Fatalf("job error = %q, want the no-answer message, not the sign-in one", msg)
+		}
+	})
+}
+
 // The French message names the card's action as the French UI does.
 func TestStage1NeedsLoginFrench(t *testing.T) {
 	sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5"})
