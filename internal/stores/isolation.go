@@ -48,7 +48,7 @@ func validateIsolation(spec *plugins.ClientIsolation, man plugins.Manifest) (*Is
 	}
 	out := &clientns.Bridge{Port: b.Port, Target: b.Target, Observer: b.Observer}
 	if p := b.Page; p != nil {
-		if !bridgeURL(p.URL) || !strings.HasPrefix(p.URL, b.Target) {
+		if !bridgeURL(p.URL) || len(p.URL) > maxBridgeTarget || !strings.HasPrefix(p.URL, b.Target) {
 			return nil, fmt.Errorf("%s: bridge page %q is not an absolute URL under the target %q", man.ID, p.URL, b.Target)
 		}
 		if p.HTML == "" || len(p.HTML) > maxBridgePage {

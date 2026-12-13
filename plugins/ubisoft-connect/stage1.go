@@ -203,13 +203,14 @@ func s1LaunchStatus(app string, since float64) (status, bool) {
 // run; the driver sends nothing more for the job.
 func s1Cancel(key string) {
 	s1.Lock()
-	j := s1.jobs[key]
-	if j != nil {
+	var run *s1Run
+	if j := s1.jobs[key]; j != nil {
 		j.canceled = true
+		run = j.run
 	}
 	s1.Unlock()
-	if j != nil && j.run != nil {
-		j.run.push(s1Item{kind: "cancel"})
+	if run != nil {
+		run.push(s1Item{kind: "cancel"})
 	}
 }
 
@@ -252,10 +253,13 @@ func stage1Notify(method string, p params) {
 			return
 		}
 		s1.Lock()
-		j := s1.jobs[string(key)]
+		var run *s1Run
+		if j := s1.jobs[string(key)]; j != nil {
+			run = j.run
+		}
 		s1.Unlock()
-		if j != nil && j.run != nil {
-			j.run.push(s1Item{kind: "terms"})
+		if run != nil {
+			run.push(s1Item{kind: "terms"})
 		}
 	}
 }

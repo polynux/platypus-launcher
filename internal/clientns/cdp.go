@@ -233,7 +233,10 @@ func (d *driver) attach(sessionID string, info targetInfo, waiting bool) {
 	go func() {
 		for _, ack := range acks {
 			select {
-			case m := <-ack:
+			case m, ok := <-ack:
+				if !ok {
+					return
+				}
 				if m.Error != nil {
 					d.logf("bridge: preparing a page failed: %s", m.Error.Message)
 					return
@@ -385,6 +388,12 @@ func (d *driver) Swap(ctx context.Context) error {
 	}
 	select {
 	case <-loaded:
+		d.mu.Lock()
+		gone := d.sessions[s.id] != s
+		d.mu.Unlock()
+		if gone {
+			return errors.New("the page closed before the bridge page loaded")
+		}
 		d.logf("bridge: swapped to the bridge page")
 		return nil
 	case <-d.done:
@@ -520,6 +529,13 @@ func (d *driver) event(m cdpMsg) {
 		}
 		_ = json.Unmarshal(m.Params, &p)
 		d.mu.Lock()
+		if s := d.sessions[p.SessionID]; s != nil {
+			// Fail a Swap waiting on this page now, not at its timeout.
+			for _, ch := range s.loads {
+				close(ch)
+			}
+			s.loads = nil
+		}
 		delete(d.sessions, p.SessionID)
 		d.wakeLocked()
 		d.mu.Unlock()

@@ -486,14 +486,6 @@ type BridgeCall struct {
 	TimeoutMs int               `json:"timeoutMs,omitempty"`
 }
 
-// BridgeSwap is the client.bridgeSwap notification a plugin sends (protocol
-// 1.26): navigate the bridged target to the spec's page.
-type BridgeSwap struct {
-	CallID    string `json:"callId"`
-	Run       string `json:"run,omitempty"`
-	TimeoutMs int    `json:"timeoutMs,omitempty"`
-}
-
 // BridgeResult is the client.bridgeResult notification the core sends for a
 // client.bridgeCall or client.bridgeSwap (protocol 1.26).
 type BridgeResult struct {
