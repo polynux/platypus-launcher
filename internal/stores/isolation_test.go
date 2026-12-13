@@ -52,6 +52,20 @@ func TestValidateIsolation(t *testing.T) {
 	if err != nil || plain.Isolation != nil {
 		t.Fatalf("open spec without isolation: %+v, %v", plain, err)
 	}
+	if open.Isolation.PlainWine || run.Isolation.PlainWine {
+		t.Fatal("plain wine without isolation.wine")
+	}
+	// isolation.wine "plain": the client runs on the runner's own wine.
+	plainIso := *iso
+	plainIso.Wine = "plain"
+	launch, err = ValidateSpec(plugins.LaunchSpec{Delegate: "wine-client", Prefix: ClientPrefixKey, Exe: exe, Find: find, Isolation: &plainIso}, man, folders, prefix)
+	if err != nil || !launch.Client.Wine.Isolation.PlainWine || launch.Client.Wine.Isolation.Bridge == nil {
+		t.Fatalf("plain-wine launch: %+v, %v", launch, err)
+	}
+	run, err = ValidateClientRun(plugins.ClientRunSpec{Exe: exe, Isolation: &plugins.ClientIsolation{Network: "private", Wine: "plain"}}, man, folders, prefix)
+	if err != nil || !run.Isolation.PlainWine {
+		t.Fatalf("plain-wine clientRun: %+v, %v", run, err)
+	}
 
 	with := func(edit func(b *plugins.ClientBridge)) *plugins.ClientIsolation {
 		b := *bridge
@@ -63,6 +77,7 @@ func TestValidateIsolation(t *testing.T) {
 	for name, iso := range map[string]*plugins.ClientIsolation{
 		"no network":       {},
 		"host network":     {Network: "host"},
+		"unknown wine":     {Network: "private", Wine: "proton"},
 		"port 0":           with(func(b *plugins.ClientBridge) { b.Port = 0 }),
 		"port too big":     with(func(b *plugins.ClientBridge) { b.Port = 70000 }),
 		"relative target":  with(func(b *plugins.ClientBridge) { b.Target = "/overlay/" }),

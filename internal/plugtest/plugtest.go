@@ -1004,7 +1004,7 @@ var (
 	OpenSpecKeys = []string{"exe", "args", "cwd", "redact", "isolation"}
 	// The isolation of a client spec, its bridge and the bridge's page
 	// (protocol 1.26, "Isolated clients").
-	IsolationKeys  = []string{"network", "bridge"}
+	IsolationKeys  = []string{"network", "bridge", "wine"}
 	BridgeKeys     = []string{"port", "target", "observer", "page"}
 	BridgePageKeys = []string{"url", "html"}
 	// The versions capability (docs/plugins/protocol.md, "Versions").

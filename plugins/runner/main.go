@@ -67,6 +67,10 @@ type wrapParams struct {
 		Env       map[string]string `json:"env"`
 		Cwd       string            `json:"cwd"`
 		NeedsWine bool              `json:"needsWine"`
+		// Wine "plain" (an isolated client, protocol 1.26) runs the
+		// command with the build's own wine binary: no umu, no Proton
+		// script, no Steam Runtime container.
+		Wine string `json:"wine"`
 	} `json:"spec"`
 	Game     types.Game `json:"game"`
 	RunnerID string     `json:"runnerId"`
@@ -236,6 +240,32 @@ func handle(req message) message {
 				resp.Error = rpcFailure(-32003, &codedError{code: "game.runnerMissing", params: map[string]string{"id": p.RunnerID},
 					msg: fmt.Sprintf("runner %q is not installed", p.RunnerID)})
 			}
+			break
+		}
+		if p.Spec.Wine == "plain" {
+			build := selected
+			if useUmu {
+				build = proton
+			}
+			wine, server, err := plainWine(build)
+			if err != nil {
+				resp.Error = &rpcError{Code: -32003, Message: err.Error()}
+				break
+			}
+			command, env, err := runner.BuildCommandFor(p.Game, wine, target, p.Preview, p.PrefixesFolder, home)
+			if err != nil {
+				resp.Error = &rpcError{Code: -32003, Message: err.Error()}
+				break
+			}
+			// The prefix's Wine folder (pfx/ as Proton lays it out), and
+			// none of Proton's variables.
+			env["WINEPREFIX"] = runner.EffectiveUmuPrefix(runner.PrefixPath(p.Game, home, p.PrefixesFolder))
+			delete(env, "STEAM_COMPAT_DATA_PATH")
+			delete(env, "STEAM_COMPAT_CLIENT_INSTALL_PATH")
+			if server != "" {
+				env["WINESERVER"] = server
+			}
+			resp.Result = map[string]any{"command": command, "env": env, "cwd": p.Spec.Cwd, "runner": runnerInfo(wine)}
 			break
 		}
 		var command []string
@@ -600,6 +630,24 @@ func winetricksEnv(title, prefix string, wineRunner types.ProtonVersion, umu boo
 		env["WINE"] = wineRunner.Path
 	}
 	return env, nil
+}
+
+// plainWine is the runner a plain-Wine wrap runs with: a Proton build's
+// own wine (server is its wineserver), or a Wine runner as it is. umu with
+// no local Proton build (UMU-Latest) has no wine binary to run.
+func plainWine(build types.ProtonVersion) (wine types.ProtonVersion, server string, err error) {
+	switch {
+	case strings.HasSuffix(build.Path, "proton"):
+		w, s, ok := protonWine(filepath.Dir(build.Path))
+		if !ok {
+			return types.ProtonVersion{}, "", fmt.Errorf("%s has no Wine binaries to run the client with", build.Name)
+		}
+		return types.ProtonVersion{ID: build.ID, Name: build.Name, Path: w}, s, nil
+	case build.Path != "" && !runner.IsUmu(build):
+		return build, "", nil
+	default:
+		return types.ProtonVersion{}, "", errors.New("plain Wine needs a Proton or Wine build installed on this machine")
+	}
 }
 
 // protonWine finds the wine and wineserver binaries of the Proton build in

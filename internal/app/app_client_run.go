@@ -284,8 +284,8 @@ func (a *App) wrapClientRun(j types.Job, clientDir string, run *stores.ClientRun
 			WinePrefix: clientDir,
 		},
 	}
-	return a.wrapLaunch(game, append([]string{run.Exe}, run.Args...),
-		run.Env, filepath.Dir(run.Exe), true, false, run.Redact)
+	return a.wrapClient(game, append([]string{run.Exe}, run.Args...),
+		run.Env, filepath.Dir(run.Exe), run.Isolation, false, run.Redact)
 }
 
 // runClientCommand runs the wrapped client command to exit, logging to the

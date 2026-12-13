@@ -358,7 +358,14 @@ shows the message under the call's generic code: `runner.wrapFailed` for a launc
   `unknown`; `native` is true for the Linux kinds. The core uses it for the
   default of "Run with" and for launch decisions.
 - **`runner.wrap`**: `spec` is the store's direct spec (`command`, `env`, `cwd`,
-  `needsWine`); `game` is the game as the core knows it, with its settings;
+  `needsWine`, and `wine: "plain"` for an [isolated client](#isolated-clients-126)
+  that asked for plain Wine: the runner then runs the command with its build's
+  own `wine` binary, a Proton build's `files/bin/wine` with `WINESERVER` its
+  `wineserver`, `WINEPREFIX` the prefix's Wine folder (`pfx/` when the prefix
+  has one), and no umu, Proton script or `STEAM_COMPAT_*` variables; `runner`
+  is then that wine binary, so the stop hook finds its `wineserver`. With umu
+  and no local Proton build the wrap fails); `game` is the game as the core
+  knows it, with its settings;
   `options` holds all of the game's saved settings, as a flat map: the core's own
   keys and the runner's choices, read as the UI holds them; `tweaks` holds the enabled
   data-plugin tweaks, which the bundled runner doesn't apply yet; `prefixesFolder`
@@ -1840,6 +1847,15 @@ and a `client.openSpec` answer:
   blocks them. An `isolation` from a plugin that didn't
   negotiate 1.26, or on a direct or store-client launch, is refused as a
   broken spec.
+- **`wine`** (optional). `"plain"` runs the client with the runner's own
+  Wine instead of umu or the Proton script (see `runner.wrap`): the Proton
+  build the runner picks lends its `files/bin/wine` and `wineserver`, in the
+  prefix's Wine folder, with none of Proton's environment
+  (`WINEDLLOVERRIDES`, `PROTON_*`, the Steam Runtime container). Everything
+  the client starts inherits that environment: games a client launches run
+  under the same plain Wine, outside the Steam Runtime, with the prefix's
+  own registry settings (DLL overrides) deciding what DXVK does. Leave it
+  out to run the client like any other.
 - **`bridge`** (optional). Drives the client's pages over its DevTools on
   `port`, which the client opens on the namespace's loopback (its own flag,
   part of the plugin's `args`). `target` (an absolute http(s) URL, at most

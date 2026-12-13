@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -93,6 +94,41 @@ func TestIsolatedClientBlockedUserNamespaces(t *testing.T) {
 	_, err := e.a.OpenClient("echo")
 	if apperr.CodeOf(err) != "client.isolationBlocked" {
 		t.Fatalf("OpenClient with user namespaces blocked: %v, want client.isolationBlocked", err)
+	}
+}
+
+// An isolated client asking for plain Wine has the runner wrap it with
+// spec.wine "plain", on every client path; one without keeps the runner's
+// usual wrap.
+func TestIsolatedClientPlainWine(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest,
+		map[string]string{"ECHO_ISOLATION": `{"network":"private","wine":"plain"}`, "ECHO_CLIENT_RUN": "1"},
+		&clientns.Unavailable{Tool: "pasta"}, &checks)
+	setupEchoClient(t, e)
+	if _, err := e.a.OpenClient("echo"); apperr.CodeOf(err) != "client.isolationTool" {
+		t.Fatalf("OpenClient: %v, want the isolation refusal after the wrap", err)
+	}
+	if _, err := e.a.LaunchGame(wineGame()); apperr.CodeOf(err) != "client.isolationTool" {
+		t.Fatalf("LaunchGame: %v, want the isolation refusal after the wrap", err)
+	}
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	e.waitJob(t, j.ID, jobs.StateFailed)
+	wraps := 0
+	for _, rec := range runnerRecords(t, e) {
+		if rec["method"] != "runner.wrap" || strings.Contains(fmt.Sprint(rec["command"]), "echo-installer") {
+			continue // the client setup's installer asks for no isolation
+		}
+		wraps++
+		if rec["wine"] != "plain" {
+			t.Errorf("wrap of %v: wine = %q, want plain", rec["command"], rec["wine"])
+		}
+	}
+	if wraps != 3 {
+		t.Fatalf("%d isolated client wraps, want the open, the launch and the clientRun", wraps)
 	}
 }
 

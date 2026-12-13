@@ -455,6 +455,10 @@ type ClientOpenSpec struct {
 type ClientIsolation struct {
 	Network string        `json:"network"`
 	Bridge  *ClientBridge `json:"bridge,omitempty"`
+	// Wine "plain" runs the client with the runner's own wine binary in
+	// the prefix's Wine folder: no umu, no Proton script, no Steam Runtime
+	// container. Empty runs it like any client, through the runner.
+	Wine string `json:"wine,omitempty"`
 }
 
 // ClientBridge is the page bridge of an isolated client run: the client's
