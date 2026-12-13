@@ -45,7 +45,7 @@
     "running": "{{client}} is already running.",
     "busy": "{{client}} is busy ({{action}}); try again once it finishes.",
     "isolationTool": "{{client}} needs {{tool}} to run its client isolated; install it and try again.",
-    "isolationBlocked": "{{client}} needs unprivileged user namespaces to run its client isolated, and this system blocks them."
+    "isolationBlocked": "{{client}} can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does)."
   },
   "cloud": {
     "none": "This game has no cloud saves Platypus can sync.",

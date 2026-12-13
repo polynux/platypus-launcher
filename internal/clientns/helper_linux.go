@@ -20,27 +20,28 @@ import (
 )
 
 // networkTimeout bounds waiting for pasta to bring the namespace's network
-// up before the client starts.
-const networkTimeout = 10 * time.Second
+// up before the client starts. stopGrace bounds the helper's exit: what the
+// client left (Wine's server saving the prefix) gets that long to finish
+// on its own before the kernel kills it.
+const (
+	networkTimeout = 10 * time.Second
+	stopGrace      = 5 * time.Second
+)
 
-// HelperMain runs the namespace helper: the first process inside the
-// private user and network namespace (cmd/platypus-core dispatches to it on
-// HelperArg). It speaks JSON-RPC with the core over its stdin and stdout,
-// starts the client inside the namespace with its stderr as the client's
-// output (the core's session log), attaches to the client's DevTools from
-// inside, and takes everything in the namespace down when the client exits,
-// on SIGTERM, or when the core goes away (its stdin closes). args are the
-// core's own network and user namespace ids (/proc/self/ns/net and user,
-// as the core read them): the teardown only runs when the helper's
-// namespaces differ from both. It returns the client's exit code.
-func HelperMain(args []string) int {
+// HelperMain runs the namespace helper: PID 1 of the private user, network
+// and PID namespaces (cmd/platypus-core dispatches to it on HelperArg). It
+// speaks JSON-RPC with the core over its stdin and stdout, starts the
+// client inside with its stderr as the client's output (the core's session
+// log), attaches to the client's DevTools from inside, and exits when the
+// client exits, on SIGTERM, or when the core goes away (its stdin closes).
+// When it exits, the kernel kills every process left in the namespace. It
+// never signals a process it didn't start: on a stop it sends SIGTERM to
+// the client's own process group, then waits at most stopGrace for the
+// namespace to empty. It returns the client's exit code.
+func HelperMain([]string) int {
 	h := &helper{
 		out:  os.Stdout,
 		logf: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "isolation: "+format+"\n", args...) },
-		ns:   readPrivateNS(args),
-	}
-	if !h.ns.ok {
-		h.logf("not in a private namespace: the teardown leaves other processes alone")
 	}
 	return h.run(os.Stdin)
 }
@@ -57,13 +58,14 @@ type rpcMsg struct {
 type helper struct {
 	out  io.Writer
 	logf func(format string, args ...any)
-	ns   privateNS
 
 	writeMu sync.Mutex
 	ctx     context.Context
 
 	mu      sync.Mutex
 	started bool
+	client  int           // the client's pid until the helper reaps it, then 0
+	empty   chan struct{} // closed once the helper has no child left; nil before the client starts
 	driver  *driver
 	ready   chan struct{} // closed and replaced whenever the driver changes
 	exit    chan int      // the client's exit code
@@ -89,19 +91,86 @@ func (h *helper) run(in io.Reader) int {
 	case s := <-sig:
 		h.logf("stopping on %v", s)
 		code = 128 + int(s.(syscall.Signal))
+		h.stopClient()
 	case <-eof:
 		h.logf("the core went away; stopping")
 		code = 1
+		h.stopClient()
 	}
 	cancel()
 	h.mu.Lock()
-	d := h.driver
+	d, empty := h.driver, h.empty
 	h.mu.Unlock()
 	if d != nil {
 		d.Close()
 	}
-	killNamespace(h.ns)
+	if empty != nil {
+		select {
+		case <-empty:
+		case <-time.After(stopGrace):
+			h.logf("the namespace didn't empty in %v; the kernel stops the rest", stopGrace)
+		}
+	}
 	return code
+}
+
+// stopClient sends SIGTERM to the client's process group while the client
+// runs. The client leads its own session (see start), so the group holds
+// the client and what it started in it, all inside the namespace: no
+// process outside can join it. h.mu orders this with the reaper, so the
+// pid is never signaled once reaped.
+func (h *helper) stopClient() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.client != 0 {
+		_ = syscall.Kill(-h.client, syscall.SIGTERM)
+	}
+}
+
+// reap waits for the helper's children: the client, and every process
+// orphaned in the namespace (the kernel makes PID 1 their parent). It
+// sends the client's exit code on h.exit and closes h.empty once no child
+// is left, which means nothing else runs in the namespace.
+func (h *helper) reap(chld <-chan os.Signal) {
+	for {
+		code, client, none := h.reapExited()
+		if client {
+			h.logf("client exited (%d)", code)
+			h.exit <- code
+		}
+		if none {
+			close(h.empty)
+			return
+		}
+		<-chld
+	}
+}
+
+// reapExited reaps every child that exited, under h.mu (see stopClient).
+// client says the client was one of them, with its exit code; none says
+// no child is left.
+func (h *helper) reapExited() (code int, client, none bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for {
+		var ws syscall.WaitStatus
+		pid, err := syscall.Wait4(-1, &ws, syscall.WNOHANG, nil)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			return code, client, true // ECHILD
+		}
+		if pid == 0 {
+			return code, client, false
+		}
+		if pid == h.client {
+			h.client, client, code = 0, true, 1
+			if ws.Exited() {
+				code = ws.ExitStatus()
+			}
+		}
+	}
 }
 
 // serve reads the core's requests until stdin closes. start runs inline
@@ -159,31 +228,30 @@ func (h *helper) start(raw json.RawMessage) (_ any, _ error, fatal bool) {
 		cmd.Args = []string{p.Path}
 	}
 	// The client gets the helper's env and working dir, its stderr for
-	// both streams (never the core's protocol pipe), and dies with the
-	// helper even when the helper is killed outright.
+	// both streams (never the core's protocol pipe), its own session (so
+	// its process group is its own, see stopClient), and dies with the
+	// helper even when the helper is killed outright. The reaper, not
+	// cmd.Wait, collects it.
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	if err := cmd.Start(); err != nil {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGKILL}
+	chld := make(chan os.Signal, 1)
+	signal.Notify(chld, syscall.SIGCHLD)
+	h.mu.Lock()
+	err := cmd.Start()
+	if err == nil {
+		h.client, h.empty = cmd.Process.Pid, make(chan struct{})
+	}
+	h.mu.Unlock()
+	if err != nil {
+		signal.Stop(chld)
 		return nil, fmt.Errorf("client: %w", err), true
 	}
-	h.logf("client started in a private network namespace (pid %d)", cmd.Process.Pid)
-	go func() {
-		err := cmd.Wait()
-		code := 0
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			code = ee.ExitCode()
-			if code < 0 {
-				code = 1
-			}
-		}
-		h.logf("client exited (%d); stopping the namespace", code)
-		h.exit <- code
-	}()
+	h.logf("client started in a private namespace (pid %d inside)", cmd.Process.Pid)
+	go h.reap(chld)
 	if p.Bridge != nil {
 		go h.attach(*p.Bridge)
 	}
-	return map[string]any{"pid": cmd.Process.Pid}, nil, false
+	return map[string]any{}, nil, false
 }
 
 // attach keeps a DevTools link to the client while it runs: when the link
@@ -350,89 +418,4 @@ func hasDefaultRoute() bool {
 		}
 	}
 	return false
-}
-
-// privateNS is the namespace pair the helper may clear on teardown. ok is
-// true only when both its network and its user namespace differ from the
-// core's: a helper that shares either with the core (run without unshare)
-// is on the host, and its teardown must touch nothing but its own client.
-// The core passes its ids in: from inside a child user namespace the
-// kernel won't let the helper read them itself.
-type privateNS struct {
-	net, user string
-	ok        bool
-}
-
-// readPrivateNS reads the helper's own namespaces and compares them with
-// the core's ids from args. Anything missing or unreadable counts as
-// shared.
-func readPrivateNS(args []string) privateNS {
-	var coreNet, coreUser string
-	if len(args) >= 2 {
-		coreNet, coreUser = args[0], args[1]
-	}
-	net, _ := os.Readlink("/proc/self/ns/net")
-	user, _ := os.Readlink("/proc/self/ns/user")
-	return decidePrivate(net, user, coreNet, coreUser)
-}
-
-func decidePrivate(net, user, coreNet, coreUser string) privateNS {
-	ok := net != "" && user != "" && coreNet != "" && coreUser != "" &&
-		net != coreNet && user != coreUser
-	return privateNS{net: net, user: user, ok: ok}
-}
-
-// namespaceMembers lists the other processes in both of ns's namespaces.
-func namespaceMembers(ns privateNS) []int {
-	if !ns.ok {
-		return nil
-	}
-	me := os.Getpid()
-	var out []int
-	entries, _ := os.ReadDir("/proc")
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid == me {
-			continue
-		}
-		if n, err := os.Readlink("/proc/" + e.Name() + "/ns/net"); err != nil || n != ns.net {
-			continue
-		}
-		if u, err := os.Readlink("/proc/" + e.Name() + "/ns/user"); err != nil || u != ns.user {
-			continue
-		}
-		out = append(out, pid)
-	}
-	return out
-}
-
-// killNamespace stops every other process in the helper's private network
-// and user namespaces: what the client left behind (wineserver, its browser
-// processes, a game). Once they are gone the namespace goes with the
-// helper, and pasta (watching the namespace) quits. Outside a private
-// namespace it does nothing at all.
-func killNamespace(ns privateNS) {
-	if !ns.ok {
-		return
-	}
-	sweep := func(sig syscall.Signal) int {
-		pids := namespaceMembers(ns)
-		for _, pid := range pids {
-			_ = syscall.Kill(pid, sig)
-		}
-		return len(pids)
-	}
-	if sweep(syscall.SIGTERM) == 0 {
-		return
-	}
-	deadline := time.Now().Add(1500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-		if sweep(0) == 0 {
-			return
-		}
-	}
-	for i := 0; i < 40 && sweep(syscall.SIGKILL) > 0; i++ {
-		time.Sleep(25 * time.Millisecond)
-	}
 }

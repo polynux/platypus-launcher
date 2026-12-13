@@ -10,10 +10,11 @@ import (
 	"platypus/internal/jsonrpc"
 )
 
-// Box is one isolated client run, seen from the core. Cmd is the helper
-// process: the caller waits on it (it exits with the client's exit code)
-// and stops it like any client command (SIGTERM to its process group: the
-// helper then takes the whole namespace down).
+// Box is one isolated client run, seen from the core. Cmd is unshare, the
+// helper's parent: the caller waits on it (it exits with the client's exit
+// code) and stops it like any client command (SIGTERM to its process group:
+// the helper stops the client and exits, and the kernel takes the rest of
+// the namespace down).
 type Box struct {
 	Cmd *exec.Cmd
 
@@ -23,12 +24,8 @@ type Box struct {
 	out    *os.File // the helper's stdout, our end
 	pasta  *exec.Cmd
 	pastaW chan struct{} // closed once pasta was reaped
-	pid    int
 	closed chan struct{}
 }
-
-// Pid is the client's pid (the helper's child, inside the namespace).
-func (b *Box) Pid() int { return b.pid }
 
 // Done is closed once the run is over: the helper exited, pasta stopped
 // and OnClosed returned.
