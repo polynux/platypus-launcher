@@ -67,8 +67,12 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 			fmt.Sprintf("%s can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does)", client),
 			map[string]string{"client": client})
 	}
+	start := a.isolatedStart
+	if start == nil {
+		start = clientns.Start
+	}
 	if iso.Bridge == nil {
-		box, err := clientns.Start(cmd, clientns.Options{})
+		box, err := start(cmd, clientns.Options{})
 		if err != nil {
 			return nil, err
 		}
@@ -76,7 +80,7 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	}
 	run := a.bridges.add(source)
 	a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "started", JobID: jobID})
-	box, err := clientns.Start(cmd, clientns.Options{
+	box, err := start(cmd, clientns.Options{
 		Bridge: iso.Bridge,
 		OnEvent: func(data string) {
 			a.bridgeNotify(source, "client.bridgeEvent", plugins.BridgeEvent{Run: run.id, Data: data})

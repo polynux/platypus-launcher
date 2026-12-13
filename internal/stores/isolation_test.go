@@ -55,6 +55,16 @@ func TestValidateIsolation(t *testing.T) {
 	if open.Isolation.PlainWine || run.Isolation.PlainWine {
 		t.Fatal("plain wine without isolation.wine")
 	}
+	// A bridged isolated client reports its game over the bridge: find is
+	// optional; without a bridge it is still required.
+	launch, err = ValidateSpec(plugins.LaunchSpec{Delegate: "wine-client", Prefix: ClientPrefixKey, Exe: exe, Isolation: iso}, man, folders, prefix)
+	if err != nil || launch.Client.Find != nil {
+		t.Fatalf("bridged launch without find: %+v, %v", launch, err)
+	}
+	if _, err := ValidateSpec(plugins.LaunchSpec{Delegate: "wine-client", Prefix: ClientPrefixKey, Exe: exe,
+		Isolation: &plugins.ClientIsolation{Network: "private"}}, man, folders, prefix); err == nil {
+		t.Fatal("an isolated launch without a bridge or find was accepted")
+	}
 	// isolation.wine "plain": the client runs on the runner's own wine.
 	plainIso := *iso
 	plainIso.Wine = "plain"

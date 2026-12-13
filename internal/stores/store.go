@@ -42,7 +42,9 @@ type ClientLaunch struct {
 	// the game.
 	Command []string
 	// Find returns the PID of the running game, or 0. Sessions are followed
-	// through it.
+	// through it. Nil for an isolated wine client with a bridge (protocol
+	// 1.26): the App follows the game through the client run and
+	// ClientStatus instead.
 	Find func() int
 	// StartTimeout is how long the client gets to start the game; 0 is the
 	// session default.

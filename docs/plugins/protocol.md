@@ -578,7 +578,13 @@ later, so the plugin can name its executables without remembering the
 prefix from setup.
 
 `find` must match the game, not the client command itself: the tracked pid is
-what stopping signals. A client that self-updates, logs in, or compiles
+what stopping signals. An [isolated client](#isolated-clients-126) with a
+`bridge` may leave `find` out (protocol 1.26): it hears its game over the
+bridge, so the game counts as running while the client run lasts and
+`game.clientStatus` answers `running`, at the run's pid; Stop ends the whole
+run (its namespace takes the game down), a Stop before the game started ends
+the run too, and a run that exits before the game started fails the launch at
+once, with the last `idle` status `label` as the reason. A client that self-updates, logs in, or compiles
 shaders on first run should report `game.clientStatus` (1.18) while it works,
 or the start timeout fails the launch.
 
