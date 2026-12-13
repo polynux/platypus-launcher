@@ -10,8 +10,8 @@
 // the specs this plugin answers.
 //
 // Speaks Platypus's plugin protocol (api 1, docs/plugins/protocol.md): JSON-RPC
-// 2.0 over stdin/stdout, one object per line. Negotiates 1.20, 1.23 or 1.25
-// (whichever the core offers highest): the `install` capability is on only
+// 2.0 over stdin/stdout, one object per line. Negotiates 1.20, 1.23, 1.25 or
+// 1.26 (whichever the core offers highest): the `install` capability is on only
 // over 1.23 and later, where game.install/game.update/game.uninstall answer a
 // clientRun command (`uplay://install/<id>` / `uplay://uninstall/<id>`) the
 // core runs in the pinned client prefix as part of the plugin's job, and the
@@ -27,6 +27,9 @@
 //     clientStatus.
 //   - jobs.go: the install/update/uninstall watch that ends the core's job.
 //   - process.go: the /proc scan behind the signin heuristic.
+//   - isolation.go, stage1.go, realign.go, regedit.go: stage 1 over protocol
+//     1.26 (issue #217): the hidden, isolated, short-lived client driven over
+//     the core's page bridge, and the prefix preparation before it starts.
 //   - pytext.go: the few Python string semantics the reader keeps (this
 //     plugin was a Python script until 0.4.0, and its answers stay identical).
 //
@@ -38,7 +41,9 @@
 // override the installer pin, so tests drive the real fetch path through a
 // loopback server with no network. PLATYPUS_UBISOFT_WATCH_TIMEOUT and
 // PLATYPUS_UBISOFT_WATCH_POLL bound the install/uninstall watch;
-// PLATYPUS_UBISOFT_SIGNIN_GRACE overrides the signin grace.
+// PLATYPUS_UBISOFT_SIGNIN_GRACE overrides the signin grace. Stage 1:
+// PLATYPUS_UBISOFT_T_<NAME> (stage1.go), PLATYPUS_UBISOFT_PROC_SYS,
+// PLATYPUS_UBISOFT_WINE_TMP and PLATYPUS_UBISOFT_WINESERVER_GRACE.
 package main
 
 import (
@@ -55,14 +60,15 @@ import (
 
 const (
 	api           = 1
-	pluginVersion = "0.4.0"
+	pluginVersion = "0.5.0"
 )
 
 // protocols are the versions spoken: 1.20 (setup + launch), 1.23 (plus
 // install via clientRun, and the signin clientStatus state) and 1.25 (plus
-// client.openSpec, so the card can open the client with no game). The
-// install capability is on only when 1.23 or later is negotiated.
-var protocols = []string{"1.20", "1.23", "1.25"}
+// client.openSpec, so the card can open the client with no game) and 1.26
+// (plus isolated client runs and their page bridge: stage 1). The install
+// capability is on only when 1.23 or later is negotiated.
+var protocols = []string{"1.20", "1.23", "1.25", "1.26"}
 
 // codeUnavailable is the "library not readable" state: -32002 is the
 // protocol's "unavailable right now", which the core shows as a library
@@ -75,10 +81,36 @@ var locales = map[string]map[string]string{
 	"en": {
 		"needs_client": "Start Ubisoft Connect once and sign in so Platypus " +
 			"can read your games",
+		"needs_login": "Ubisoft Connect needs you to sign in again. Open it " +
+			"with \"Open Ubisoft Connect\" on its card in Plugins, sign in, " +
+			"then try again",
+		"client_closed":     "Ubisoft Connect closed before it finished",
+		"no_answer":         "Ubisoft Connect didn't answer in time (%s)",
+		"no_space":          "Not enough disk space: the game needs %s, %s free",
+		"terms_timeout":     "The licence wasn't accepted in time",
+		"not_on_disk":       "Ubisoft Connect finished, but %s isn't installed on disk",
+		"still_on_disk":     "Ubisoft Connect finished, but %s is still installed",
+		"licence_title":     "Ubisoft licence (%s)",
+		"status_starting":   "Starting Ubisoft Connect in the background",
+		"status_signing_in": "Signing in to Ubisoft Connect",
+		"status_launching":  "Starting %s in Ubisoft Connect",
 	},
 	"fr": {
 		"needs_client": "Lancez Ubisoft Connect une fois et connectez-vous " +
 			"pour que Platypus puisse lire vos jeux",
+		"needs_login": "Ubisoft Connect vous demande de vous reconnecter. " +
+			"Ouvrez-le avec « Ouvrir Ubisoft Connect » sur sa carte dans " +
+			"Extensions, connectez-vous, puis réessayez",
+		"client_closed":     "Ubisoft Connect s'est fermé avant d'avoir terminé",
+		"no_answer":         "Ubisoft Connect n'a pas répondu à temps (%s)",
+		"no_space":          "Pas assez d'espace disque : le jeu demande %s, %s libres",
+		"terms_timeout":     "La licence n'a pas été acceptée à temps",
+		"not_on_disk":       "Ubisoft Connect a terminé, mais %s n'est pas installé sur le disque",
+		"still_on_disk":     "Ubisoft Connect a terminé, mais %s est toujours installé",
+		"licence_title":     "Licence Ubisoft (%s)",
+		"status_starting":   "Démarrage d'Ubisoft Connect en arrière-plan",
+		"status_signing_in": "Connexion à Ubisoft Connect",
+		"status_launching":  "Lancement de %s dans Ubisoft Connect",
 	},
 }
 
@@ -159,6 +191,15 @@ func (p params) str(key string) string {
 		_ = json.Unmarshal(raw, &s)
 	}
 	return s
+}
+
+// num is the key's number value, 0 when absent or not a number.
+func (p params) num(key string) float64 {
+	var f float64
+	if raw, ok := p[key]; ok {
+		_ = json.Unmarshal(raw, &f)
+	}
+	return f
 }
 
 // truthy reports whether the key's value is set and not empty (null,
@@ -277,10 +318,10 @@ func tr(key string) string {
 // needsClient is the one status every unreadable library answers.
 func needsClient() *rpcError { return errorf(codeUnavailable, tr("needs_client")) }
 
-// pickProtocol is the highest protocol both sides speak (1.20, 1.23 or
-// 1.25); 1.20 when the core offers neither later one.
+// pickProtocol is the highest protocol both sides speak (1.20, 1.23, 1.25
+// or 1.26); 1.20 when the core offers no later one.
 func pickProtocol(offered []string) string {
-	for _, version := range []string{"1.25", "1.23"} {
+	for _, version := range []string{"1.26", "1.25", "1.23"} {
 		if slices.Contains(offered, version) && slices.Contains(protocols, version) {
 			return version
 		}
@@ -293,7 +334,14 @@ func pickProtocol(offered []string) string {
 func negotiated123() bool {
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	return negotiated == "1.23" || negotiated == "1.25"
+	return negotiated == "1.23" || negotiated == "1.25" || negotiated == "1.26"
+}
+
+// negotiated126 reports whether 1.26 was negotiated (isolated runs: stage 1).
+func negotiated126() bool {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	return negotiated == "1.26"
 }
 
 type initResult struct {
@@ -321,7 +369,7 @@ func initialize(p params) (any, error) {
 	setLocale(p.str("locale"))
 	picked := pickProtocol(offered)
 	caps := []string{"library", "launch"}
-	if picked == "1.23" || picked == "1.25" {
+	if picked != "1.20" {
 		caps = []string{"library", "install", "launch"}
 	}
 	stateMu.Lock()
@@ -422,11 +470,15 @@ func main() {
 			continue
 		}
 		if _, ok := msg["id"]; !ok {
-			// Notifications need no answer; the only one this plugin uses
-			// is the core's language switch (protocol 1.14).
-			if methodName(msg["method"]) == "locale.changed" {
-				p, _ := readParams(msg["params"])
+			// Notifications need no answer: the core's language switch
+			// (protocol 1.14), and the bridge and licence notifications
+			// stage 1 reads (1.26), in order.
+			p, _ := readParams(msg["params"])
+			switch name := methodName(msg["method"]); name {
+			case "locale.changed":
 				setLocale(p.str("locale"))
+			case "client.bridgeState", "client.bridgeEvent", "client.bridgeResult", "job.termsAccepted":
+				stage1Notify(name, p)
 			}
 			continue
 		}

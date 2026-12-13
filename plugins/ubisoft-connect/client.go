@@ -102,13 +102,14 @@ type launchFind struct {
 }
 
 type launchAnswer struct {
-	Delegate     string     `json:"delegate"`
-	Client       string     `json:"client"`
-	Exe          string     `json:"exe"`
-	Args         []string   `json:"args"`
-	Prefix       string     `json:"prefix"`
-	Find         launchFind `json:"find"`
-	StartTimeout int        `json:"startTimeout"`
+	Delegate     string         `json:"delegate"`
+	Client       string         `json:"client"`
+	Exe          string         `json:"exe"`
+	Args         []string       `json:"args"`
+	Prefix       string         `json:"prefix"`
+	Find         launchFind     `json:"find"`
+	StartTimeout int            `json:"startTimeout"`
+	Isolation    *isolationSpec `json:"isolation,omitempty"`
 }
 
 // launchSpec answers the wine-client delegate for the game (protocol 1.20):
@@ -116,7 +117,9 @@ type launchAnswer struct {
 // exe name from the client's own product catalogue, never anything matching
 // the client command. It is answered from Windows paths without
 // preflighting the client: a missing client exe is the core's
-// client.notSetUp, not a plugin error.
+// client.notSetUp, not a plugin error. Over 1.26, when stage 1 can run, it
+// is the hidden isolated upc.exe instead, and the run's driver sends
+// MessagePlayGame (stage1.go); a preview only shows that spec.
 func launchSpec(p params) (any, error) {
 	app, err := p.required("id")
 	if err != nil {
@@ -134,15 +137,27 @@ func launchSpec(p params) (any, error) {
 		}
 		return nil, errorf(-32000, app+" is not installed in Ubisoft Connect")
 	}
-	return launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect",
+	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect",
 		Exe: clientExeWindows, Args: []string{"uplay://launch/" + app + "/0"},
 		Prefix: "client", Find: launchFind{Cmdline: []string{exe}},
-		StartTimeout: startTimeout}, nil
+		StartTimeout: startTimeout}
+	preview := p.truthy("preview")
+	if (preview && stage1Why(prefix) == "") || (!preview && stage1Start(prefix, "launch of "+app)) {
+		ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
+		if !preview {
+			s1AddLaunch(app, prefix)
+		}
+	} else if !preview {
+		s1ForgetLaunch(app)
+	}
+	return ans, nil
 }
 
 // openSpec is the standalone client spec (protocol 1.25): the client exe
 // with no game args, so the card can open the client for sign-in. Answered
-// from Windows paths without preflighting the client, like launchSpec.
+// from Windows paths without preflighting the client, like launchSpec. It
+// stays visible and unisolated over 1.26: it is where the user signs in
+// when stage 1 reports the session expired.
 func openSpec(p params) (any, error) {
 	if _, err := specPrefix(p); err != nil {
 		return nil, err
@@ -151,8 +166,9 @@ func openSpec(p params) (any, error) {
 }
 
 type clientRun struct {
-	Exe  string   `json:"exe"`
-	Args []string `json:"args"`
+	Exe       string         `json:"exe"`
+	Args      []string       `json:"args"`
+	Isolation *isolationSpec `json:"isolation,omitempty"`
 }
 
 type clientRunAnswer struct {
@@ -194,6 +210,9 @@ func clientStatus(p params) (any, error) {
 	app, err := p.required("id")
 	if err != nil {
 		return nil, err
+	}
+	if st, ok := s1LaunchStatus(app, p.num("since")); ok {
+		return st, nil
 	}
 	prefix := rememberedPrefix()
 	if prefix == "" || findClientExe(prefix) == "" {

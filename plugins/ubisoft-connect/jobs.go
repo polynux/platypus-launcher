@@ -108,7 +108,11 @@ func canonicalJSON(raw json.RawMessage) (json.RawMessage, bool) {
 // startClientCommand answers a game.install/game.update/game.uninstall with
 // the clientRun command the core runs (protocol 1.23), and watches the
 // client's install state to end the job. Over 1.20 the capability is off:
-// -32601, as if the method didn't exist.
+// -32601, as if the method didn't exist. Over 1.26, an install or
+// uninstall runs stage 1 when it can: the hidden isolated upc.exe, whose
+// run's driver (stage1.go) walks the client's own flow and ends the job.
+// An update keeps the visible uplay:// command (no bridge flow for it is
+// verified yet).
 func startClientCommand(p params, action string) (any, error) {
 	if !negotiated123() {
 		return nil, errorf(-32601, "method not found: game."+action)
@@ -132,6 +136,13 @@ func startClientCommand(p params, action string) (any, error) {
 	if action == "uninstall" && installDir(prefix, app) == "" {
 		return nil, errorf(-32000, app+" is not installed in Ubisoft Connect")
 	}
+	if action != "update" && stage1Start(prefix, action+" of "+app) {
+		s1AddJob(string(jobID), p["jobId"], app, action, prefix)
+		return clientRunAnswer{
+			ClientRun:          clientRun{Exe: upcExeWindows, Args: stage1Args, Isolation: stage1Isolation()},
+			ClientOwnsLocation: true,
+		}, nil
+	}
 	// Snapshot the state and register the cancel before answering, so the
 	// watch only ends on a change from this answer on and a cancel can
 	// never slip in between.
@@ -147,6 +158,7 @@ func startClientCommand(p params, action string) (any, error) {
 
 func jobCancel(p params) (any, error) {
 	if jobID, ok := canonicalJSON(p["jobId"]); ok {
+		s1Cancel(string(jobID))
 		stateMu.Lock()
 		stop := watchStops[string(jobID)]
 		if stop != nil {

@@ -1,0 +1,924 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The stage-1 driver (docs/research/ubisoft-light-client.md §3-§5). Each
+// isolated client run the core starts (client.bridgeState "started") gets a
+// mailbox and one goroutine that plays the run's script:
+//
+//   - wait for the DevTools ("attached");
+//   - login: Ubisoft's hidden shell signs in from the saved session.
+//     QueryResultPassAuthenticate {myIsSuccess: true} is the success;
+//     QueryDeleteSecureStorageItem {myKey: "RememberMeTicket"}, a failed
+//     result, or no result within the login timeout means the user has to
+//     sign in again: the run stops and the job (or launch) says so;
+//   - ~1.5 s later, swap ConnectView to the 2 KB bridge page;
+//   - the job: install (MessageDownloadGame ... LicensesAccepted, the
+//     licence shown in Platypus first), uninstall (MessageUninstallGame,
+//     then ...Confirmed with both ids) or launch (MessagePlayGame);
+//   - MessageShutdown once the job is done: no idle client. A launch
+//     shuts down on MessagePlayEnd, and waits when the client refuses
+//     because a game still runs. A client that neither quits nor refuses
+//     is stopped through the core, never while a game runs.
+//
+// Bridge payloads hold tickets, session ids and emails: the observer
+// (bridge/observer.js) passes only the fields the driver reads, and the
+// driver logs message names, never payloads.
+
+// Timeouts, in seconds (hooks for tests: PLATYPUS_UBISOFT_T_<NAME>).
+var s1Defaults = map[string]float64{
+	"ATTACH":   180,  // the client's DevTools come up
+	"LOGIN":    30,   // QueryResultPassAuthenticate after attach
+	"SWAP":     1.5,  // delay between the login and the swap
+	"STEP":     60,   // the client's reply to one install/uninstall/launch step
+	"CALL":     15,   // one bridge call (the core's timeoutMs)
+	"GRACE":    10,   // past CALL before the plugin gives up on the core's answer
+	"SHUTDOWN": 30,   // MessageShutdown to the run closing
+	"TERMS":    1800, // the user reading the licence
+	"IDLE":     1800, // an install or uninstall with no news from the client
+	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
+	"DISK":     15,   // the install registry catching up after the run closed
+}
+
+func s1Timeout(name string) time.Duration {
+	return seconds(envSeconds("PLATYPUS_UBISOFT_T_"+name, s1Defaults[name]))
+}
+
+// s1Event is one message the observer relayed.
+type s1Event struct {
+	Dir  string          `json:"d"`
+	Name string          `json:"n"`
+	P    json.RawMessage `json:"p"`
+}
+
+// field is one payload field as raw JSON (nil when absent).
+func (e s1Event) field(name string) json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(e.P, &m) != nil {
+		return nil
+	}
+	return m[name]
+}
+
+// game is the payload's game id as text ("" when absent).
+func (e s1Event) game() string {
+	for _, key := range []string{"myGameId", "myId"} {
+		if raw := bytes.TrimSpace(e.field(key)); len(raw) > 0 {
+			return strings.Trim(string(raw), `"`)
+		}
+	}
+	return ""
+}
+
+type s1Item struct {
+	kind string // "event", "attached", "closed", "terms", "cancel"
+	ev   s1Event
+}
+
+type s1Job struct {
+	key      string          // the jobId's canonical JSON
+	id       json.RawMessage // the jobId as sent
+	app      string
+	action   string // "install" or "uninstall"
+	prefix   string
+	at       time.Time
+	run      *s1Run
+	canceled bool
+}
+
+type s1Run struct {
+	id     string
+	job    *s1Job // an install or uninstall
+	launch string // the game of a launch
+	prefix string
+
+	mu     sync.Mutex
+	queue  []s1Item
+	signal chan struct{}
+
+	closed  bool
+	playing map[string]bool
+}
+
+type s1Launch struct {
+	app, prefix string
+	at          time.Time
+}
+
+// launchState is what clientStatus answers for a stage-1 launch, and when
+// that launch was asked.
+type launchState struct {
+	status
+	asked time.Time
+}
+
+type bridgeResult struct {
+	CallID string          `json:"callId"`
+	Value  json.RawMessage `json:"value"`
+	Error  *rpcError       `json:"error"`
+}
+
+var s1 = struct {
+	sync.Mutex
+	jobs     map[string]*s1Job
+	runs     map[string]*s1Run
+	calls    map[string]chan bridgeResult
+	launches []s1Launch
+	status   map[string]launchState
+	seq      int
+}{
+	jobs: map[string]*s1Job{}, runs: map[string]*s1Run{},
+	calls: map[string]chan bridgeResult{}, status: map[string]launchState{},
+}
+
+// s1AddJob records an install or uninstall answered with a stage-1 spec;
+// its run claims it by jobId when the core starts the client.
+func s1AddJob(key string, id json.RawMessage, app, action, prefix string) {
+	s1.Lock()
+	defer s1.Unlock()
+	for k, j := range s1.jobs {
+		if j.run == nil && time.Since(j.at) > time.Hour {
+			delete(s1.jobs, k)
+		}
+	}
+	s1.jobs[key] = &s1Job{key: key, id: id, app: app, action: action, prefix: prefix, at: time.Now()}
+}
+
+// s1AddLaunch records a launch answered with a stage-1 spec; the next run
+// without a jobId claims the newest one.
+func s1AddLaunch(app, prefix string) {
+	s1.Lock()
+	defer s1.Unlock()
+	kept := s1.launches[:0]
+	for _, l := range s1.launches {
+		if time.Since(l.at) < 10*time.Minute {
+			kept = append(kept, l)
+		}
+	}
+	s1.launches = append(kept, s1Launch{app: app, prefix: prefix, at: time.Now()})
+	s1.status[app] = launchState{status{"updating", tr("status_starting")}, time.Now()}
+}
+
+// s1ForgetLaunch drops app's stage-1 launch status: its newest launch
+// runs the visible client, whose status comes from the prefix.
+func s1ForgetLaunch(app string) {
+	s1.Lock()
+	delete(s1.status, app)
+	s1.Unlock()
+}
+
+func setLaunchStatus(app, state, label string) {
+	s1.Lock()
+	if st, ok := s1.status[app]; ok {
+		s1.status[app] = launchState{status{state, label}, st.asked}
+	}
+	s1.Unlock()
+}
+
+// s1LaunchStatus is the status of a stage-1 launch asked since since (the
+// core's launch time, Unix seconds), if the newest launch of app is one.
+func s1LaunchStatus(app string, since float64) (status, bool) {
+	s1.Lock()
+	defer s1.Unlock()
+	st, ok := s1.status[app]
+	if !ok || float64(st.asked.Unix()) < since-5 {
+		return status{}, false
+	}
+	return st.status, true
+}
+
+// s1Cancel is job.cancel for a stage-1 job: the core already stops the
+// run; the driver sends nothing more for the job.
+func s1Cancel(key string) {
+	s1.Lock()
+	j := s1.jobs[key]
+	if j != nil {
+		j.canceled = true
+	}
+	s1.Unlock()
+	if j != nil && j.run != nil {
+		j.run.push(s1Item{kind: "cancel"})
+	}
+}
+
+// stage1Notify takes the core's bridge notifications (protocol 1.26) and
+// the licence answer, in order, without blocking the read loop.
+func stage1Notify(method string, p params) {
+	switch method {
+	case "client.bridgeState":
+		id, state := p.str("run"), p.str("state")
+		if state == "started" {
+			s1Start(id, p.str("jobId"))
+			return
+		}
+		if r := s1Find(id); r != nil && (state == "attached" || state == "closed") {
+			r.push(s1Item{kind: state})
+		}
+	case "client.bridgeEvent":
+		r := s1Find(p.str("run"))
+		var ev s1Event
+		if r == nil || json.Unmarshal([]byte(p.str("data")), &ev) != nil || ev.Name == "" {
+			return
+		}
+		r.push(s1Item{kind: "event", ev: ev})
+	case "client.bridgeResult":
+		var res bridgeResult
+		raw, _ := json.Marshal(p)
+		if json.Unmarshal(raw, &res) != nil {
+			return
+		}
+		s1.Lock()
+		ch := s1.calls[res.CallID]
+		delete(s1.calls, res.CallID)
+		s1.Unlock()
+		if ch != nil {
+			ch <- res
+		}
+	case "job.termsAccepted":
+		key, ok := canonicalJSON(p["jobId"])
+		if !ok {
+			return
+		}
+		s1.Lock()
+		j := s1.jobs[string(key)]
+		s1.Unlock()
+		if j != nil && j.run != nil {
+			j.run.push(s1Item{kind: "terms"})
+		}
+	}
+}
+
+func s1Find(id string) *s1Run {
+	s1.Lock()
+	defer s1.Unlock()
+	return s1.runs[id]
+}
+
+// s1Start opens a run's mailbox and starts its driver: the job it names,
+// else the newest stage-1 launch from the last ten minutes, else nothing
+// (it is shut down once its DevTools are up).
+func s1Start(id, jobID string) {
+	r := &s1Run{id: id, signal: make(chan struct{}, 1), playing: map[string]bool{}}
+	s1.Lock()
+	if _, dup := s1.runs[id]; dup || id == "" {
+		s1.Unlock()
+		return
+	}
+	if jobID != "" {
+		key, _ := json.Marshal(jobID)
+		if j := s1.jobs[string(key)]; j != nil && j.run == nil && !j.canceled {
+			j.run, r.job, r.prefix = r, j, j.prefix
+		}
+	} else if n := len(s1.launches); n > 0 && time.Since(s1.launches[n-1].at) < 10*time.Minute {
+		l := s1.launches[n-1]
+		s1.launches = s1.launches[:n-1]
+		r.launch, r.prefix = l.app, l.prefix
+	}
+	s1.runs[id] = r
+	s1.Unlock()
+	go r.drive()
+}
+
+func (r *s1Run) push(it s1Item) {
+	r.mu.Lock()
+	r.queue = append(r.queue, it)
+	r.mu.Unlock()
+	select {
+	case r.signal <- struct{}{}:
+	default:
+	}
+}
+
+// next is the run's next item, or false at the deadline (zero: none).
+func (r *s1Run) next(deadline time.Time) (s1Item, bool) {
+	for {
+		r.mu.Lock()
+		if len(r.queue) > 0 {
+			it := r.queue[0]
+			r.queue = r.queue[1:]
+			r.mu.Unlock()
+			return it, true
+		}
+		r.mu.Unlock()
+		if deadline.IsZero() {
+			<-r.signal
+			continue
+		}
+		wait := time.Until(deadline)
+		if wait <= 0 {
+			return s1Item{}, false
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-r.signal:
+			t.Stop()
+		case <-t.C:
+		}
+	}
+}
+
+// s1Error is why a run's script stopped.
+type s1Error struct {
+	kind string // "closed", "canceled", "timeout", "login", "call", "user"
+	msg  string // a localized message for "user"; the step otherwise
+}
+
+func (e *s1Error) Error() string { return e.kind + ": " + e.msg }
+
+func s1Fail(kind, msg string) error { return &s1Error{kind: kind, msg: msg} }
+
+func errKind(err error) string {
+	var e *s1Error
+	if errors.As(err, &e) {
+		return e.kind
+	}
+	return ""
+}
+
+// observe keeps what every step needs to know: which games run.
+func (r *s1Run) observe(ev s1Event) {
+	switch ev.Name {
+	case "MessagePlayStart", "MessagePlaySessionStarted":
+		if g := ev.game(); g != "" {
+			r.playing[g] = true
+		}
+	case "MessagePlayEnd":
+		delete(r.playing, ev.game())
+	}
+}
+
+// wait takes items until done accepts one (and returns it), the run
+// closes or the job is canceled (errors), or timeout passes (a timeout
+// error naming what); 0 waits forever. side sees every other event.
+func (r *s1Run) wait(timeout time.Duration, what string, done func(s1Item) bool, side func(s1Event)) (s1Item, error) {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	for {
+		it, ok := r.next(deadline)
+		if !ok {
+			return s1Item{}, s1Fail("timeout", what)
+		}
+		if it.kind == "event" {
+			r.observe(it.ev)
+		}
+		if done(it) {
+			return it, nil
+		}
+		switch it.kind {
+		case "closed":
+			r.closed = true
+			return it, s1Fail("closed", what)
+		case "cancel":
+			return it, s1Fail("canceled", what)
+		case "event":
+			if side != nil {
+				side(it.ev)
+			}
+		}
+	}
+}
+
+// waitFor waits for one of the named client messages (for this run's game
+// when the message names one).
+func (r *s1Run) waitFor(timeout time.Duration, side func(s1Event), names ...string) (s1Event, error) {
+	game := r.launch
+	if r.job != nil {
+		game = r.job.app
+	}
+	it, err := r.wait(timeout, strings.Join(names, "/"), func(it s1Item) bool {
+		if it.kind != "event" {
+			return false
+		}
+		for _, n := range names {
+			if it.ev.Name == n && (it.ev.game() == "" || it.ev.game() == game) {
+				return true
+			}
+		}
+		return false
+	}, side)
+	return it.ev, err
+}
+
+// call sends one bridge request and waits for its result: the core answers
+// every call, within timeoutMs plus its own grace.
+func (r *s1Run) call(method string, params map[string]any) (json.RawMessage, error) {
+	s1.Lock()
+	s1.seq++
+	id := "c" + strconv.Itoa(s1.seq)
+	ch := make(chan bridgeResult, 1)
+	s1.calls[id] = ch
+	s1.Unlock()
+	timeout := s1Timeout("CALL")
+	params["callId"], params["run"], params["timeoutMs"] = id, r.id, timeout.Milliseconds()
+	notify(method, params)
+	select {
+	case res := <-ch:
+		if res.Error != nil {
+			return nil, s1Fail("call", fmt.Sprintf("%v (%d)", params["function"], res.Error.Code))
+		}
+		return res.Value, nil
+	case <-time.After(timeout + s1Timeout("GRACE")):
+		s1.Lock()
+		delete(s1.calls, id)
+		s1.Unlock()
+		return nil, s1Fail("call", fmt.Sprintf("%v: no answer", params["function"]))
+	}
+}
+
+// send passes one message to the client through the page's __pbSend
+// (queries go with context 1, messages with -1). Only the name is logged.
+func (r *s1Run) send(name string, payload map[string]any) error {
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	if _, err := r.call("client.bridgeCall", map[string]any{"function": "__pbSend", "args": []any{name, payload, nil}}); err != nil {
+		var e *s1Error
+		if errors.As(err, &e) {
+			e.msg = name
+		}
+		return err
+	}
+	logf("info", "stage 1 run "+r.id+": sent "+name)
+	return nil
+}
+
+// gameNumber is the game id as the client's payloads carry it (a number).
+func gameNumber(app string) any {
+	if n, err := strconv.ParseInt(app, 10, 64); err == nil {
+		return n
+	}
+	return app
+}
+
+func (r *s1Run) drive() {
+	defer func() {
+		s1.Lock()
+		delete(s1.runs, r.id)
+		if r.job != nil {
+			delete(s1.jobs, r.job.key)
+		}
+		s1.Unlock()
+	}()
+	switch {
+	case r.job != nil:
+		logf("info", "stage 1 run "+r.id+": "+r.job.action+" of "+r.job.app)
+	case r.launch != "":
+		logf("info", "stage 1 run "+r.id+": launch of "+r.launch)
+	default:
+		logf("warning", "stage 1 run "+r.id+": no job or launch claims it; shutting the client down")
+		if _, err := r.wait(s1Timeout("ATTACH"), "attached", func(it s1Item) bool { return it.kind == "attached" }, nil); err == nil {
+			r.shutdown()
+		}
+		return
+	}
+	err := r.login()
+	if err == nil {
+		switch {
+		case r.launch != "":
+			err = r.play()
+		case r.job.action == "install":
+			err = r.install()
+		default:
+			err = r.uninstall()
+		}
+	}
+	if err != nil {
+		r.end(err)
+	}
+}
+
+// login waits for the DevTools and the hidden shell's sign-in, then swaps
+// ConnectView to the bridge page.
+func (r *s1Run) login() error {
+	if _, err := r.wait(s1Timeout("ATTACH"), "attached", func(it s1Item) bool { return it.kind == "attached" }, nil); err != nil {
+		return err
+	}
+	if r.launch != "" {
+		setLaunchStatus(r.launch, "updating", tr("status_signing_in"))
+	}
+	it, err := r.wait(s1Timeout("LOGIN"), "login", func(it s1Item) bool {
+		switch it.ev.Name {
+		case "QueryResultPassAuthenticate":
+			return true
+		case "QueryDeleteSecureStorageItem":
+			return strings.Trim(string(it.ev.field("myKey")), `"`) == "RememberMeTicket"
+		}
+		return false
+	}, nil)
+	if errKind(err) == "timeout" {
+		return s1Fail("login", "no sign-in result")
+	}
+	if err != nil {
+		return err
+	}
+	if it.ev.Name != "QueryResultPassAuthenticate" || string(it.ev.field("myIsSuccess")) != "true" {
+		return s1Fail("login", it.ev.Name)
+	}
+	logf("info", "stage 1 run "+r.id+": signed in")
+	if _, err := r.wait(s1Timeout("SWAP"), "swap delay", func(s1Item) bool { return false }, nil); errKind(err) != "timeout" {
+		return err
+	}
+	if _, err := r.call("client.bridgeSwap", map[string]any{}); err != nil {
+		// The shell still carries __pbSend: the run goes on, heavier.
+		logf("warning", "stage 1 run "+r.id+": the bridge page swap failed; staying on Ubisoft's shell")
+	} else {
+		logf("info", "stage 1 run "+r.id+": swapped to the bridge page")
+	}
+	return nil
+}
+
+// end turns a stopped script into the job's (or launch's) outcome.
+func (r *s1Run) end(err error) {
+	var e *s1Error
+	errors.As(err, &e)
+	kind := errKind(err)
+	logf("info", "stage 1 run "+r.id+": stopped ("+kind+")")
+	if kind == "canceled" {
+		return // the core stopped the run and canceled the job
+	}
+	if kind != "closed" {
+		r.shutdown()
+	}
+	var msg string
+	switch kind {
+	case "login":
+		msg = tr("needs_login")
+	case "closed":
+		msg = tr("client_closed")
+	case "user":
+		msg = e.msg
+	default:
+		msg = fmt.Sprintf(tr("no_answer"), e.msg)
+	}
+	if r.launch != "" {
+		setLaunchStatus(r.launch, "idle", msg)
+		return
+	}
+	r.fail(msg)
+}
+
+func (r *s1Run) fail(msg string) {
+	if r.canceled() {
+		return
+	}
+	text, _ := json.Marshal(msg)
+	notify("job.failed", map[string]json.RawMessage{"jobId": r.job.id, "error": text})
+}
+
+func (r *s1Run) canceled() bool {
+	s1.Lock()
+	defer s1.Unlock()
+	return r.job != nil && r.job.canceled
+}
+
+// shutdown asks the client to quit and waits for the run to close. It
+// reports false when the client refused because a game runs. A client that
+// neither quits nor refuses is stopped through the core
+// (client.bridgeStop), never while a game runs.
+func (r *s1Run) shutdown() bool {
+	if r.closed {
+		return true
+	}
+	if err := r.send("MessageShutdown", nil); err != nil {
+		logf("warning", "stage 1 run "+r.id+": MessageShutdown wasn't delivered")
+	}
+	it, err := r.wait(s1Timeout("SHUTDOWN"), "shutdown", func(it s1Item) bool {
+		return it.kind == "closed" || it.ev.Name == "MessageShutdownFailedGameRunning"
+	}, nil)
+	if err == nil && it.kind == "closed" {
+		r.closed = true
+		return true
+	}
+	if err == nil || errKind(err) == "canceled" {
+		logf("info", "stage 1 run "+r.id+": the client stays up while a game runs")
+		return false
+	}
+	if errKind(err) == "closed" {
+		return true
+	}
+	if len(r.playing) > 0 {
+		return false
+	}
+	logf("warning", "stage 1 run "+r.id+": the client didn't quit; stopping it")
+	_, _ = r.call("client.bridgeStop", map[string]any{})
+	_, err = r.wait(s1Timeout("SHUTDOWN"), "stop", func(it s1Item) bool { return it.kind == "closed" }, nil)
+	r.closed = err == nil || errKind(err) == "closed"
+	return r.closed
+}
+
+// done ends the job once the run is closed and the client's on-disk state
+// agrees (the install registry is flushed when its wineserver stops).
+func (r *s1Run) done(onDisk func() bool, missing string) {
+	deadline := time.Now().Add(s1Timeout("DISK"))
+	for !onDisk() {
+		if time.Now().After(deadline) {
+			r.fail(missing)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !r.canceled() {
+		notify("job.done", map[string]json.RawMessage{"jobId": r.job.id})
+	}
+}
+
+// progress maps the client's download progress onto job.progress.
+func (r *s1Run) progress(ev s1Event) bool {
+	var p struct {
+		Done  *int64   `json:"myBytesDownloaded"`
+		Total *int64   `json:"myBytesToDownload"`
+		Speed *float64 `json:"mySessionBytesPerSecond"`
+	}
+	if json.Unmarshal(ev.field("myProgress"), &p) != nil || (p.Done == nil && p.Total == nil) {
+		return false
+	}
+	u := map[string]any{"jobId": r.job.id, "phase": "downloading"}
+	if p.Done != nil && *p.Done >= 0 {
+		u["bytes"] = *p.Done
+	}
+	if p.Total != nil && *p.Total > 0 {
+		u["total"] = *p.Total
+	}
+	if p.Speed != nil && *p.Speed >= 0 {
+		u["speed"] = *p.Speed
+	}
+	if !r.canceled() {
+		notify("job.progress", u)
+	}
+	return true
+}
+
+// install drives the client's install flow (§4): language, folder (the
+// client's default; the client owns the location), the licence shown in
+// Platypus and accepted only once the user agreed, then progress until
+// MessageInstallCompleted.
+func (r *s1Run) install() error {
+	app := r.job.app
+	gid := gameNumber(app)
+	step := s1Timeout("STEP")
+	if err := r.send("MessageDownloadGame", map[string]any{"myGameId": gid, "mySetActive": true}); err != nil {
+		return err
+	}
+	ev, err := r.waitFor(step, nil, "MessageDownloadSetupLanguageRequired")
+	if err != nil {
+		return err
+	}
+	lang := pickLanguage(ev.field("myLanguages"))
+	if err := r.send("MessageDownloadSetupLanguageSelected", map[string]any{"myGameId": gid, "myLanguage": lang, "myInstalledLanguages": []string{lang}}); err != nil {
+		return err
+	}
+	if ev, err = r.waitFor(step, nil, "MessageDownloadSetupInstallDirRequired"); err != nil {
+		return err
+	}
+	var need, free int64
+	_ = json.Unmarshal(ev.field("myRequiredDiskSpaceInBytes"), &need)
+	_ = json.Unmarshal(ev.field("myAvailableDiskSpaceInBytes"), &free)
+	if need > 0 && free > 0 && need > free {
+		return s1Fail("user", fmt.Sprintf(tr("no_space"), humanBytes(need), humanBytes(free)))
+	}
+	if err := r.send("MessageDownloadSetupInstallDirSelected", map[string]any{"myGameId": gid, "myCreateDesktopShortcut": false, "myCreateStartMenuShortcut": false}); err != nil {
+		return err
+	}
+	if ev, err = r.waitFor(step, nil, "MessageDownloadSetupLicensesAcceptanceRequired"); err != nil {
+		return err
+	}
+	if terms := licenceTerms(ev.field("myLicenses")); len(terms) > 0 {
+		notify("job.terms", map[string]any{"jobId": r.job.id, "terms": terms})
+		logf("info", "stage 1 run "+r.id+": waiting for the user to accept the licence")
+		_, err := r.wait(s1Timeout("TERMS"), "licence", func(it s1Item) bool { return it.kind == "terms" }, nil)
+		if errKind(err) == "timeout" {
+			return s1Fail("user", tr("terms_timeout"))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if err := r.send("MessageDownloadSetupLicensesAccepted", map[string]any{"myGameId": gid}); err != nil {
+		return err
+	}
+	lastNews, lastPush := time.Now(), time.Now()
+	for {
+		_, err := r.waitFor(s1Timeout("POLL"), func(ev s1Event) {
+			lastNews = time.Now()
+			if (ev.Name == "MessageDownloadProgress" || ev.Name == "QueryResultDownloadProgress") && (ev.game() == "" || ev.game() == app) && r.progress(ev) && ev.Name == "MessageDownloadProgress" {
+				lastPush = time.Now()
+			}
+		}, "MessageInstallCompleted")
+		if err == nil {
+			break
+		}
+		if errKind(err) != "timeout" {
+			return err
+		}
+		if time.Since(lastNews) > s1Timeout("IDLE") {
+			return s1Fail("timeout", "MessageInstallCompleted")
+		}
+		if time.Since(lastPush) >= s1Timeout("POLL") {
+			if err := r.send("QueryDownloadProgress", map[string]any{"myGameId": gid}); err != nil {
+				return err
+			}
+		}
+	}
+	logf("info", "stage 1 run "+r.id+": install completed")
+	r.shutdown()
+	r.done(func() bool { return installDir(r.prefix, app) != "" }, fmt.Sprintf(tr("not_on_disk"), app))
+	return nil
+}
+
+// uninstall drives the client's uninstall (§4): the confirmation names
+// the uplay id the confirmed message needs with the game id.
+func (r *s1Run) uninstall() error {
+	app := r.job.app
+	gid := gameNumber(app)
+	if err := r.send("MessageUninstallGame", map[string]any{"myGameId": gid}); err != nil {
+		return err
+	}
+	ev, err := r.waitFor(s1Timeout("STEP"), nil, "MessageConfirmUninstallGame")
+	if err != nil {
+		return err
+	}
+	uplay := ev.field("myUplayId")
+	if len(uplay) == 0 {
+		return s1Fail("timeout", "MessageConfirmUninstallGame myUplayId")
+	}
+	if err := r.send("MessageUninstallGameConfirmed", map[string]any{"myUplayId": uplay, "myGameId": gid}); err != nil {
+		return err
+	}
+	if _, err := r.waitFor(s1Timeout("IDLE"), nil, "MessageGameUninstalled"); err != nil {
+		return err
+	}
+	logf("info", "stage 1 run "+r.id+": uninstall completed")
+	r.shutdown()
+	r.done(func() bool { return installDir(r.prefix, app) == "" }, fmt.Sprintf(tr("still_on_disk"), app))
+	return nil
+}
+
+// play launches the game through the client (§4 Launch) and keeps the
+// client (and so the isolated run) up while the game runs; it never stops
+// a running game. MessagePlayEnd shuts the client down, unless it refuses
+// because another game still runs.
+func (r *s1Run) play() error {
+	app := r.launch
+	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": 0,
+		"myExeArguments": "", "myLaunchSource": "SHELL", "myProtocolSource": "BETACLIENT"})
+	if err != nil {
+		return err
+	}
+	if _, err := r.waitFor(s1Timeout("STEP"), nil, "MessagePlayStart"); err != nil {
+		return err
+	}
+	setLaunchStatus(app, "launching", fmt.Sprintf(tr("status_launching"), app))
+	for {
+		_, err := r.wait(0, "MessagePlayEnd", func(it s1Item) bool {
+			return it.kind == "event" && it.ev.Name == "MessagePlayEnd"
+		}, nil)
+		if errKind(err) == "closed" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if len(r.playing) == 0 && r.shutdown() {
+			return nil
+		}
+	}
+}
+
+// pickLanguage is the install language: the user's locale when the client
+// offers it (exactly, then by primary tag), else en-US, else the first
+// offered. Offers may be codes or objects naming one.
+func pickLanguage(raw json.RawMessage) string {
+	var items []json.RawMessage
+	_ = json.Unmarshal(raw, &items)
+	var codes []string
+	for _, it := range items {
+		var s string
+		if json.Unmarshal(it, &s) == nil && s != "" {
+			codes = append(codes, s)
+			continue
+		}
+		var m map[string]json.RawMessage
+		if json.Unmarshal(it, &m) == nil {
+			for _, k := range []string{"myLanguage", "myCode", "myLocale", "myId"} {
+				if json.Unmarshal(m[k], &s) == nil && s != "" {
+					codes = append(codes, s)
+					break
+				}
+			}
+		}
+	}
+	return pickLocale(codes, "en-US")
+}
+
+// pickLocale is the user's locale among codes (exact, then primary tag),
+// else fallback when offered, else the first, else fallback.
+func pickLocale(codes []string, fallback string) string {
+	stateMu.Lock()
+	user := strings.ReplaceAll(strings.ToLower(locale), "_", "-")
+	stateMu.Unlock()
+	primary := strings.SplitN(user, "-", 2)[0]
+	for _, c := range codes {
+		if strings.EqualFold(c, user) {
+			return c
+		}
+	}
+	for _, c := range codes {
+		if strings.EqualFold(strings.SplitN(strings.ReplaceAll(c, "_", "-"), "-", 2)[0], primary) {
+			return c
+		}
+	}
+	for _, c := range codes {
+		if strings.EqualFold(c, fallback) {
+			return c
+		}
+	}
+	if len(codes) > 0 {
+		return codes[0]
+	}
+	return fallback
+}
+
+// jobTerm is one licence for job.terms (protocol 1.26): Platypus shows the
+// text and answers job.termsAccepted, or cancels the job.
+type jobTerm struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Version string `json:"version"`
+	Text    string `json:"text"`
+}
+
+const maxTermText = 1 << 20
+
+var tagRE = regexp.MustCompile(`(?s)<[^>]*>`)
+
+// licenceTerms reads myLicenses [{myIdentifier, myVersion, myFormat,
+// myLocales [{myLanguage, myText}]}] into terms, the text in the user's
+// language when offered (HTML reduced to text).
+func licenceTerms(raw json.RawMessage) []jobTerm {
+	var lics []struct {
+		ID      json.RawMessage `json:"myIdentifier"`
+		Version json.RawMessage `json:"myVersion"`
+		Format  string          `json:"myFormat"`
+		Locales []struct {
+			Language string `json:"myLanguage"`
+			Text     string `json:"myText"`
+		} `json:"myLocales"`
+	}
+	_ = json.Unmarshal(raw, &lics)
+	var out []jobTerm
+	for i, l := range lics {
+		id := strings.Trim(string(bytes.TrimSpace(l.ID)), `"`)
+		if id == "" {
+			id = "licence-" + strconv.Itoa(i+1)
+		}
+		version := strings.Trim(string(bytes.TrimSpace(l.Version)), `"`)
+		if version == "" {
+			version = "1"
+		}
+		codes := make([]string, len(l.Locales))
+		for k, loc := range l.Locales {
+			codes[k] = loc.Language
+		}
+		text := ""
+		if pick := pickLocale(codes, "en-US"); len(l.Locales) > 0 {
+			for _, loc := range l.Locales {
+				if loc.Language == pick {
+					text = loc.Text
+					break
+				}
+			}
+		}
+		if strings.Contains(strings.ToLower(l.Format), "html") {
+			text = html.UnescapeString(tagRE.ReplaceAllString(text, ""))
+		}
+		if len(text) > maxTermText {
+			text = text[:maxTermText]
+		}
+		out = append(out, jobTerm{ID: id, Title: fmt.Sprintf(tr("licence_title"), id), Version: version, Text: text})
+	}
+	return out
+}
+
+// humanBytes is a size for messages (GB/MB, one decimal).
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
