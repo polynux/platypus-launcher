@@ -348,6 +348,38 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 		t.Fatalf("stopped = %+v, want stopped by the user", ev)
 	}
 
+	// A second plain stop doesn't end the run again; a forced one does,
+	// by force.
+	held := make(chan struct{})
+	again := make(chan bool, 4)
+	if !tr.WatchClient("g10", "Ubisoft Connect", func() int { return 0 }, time.Hour,
+		WithClientRun(held, func(force bool) { again <- force })) {
+		t.Fatal("WatchClient refused")
+	}
+	for _, force := range []bool{false, false, true} {
+		if err := tr.Stop("g10", force); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[bool]bool{}
+	for range 2 {
+		select {
+		case force := <-again:
+			seen[force] = true
+		case <-time.After(5 * time.Second):
+			t.Fatal("a stop didn't reach the client run")
+		}
+	}
+	if !seen[false] || !seen[true] {
+		t.Fatalf("run stops = %v, want one plain and one forced", seen)
+	}
+	select {
+	case <-again:
+		t.Fatal("the second plain stop ended the run again")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(held)
+
 	gone := make(chan struct{})
 	status := func(time.Time) (*types.ClientStatus, error) {
 		return &types.ClientStatus{State: "idle", Label: "Ubisoft Connect needs you to sign in again."}, nil

@@ -425,7 +425,10 @@ func (q *Queue) prepare(ctx context.Context, job types.Job) error {
 		if q.created == nil {
 			q.created = map[string]string{}
 		}
-		q.created[job.ID] = top
+		if _, again := q.created[job.ID]; !again {
+			// A resumed job keeps what its first prepare created.
+			q.created[job.ID] = top
+		}
 		q.mu.Unlock()
 	}
 	return nil

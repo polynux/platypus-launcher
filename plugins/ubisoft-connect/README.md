@@ -68,7 +68,7 @@ registry selects.** Each run:
    `MessageDownloadProgress`/`QueryDownloadProgress` as `job.progress` until
    `MessageInstallCompleted`); uninstall (`MessageUninstallGame`, then
    `MessageUninstallGameConfirmed` with the confirmation's uplay id); launch
-   (`MessagePlayGame {myGameId, myExeIndex: 0}`: the protocol has no
+   (`MessagePlayGame {myGameId, myExeIndex}`: the protocol has no
    per-game launch choice yet, so the first of the client's executables;
    the game is followed from the client's own messages, not from process
    names: `game.clientStatus` says `launching` on `MessagePlayStart`,
