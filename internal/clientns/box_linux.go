@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -27,10 +28,24 @@ var (
 	probeOK bool
 )
 
+// unshareFlags make the namespaces a run lives in: a user namespace with
+// the current uid mapped to itself, a network namespace for pasta, and a
+// PID namespace whose PID 1 is the helper (forked by unshare, which waits
+// for it, passes its exit code on and ignores SIGTERM meanwhile). When the
+// helper exits, the kernel kills everything left in the namespace; when
+// unshare dies (the core died: PDEATHSIG), the helper gets SIGTERM. The
+// mount namespace only carries a /proc of the PID namespace: Wine's server
+// opens /proc/<pid> with the pids its processes report, which must be the
+// namespace's own. Mounts made on the host later still show up inside.
+var unshareFlags = []string{"--user", "--map-current-user", "--net",
+	"--pid", "--fork", "--kill-child=SIGTERM", "--mount-proc", "--propagation", "slave"}
+
 // Check reports whether an isolated run can start here: unshare and pasta
 // on PATH, and unprivileged user namespaces allowed (a throwaway unshare
-// proves it; a success is remembered for the process's life). The error is
-// an *Unavailable.
+// with the run's flags proves it; a success is remembered for the
+// process's life). Ubuntu 23.10 and later block them by default through
+// AppArmor (kernel.apparmor_restrict_unprivileged_userns). The error is an
+// *Unavailable.
 func Check() error { return check(exec.LookPath, probeUserns) }
 
 func check(lookPath func(string) (string, error), probe func(unshare string) error) error {
@@ -52,7 +67,7 @@ func probeUserns(unshare string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, unshare, "--user", "--map-current-user", "--net", "--", "true").CombinedOutput()
+	out, err := exec.CommandContext(ctx, unshare, append(slices.Clone(unshareFlags), "--", "true")...).CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(out))
 		if detail == "" {
@@ -66,11 +81,12 @@ func probeUserns(unshare string) error {
 
 // Start runs cmd isolated: cmd is unstarted and keeps its meaning (Path and
 // Args are the client command, Env and Dir its environment, Stderr or
-// Stdout its log). The returned Box's Cmd is the started helper, inside a
-// fresh user and network namespace (`unshare --user --map-current-user
-// --net`); pasta gives that namespace outbound network with no inbound
-// forwards and only DNS to the host's loopback. Start returns once the
-// client runs inside, or an error with nothing left running.
+// Stdout its log). The returned Box's Cmd is the started unshare, whose
+// child, the helper, is PID 1 of fresh user, network, PID and mount
+// namespaces (see unshareFlags); pasta gives the network namespace
+// outbound network with no inbound forwards and only DNS to the host's
+// loopback. Start returns once the client runs inside, or an error with
+// nothing left running.
 func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
@@ -87,10 +103,7 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	if logw == nil {
 		logw = cmd.Stdout
 	}
-	// The helper compares its namespaces with ours before any teardown.
-	coreNet, _ := os.Readlink("/proc/self/ns/net")
-	coreUser, _ := os.Readlink("/proc/self/ns/user")
-	argv := []string{helper, HelperArg, coreNet, coreUser}
+	argv := []string{helper, HelperArg}
 	var pastaPath string
 	if !o.noNamespace {
 		unshare, err := exec.LookPath("unshare")
@@ -100,7 +113,7 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 		if pastaPath, err = exec.LookPath("pasta"); err != nil {
 			return nil, &Unavailable{Tool: "pasta"}
 		}
-		argv = append([]string{unshare, "--user", "--map-current-user", "--net", "--"}, argv...)
+		argv = append(append(append([]string{unshare}, unshareFlags...), "--"), argv...)
 	}
 	// Plain pipes rather than StdinPipe/StdoutPipe: Wait must not close
 	// our ends under the reader, and the client never sees them.
@@ -117,10 +130,11 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	h := exec.Command(argv[0], argv[1:]...)
 	h.Env, h.Dir = cmd.Env, cmd.Dir
 	h.Stdin, h.Stdout, h.Stderr = inR, outW, logw
-	// Own process group (a stop reaches the client too); SIGTERM when the
-	// core dies, which the helper turns into a namespace teardown (so does
-	// its stdin closing).
-	h.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
+	// Own process group (a stop's SIGTERM reaches the helper, which stops
+	// the client); SIGKILL to unshare when the core dies, which hands the
+	// helper SIGTERM (unshare ignores SIGTERM itself). The helper's stdin
+	// closing stops the run too.
+	h.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	b := &Box{Cmd: h, o: o, in: inW, out: outR, closed: make(chan struct{})}
 	hello := make(chan struct{})
 	var helloOnce sync.Once
@@ -160,8 +174,9 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 		return nil, errors.New("the isolated client's helper didn't start")
 	}
 	if !o.noNamespace {
-		// The helper is inside its namespaces now: join pasta to them by
-		// path, so pasta also quits when the namespace is gone.
+		// unshare made the namespaces before it forked the helper: join
+		// pasta to them through unshare's own links, so pasta quits once
+		// unshare (which outlives the helper) is gone.
 		pid := h.Process.Pid
 		p := exec.Command(pastaPath, "-f", "-q", "--config-net",
 			"-t", "none", "-u", "none", "-T", "53", "-U", "53", "--no-map-gw",
@@ -180,20 +195,16 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
-	var res struct {
-		Pid int `json:"pid"`
-	}
-	if err := b.conn.Call(ctx, "start", startParams{Path: cmd.Path, Args: cmd.Args, Bridge: o.Bridge, NoNetworkWait: o.noNamespace}, &res); err != nil {
+	if err := b.conn.Call(ctx, "start", startParams{Path: cmd.Path, Args: cmd.Args, Bridge: o.Bridge, NoNetworkWait: o.noNamespace}, nil); err != nil {
 		b.abort()
 		return nil, fmt.Errorf("isolated client: %w", err)
 	}
-	b.pid = res.Pid
 	go b.watch()
 	return b, nil
 }
 
-// watch ends the run once the helper's pipe closes (the helper exited
-// after taking the namespace down).
+// watch ends the run once the helper's pipe closes (the helper exited, and
+// the kernel took the rest of the namespace down).
 func (b *Box) watch() {
 	<-b.conn.Done()
 	b.stopPasta()
@@ -205,8 +216,8 @@ func (b *Box) watch() {
 	close(b.closed)
 }
 
-// abort undoes a Start that failed half-way: the helper (and anything it
-// started) and pasta stop, and the helper is reaped.
+// abort undoes a Start that failed half-way: the helper stops (and the
+// namespace with it), pasta stops, and unshare is reaped.
 func (b *Box) abort() {
 	pid := b.Cmd.Process.Pid
 	_ = syscall.Kill(-pid, syscall.SIGTERM)
