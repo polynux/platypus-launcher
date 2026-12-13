@@ -9,6 +9,14 @@ const api = vi.hoisted(() => ({
   openClient: vi.fn(),
   setupClient: vi.fn(),
 }));
+const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
+
+vi.mock('../../effect/bridge', () => ({
+  onEvent: (name: string, cb: (data: unknown) => void) => {
+    events.set(name, cb);
+    return () => events.delete(name);
+  },
+}));
 
 vi.mock('../../effect/runtime', () => ({
   LauncherApi: new Proxy(api, {
@@ -123,6 +131,17 @@ describe('ClientCardActions', () => {
     const button = await screen.findByRole('button', { name: 'Open Ubisoft Connect' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Ubisoft Connect is busy; try again in a moment.')).toBeTruthy();
+  });
+
+  it('drops the running note when the opened client ends', async () => {
+    api.clientState.mockResolvedValue(state({ setUp: true, running: true }));
+    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    expect(await screen.findByText('Ubisoft Connect is already running.')).toBeTruthy();
+    api.clientState.mockResolvedValue(state({ setUp: true, running: false }));
+    events.get('client')?.('another-plugin');
+    events.get('client')?.('ubisoft-connect');
+    await waitFor(() => expect(screen.queryByText('Ubisoft Connect is already running.')).toBeNull());
+    expect(api.clientState).toHaveBeenCalledTimes(2);
   });
 
   it('renders nothing for a store without a wine client', async () => {

@@ -270,6 +270,12 @@ func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID s
 	}
 	_ = lw.Close()
 	a.clientOpens.remove(source, run)
+	// The opened client is no session, so nothing else tells the plugin
+	// card it ended (closed, or exited to restart into an update): the
+	// "client" event (the plugin id) makes it read the client state again.
+	if a.host != nil {
+		a.host.Emit("client", source)
+	}
 }
 
 // stopOpenClient stops the standalone client opened from the card, if one
