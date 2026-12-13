@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"encoding/json"
 	"errors"
 
 	"platypus/internal/jsonrpc"
@@ -238,6 +239,9 @@ type LaunchSpec struct {
 	Prefix       string    `json:"prefix,omitempty"`
 	Find         *FindSpec `json:"find,omitempty"`
 	StartTimeout int       `json:"startTimeout,omitempty"` // seconds
+	// Isolation asks for the wine-client delegate's client to run isolated
+	// (protocol 1.26).
+	Isolation *ClientIsolation `json:"isolation,omitempty"`
 }
 
 // FindSpec identifies a delegated game's process: one whose command line
@@ -422,10 +426,11 @@ type InstallSize struct {
 // validated like a client.setup exe. The plugin still owns the job and ends
 // it with job.done / job.failed from its own watch.
 type ClientRunSpec struct {
-	Exe    string            `json:"exe"`
-	Args   []string          `json:"args,omitempty"`
-	Env    map[string]string `json:"env,omitempty"`
-	Redact []string          `json:"redact,omitempty"`
+	Exe       string            `json:"exe"`
+	Args      []string          `json:"args,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	Redact    []string          `json:"redact,omitempty"`
+	Isolation *ClientIsolation  `json:"isolation,omitempty"` // protocol 1.26
 }
 
 // ClientOpenSpec is what client.openSpec answers (protocol 1.25): the store
@@ -436,10 +441,87 @@ type ClientRunSpec struct {
 // pinned client prefix, tracked like a client session. The method is
 // optional: -32601 means the plugin has no standalone client to open.
 type ClientOpenSpec struct {
-	Exe    string   `json:"exe"`
-	Args   []string `json:"args,omitempty"`
-	Cwd    string   `json:"cwd,omitempty"`
-	Redact []string `json:"redact,omitempty"`
+	Exe       string           `json:"exe"`
+	Args      []string         `json:"args,omitempty"`
+	Cwd       string           `json:"cwd,omitempty"`
+	Redact    []string         `json:"redact,omitempty"`
+	Isolation *ClientIsolation `json:"isolation,omitempty"` // protocol 1.26
+}
+
+// ClientIsolation is the isolation a client spec may ask for (protocol
+// 1.26, issue #217): Network "private" runs the client in its own user and
+// network namespace with outbound network only, and Bridge drives the
+// client's pages over its DevTools from inside that namespace.
+type ClientIsolation struct {
+	Network string        `json:"network"`
+	Bridge  *ClientBridge `json:"bridge,omitempty"`
+}
+
+// ClientBridge is the page bridge of an isolated client run: the client's
+// DevTools port inside the namespace, the URL prefix of the page target it
+// drives, the observer script injected into every new document under that
+// prefix, and the page served on demand (client.bridgeSwap).
+type ClientBridge struct {
+	Port     int         `json:"port"`
+	Target   string      `json:"target"`
+	Observer string      `json:"observer,omitempty"`
+	Page     *BridgePage `json:"page,omitempty"`
+}
+
+// BridgePage is the page client.bridgeSwap navigates the bridged target to,
+// served through DevTools interception at URL.
+type BridgePage struct {
+	URL  string `json:"url"`
+	HTML string `json:"html"`
+}
+
+// BridgeCall is the client.bridgeCall notification a plugin sends (protocol
+// 1.26): call the page's global Function with Args, answered by a
+// client.bridgeResult notification carrying the same CallID.
+type BridgeCall struct {
+	CallID    string            `json:"callId"`
+	Run       string            `json:"run,omitempty"`
+	Function  string            `json:"function"`
+	Args      []json.RawMessage `json:"args,omitempty"`
+	TimeoutMs int               `json:"timeoutMs,omitempty"`
+}
+
+// BridgeSwap is the client.bridgeSwap notification a plugin sends (protocol
+// 1.26): navigate the bridged target to the spec's page.
+type BridgeSwap struct {
+	CallID    string `json:"callId"`
+	Run       string `json:"run,omitempty"`
+	TimeoutMs int    `json:"timeoutMs,omitempty"`
+}
+
+// BridgeResult is the client.bridgeResult notification the core sends for a
+// client.bridgeCall or client.bridgeSwap (protocol 1.26).
+type BridgeResult struct {
+	CallID string          `json:"callId"`
+	Value  json.RawMessage `json:"value,omitempty"`
+	Error  *BridgeError    `json:"error,omitempty"`
+}
+
+// BridgeError is a failed bridge call: a JSON-RPC style code and a message.
+type BridgeError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// BridgeState is the client.bridgeState notification (protocol 1.26): an
+// isolated run with a bridge "started", "attached" (DevTools reached, the
+// observer in place) or "closed" (the client exited).
+type BridgeState struct {
+	Run   string `json:"run"`
+	State string `json:"state"`
+	JobID string `json:"jobId,omitempty"`
+}
+
+// BridgeEvent is the client.bridgeEvent notification (protocol 1.26): a
+// string a page passed to window.__platypus, as the page sent it.
+type BridgeEvent struct {
+	Run  string `json:"run"`
+	Data string `json:"data"`
 }
 
 // InstallAnswer is what game.install, game.update and game.uninstall answer:
