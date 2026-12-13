@@ -520,6 +520,8 @@ func (r *s1Run) login() error {
 	// ownership step, which took ~2 min in some live runs: past that write
 	// the session is good, so the result gets the longer PASSAUTH wait, and
 	// a client that still doesn't answer is a timeout, not "sign in again".
+	// A stored item deleted before any was written back
+	// (QueryResultDeleteSecureStorageItem) is the expired session dropped.
 	refreshed := false
 	timeout := s1Timeout("LOGIN")
 	var it s1Item
@@ -529,10 +531,8 @@ func (r *s1Run) login() error {
 			switch it.ev.Name {
 			case "QueryResultPassAuthenticate":
 				return true
-			case "QueryResultSetSecureStorageItem":
+			case "QueryResultSetSecureStorageItem", "QueryResultDeleteSecureStorageItem":
 				return !refreshed
-			case "QueryDeleteSecureStorageItem":
-				return strings.Trim(string(it.ev.field("myKey")), `"`) == "RememberMeTicket"
 			}
 			return false
 		}, nil)
