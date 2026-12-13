@@ -55,7 +55,7 @@ import (
 
 const (
 	api           = 1
-	pluginVersion = "0.3.1"
+	pluginVersion = "0.4.0"
 )
 
 // protocols are the versions spoken: 1.20 (setup + launch), 1.23 (plus
@@ -402,6 +402,9 @@ func handle(msg map[string]json.RawMessage) {
 }
 
 func main() {
+	// Requests in flight when stdin closes still get their answer.
+	var inflight sync.WaitGroup
+	defer inflight.Wait()
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 64<<10), 32<<20)
 	for in.Scan() {
@@ -427,6 +430,10 @@ func main() {
 			}
 			continue
 		}
-		go handle(msg)
+		inflight.Add(1)
+		go func() {
+			defer inflight.Done()
+			handle(msg)
+		}()
 	}
 }

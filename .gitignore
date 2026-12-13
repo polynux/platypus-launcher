@@ -40,6 +40,7 @@ internal/plugtest/plugins/
 plugins/echo/bin/
 plugins/steam/bin/
 plugins/linux-compat/bin/
+plugins/ubisoft-connect/bin/
 
 # Root build output
 /platypus
