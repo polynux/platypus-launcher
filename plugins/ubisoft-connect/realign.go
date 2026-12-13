@@ -132,6 +132,9 @@ func parsePE(r io.ReaderAt, size int64) (*peImage, error) {
 	if ns == 0 || ns > 96 {
 		return nil, peError("section count")
 	}
+	if opt+2 > len(head) {
+		return nil, peError("optional header size")
+	}
 	fixed := 96
 	switch le16(head, opt) {
 	case 0x10b:

@@ -371,6 +371,11 @@ func FuzzRealign(f *testing.F) {
 	f.Add([]byte("MZ"))
 	f.Add(syntheticPE()[:0x400])
 	f.Fuzz(func(t *testing.T, data []byte) {
+		// The output is in memory here: skip images past 16 MiB (a sparse
+		// temp file on disk holds them in the plugin).
+		if p, err := parsePE(bytes.NewReader(data), int64(len(data))); err == nil && p.end() > 16<<20 {
+			return
+		}
 		out := &memFile{}
 		n, err := realign(bytes.NewReader(data), int64(len(data)), out)
 		if err != nil {
