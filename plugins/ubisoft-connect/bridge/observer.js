@@ -20,13 +20,32 @@ if (!window.__platypusUbi) {
     QueryResultDownloadProgress: ['myGameId', 'myIsPaused', 'myProgress'],
     MessageInstallCompleted: ['myGameId'],
     MessageDownloadCompleted: ['myGameId'],
-    MessageGameStateUpdated: ['myGameId', 'myState'],
+    MessageGameStateUpdated: ['myGameId', 'myState', 'myInstallDir'],
     MessageConfirmUninstallGame: ['myGameId', 'myUplayId'],
     MessageGameUninstalled: ['myGameId', 'myUplayId'],
     MessagePlayStart: ['myGameId'],
     MessagePlaySessionStarted: ['myGameId'],
     MessagePlaySessionEnded: ['myGameId'],
-    MessagePlayEnd: ['myGameId', 'myGameIsNotInPlayableState']
+    MessagePlayEnd: ['myGameId', 'myGameIsNotInPlayableState'],
+    QueryResultGetConnectGameStateInfo: ['myGamesMap']
+  };
+  // Fields holding a map of entries: only these fields of each entry
+  // leave the page (the library's public catalogue data and install
+  // state).
+  var entries = {
+    myGamesMap: ['myName', 'myState', 'myInstallationFolder', 'myExecutableList']
+  };
+  var pickEntries = function (key, v) {
+    var f = entries[key];
+    if (!f || !v || typeof v !== 'object') return v;
+    var out = {};
+    for (var k in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, k) || !v[k] || typeof v[k] !== 'object') continue;
+      var e = {};
+      for (var j = 0; j < f.length; j++) if (v[k][f[j]] !== undefined) e[f[j]] = v[k][f[j]];
+      out[k] = e;
+    }
+    return out;
   };
   var parse = function (x) {
     if (typeof x !== 'string') return x;
@@ -37,7 +56,7 @@ if (!window.__platypusUbi) {
       var pick = keep[name], p = null;
       if (pick && payload && typeof payload === 'object') {
         p = {};
-        for (var i = 0; i < pick.length; i++) if (payload[pick[i]] !== undefined) p[pick[i]] = payload[pick[i]];
+        for (var i = 0; i < pick.length; i++) if (payload[pick[i]] !== undefined) p[pick[i]] = pickEntries(pick[i], payload[pick[i]]);
       }
       if (typeof window.__platypus === 'function') window.__platypus(JSON.stringify({ d: dir, n: String(name), p: p }));
     } catch (e) {}

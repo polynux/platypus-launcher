@@ -79,6 +79,31 @@ registry selects.** Each run:
    while a game runs. An install or uninstall is done only once the client's
    on-disk install registry agrees.
 
+Every run also asks the client's backend for the library once signed in
+(`QueryGetConnectGameStateInfo`, after the swap): it answers every owned
+PC game, with its title, install state (`myState` 3 = installed) and
+folder, and its executables, though the client's caches on disk are the
+encrypted `.vdat`. The plugin keeps that answer in `PLATYPUS_PLUGIN_DATA`
+(`library.json`: game id, title, install state, the client's Windows
+install folder and executable indexes, for the remembered prefix; no user,
+profile or session id, and the observer passes only those fields of each
+game), and keeps it current from the client's `MessageGameStateUpdated`
+pushes. An empty answer (a client not signed in yet) keeps what was there.
+`library.list` and `game.details` answer from it whenever the caches on
+disk can't be read; the plaintext caches, where a client still writes
+them, keep the reader below. A game counts as installed when the client's
+install registry lists it, else when the kept library says so, and its
+path is the folder the client reported. A launch sends the first of the
+game's executable indexes (0 when none is kept).
+
+A run that no job or launch claims refreshes the library: it signs in,
+waits for the answer and asks the client to quit (a failed sign-in only
+ends the run; the library keeps what it had). The core has no way yet to
+start such a run by itself or from a button (#217 gap): until it does, the
+kept library fills only on a stage-1 install, uninstall or launch, so a
+prefix whose caches are all `.vdat` and that has no kept library lists no
+games (the -32002 status below) and has nothing to start one from.
+
 A stage-1 launch answers no `find`: the core follows the isolated run and
 the plugin's `game.clientStatus` (the game counts as running while the
 status says `running`), and "Arrêter" ends the run, the client and the game
@@ -135,7 +160,8 @@ Verified with fakes and loopback (no network, no Wine, no account):
   executable are filtered out; an installed game carries the registry path.
   A game's launch follows `uplay://launch/<id>/0` and tracks the catalogue's
   executable. A cache that is missing, truncated/garbage, or the October 2026
-  encrypted `.vdat` container answers one clear, localized status (-32002):
+  encrypted `.vdat` container (with no library kept from a stage-1 run, see
+  above) answers one clear, localized status (-32002):
   "Start Ubisoft Connect once and sign in so Platypus can read your games"
   ("Lancez Ubisoft Connect une fois et connectez-vous…" in French); it is not
   an error per call and never crashes on garbage.

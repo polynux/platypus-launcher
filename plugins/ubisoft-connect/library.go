@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -806,15 +808,205 @@ func parseLibrary(prefix string) library {
 	return lib
 }
 
+// The client backend's library (protocol 1.26, #217). The client encrypts
+// its caches since October 2026 (.vdat), but its backend answers
+// QueryGetConnectGameStateInfo after each stage-1 sign-in with every owned
+// PC game (docs/research/ubisoft-light-client.md, "Library enumeration").
+// The plugin keeps that answer in PLATYPUS_PLUGIN_DATA, with the install
+// state the client's MessageGameStateUpdated pushes report: public
+// catalogue data and install state only, no user or profile id.
+
+const stateInstalled = 3 // myState: 1 not installed, 3 installed
+
+// keptGame is one game of the client backend's library.
+type keptGame struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	State      int    `json:"state"`
+	InstallDir string `json:"installDir,omitempty"` // the client's Windows path
+	ExeIndexes []int  `json:"exeIndexes,omitempty"` // myExecutableList's myIndex values
+}
+
+// keptLibrary is the kept library of one prefix.
+type keptLibrary struct {
+	Prefix string     `json:"prefix"`
+	Games  []keptGame `json:"games"`
+}
+
+var keptMu sync.Mutex
+
+func keptFile() string { return pyJoin(dataDir(), "library.json") }
+
+// readKept is the library kept for prefix, if any.
+func readKept(prefix string) (keptLibrary, bool) {
+	var kept keptLibrary
+	data, err := os.ReadFile(keptFile())
+	if err != nil || json.Unmarshal(data, &kept) != nil || prefix == "" || kept.Prefix != prefix {
+		return keptLibrary{}, false
+	}
+	return kept, true
+}
+
+func writeKept(kept keptLibrary) error {
+	data, err := json.MarshalIndent(kept, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(keptFile(), append(data, '\n'), 0o644)
+}
+
+// keepGameStates keeps the client's answer to QueryGetConnectGameStateInfo
+// (its myGamesMap, keyed by game id) as prefix's library. An empty map
+// keeps the library as it was: the client answers {} until it signed in.
+func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
+	var games map[string]struct {
+		Name   string `json:"myName"`
+		State  int    `json:"myState"`
+		Folder string `json:"myInstallationFolder"`
+		Exes   []struct {
+			Index int `json:"myIndex"`
+		} `json:"myExecutableList"`
+	}
+	if err := json.Unmarshal(raw, &games); err != nil {
+		return 0, err
+	}
+	if prefix == "" {
+		return 0, errors.New("no client prefix")
+	}
+	kept := keptLibrary{Prefix: prefix, Games: []keptGame{}}
+	for id, g := range games {
+		if _, err := strconv.ParseUint(id, 10, 64); err != nil {
+			continue
+		}
+		k := keptGame{ID: id, Title: pyStrip(g.Name), State: g.State}
+		if k.Title == "" {
+			k.Title = "Ubisoft " + id
+		}
+		if g.State == stateInstalled {
+			k.InstallDir = g.Folder
+		}
+		for _, e := range g.Exes {
+			k.ExeIndexes = append(k.ExeIndexes, e.Index)
+		}
+		kept.Games = append(kept.Games, k)
+	}
+	if len(kept.Games) == 0 {
+		return 0, nil
+	}
+	sort.SliceStable(kept.Games, func(i, j int) bool {
+		if a, b := caseFold(kept.Games[i].Title), caseFold(kept.Games[j].Title); a != b {
+			return a < b
+		}
+		return kept.Games[i].ID < kept.Games[j].ID
+	})
+	keptMu.Lock()
+	defer keptMu.Unlock()
+	return len(kept.Games), writeKept(kept)
+}
+
+// keepGameState applies one MessageGameStateUpdated push (myState and, once
+// installed, myInstallDir) to a game of prefix's kept library.
+func keepGameState(prefix, app string, rawState, rawDir json.RawMessage) error {
+	var state int
+	var dir string
+	if json.Unmarshal(rawState, &state) != nil {
+		return nil
+	}
+	_ = json.Unmarshal(rawDir, &dir)
+	keptMu.Lock()
+	defer keptMu.Unlock()
+	kept, ok := readKept(prefix)
+	if !ok {
+		return nil
+	}
+	for i, g := range kept.Games {
+		if g.ID != app {
+			continue
+		}
+		if state != stateInstalled {
+			dir = ""
+		} else if dir == "" {
+			dir = g.InstallDir
+		}
+		if g.State == state && g.InstallDir == dir {
+			return nil
+		}
+		kept.Games[i].State, kept.Games[i].InstallDir = state, dir
+		return writeKept(kept)
+	}
+	return nil
+}
+
+// keptInstallDir is the Windows install dir of app: the client's install
+// registry, else the install the kept library reports.
+func keptInstallDir(prefix, app string, kept keptLibrary) string {
+	if dir := installDir(prefix, app); dir != "" {
+		return dir
+	}
+	for _, g := range kept.Games {
+		if g.ID == app && g.State == stateInstalled {
+			return g.InstallDir
+		}
+	}
+	return ""
+}
+
+// clientInstallDir is keptInstallDir with prefix's kept library.
+func clientInstallDir(prefix, app string) string {
+	kept, _ := readKept(prefix)
+	return keptInstallDir(prefix, app, kept)
+}
+
+// exeIndex is the first executable the client lists for app (its
+// MessagePlayGame myExeIndex), 0 when the kept library has none.
+func exeIndex(prefix, app string) int {
+	kept, _ := readKept(prefix)
+	for _, g := range kept.Games {
+		if g.ID == app && len(g.ExeIndexes) > 0 {
+			return slices.Min(g.ExeIndexes)
+		}
+	}
+	return 0
+}
+
+// keptGames is the kept library as library.list games; unreadable when
+// nothing is kept for prefix.
+func keptGames(prefix string) library {
+	kept, ok := readKept(prefix)
+	if !ok {
+		return unreadable
+	}
+	lib := library{games: []game{}, exes: map[string]string{}}
+	for _, g := range kept.Games {
+		e := game{ID: g.ID, Title: g.Title, Installable: true}
+		if win := keptInstallDir(prefix, g.ID, kept); win != "" {
+			e.Installed = true
+			e.InstallPath = windowsPath(prefix, win)
+		}
+		lib.games = append(lib.games, e)
+	}
+	return lib
+}
+
+// knownLibrary is the client's caches, else the kept backend library when
+// the caches can't be read (the encrypted .vdat).
+func knownLibrary(prefix string) library {
+	if lib := readLibrary(prefix); !lib.unreadable {
+		return lib
+	}
+	return keptGames(prefix)
+}
+
 // libraryList answers the owned games from the client's caches (issue
-// #192). A cache that is missing, encrypted or unreadable answers the one
-// localized status the library shows, not a per-call error.
+// #192), else from the library the client's backend answered in the last
+// stage-1 run. Neither answers the one localized status the library shows,
+// not a per-call error.
 func libraryList(params) (any, error) {
 	prefix := rememberedPrefix()
 	if prefix == "" {
 		return nil, needsClient()
 	}
-	lib := readLibrary(prefix)
+	lib := knownLibrary(prefix)
 	if lib.unreadable {
 		return nil, needsClient()
 	}
@@ -832,7 +1024,7 @@ func gameDetails(p params) (any, error) {
 	if prefix == "" {
 		return nil, needsClient()
 	}
-	lib := readLibrary(prefix)
+	lib := knownLibrary(prefix)
 	if lib.unreadable {
 		return nil, needsClient()
 	}
