@@ -260,8 +260,11 @@ func handle(req message) message {
 			// The prefix's Wine folder (pfx/ as Proton lays it out), and
 			// none of Proton's variables.
 			env["WINEPREFIX"] = runner.EffectiveUmuPrefix(runner.PrefixPath(p.Game, home, p.PrefixesFolder))
-			delete(env, "STEAM_COMPAT_DATA_PATH")
-			delete(env, "STEAM_COMPAT_CLIENT_INSTALL_PATH")
+			for k := range env {
+				if strings.HasPrefix(k, "STEAM_COMPAT_") || strings.HasPrefix(k, "PROTON_") {
+					delete(env, k)
+				}
+			}
 			if server != "" {
 				env["WINESERVER"] = server
 			}

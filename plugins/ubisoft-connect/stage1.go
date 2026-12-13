@@ -292,6 +292,12 @@ func s1Start(id, jobID string) {
 		l := s1.launches[n-1]
 		s1.launches = s1.launches[:n-1]
 		r.launch, r.prefix = l.app, l.prefix
+		// The core's launch time comes after its run started, which can
+		// be long after launchSpec (a slow wrap, the namespace start): the
+		// record counts from the run that claims it.
+		if st, ok := s1.status[l.app]; ok {
+			s1.status[l.app] = launchState{st.status, time.Now()}
+		}
 	}
 	s1.runs[id] = r
 	s1.Unlock()

@@ -163,6 +163,28 @@ func TestClientRunClientOwnsLocation(t *testing.T) {
 	}
 }
 
+// A folder that was there before the job stays, even empty: only what the
+// queue created for the job is removed.
+func TestClientRunClientOwnsLocationKeepsAFolderThatWasThere(t *testing.T) {
+	e := clientRunEnv(t, map[string]string{
+		"ECHO_CLIENT_RUN_OWNS":    "1",
+		"ECHO_CLIENT_RUN_DONE_MS": "200",
+	})
+	setupEchoClient(t, e)
+	folder := filepath.Join(e.root, "CustomGames", "tiny")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	j, err := e.a.InstallGameTo(tinyInstallGame(), folder)
+	if err != nil {
+		t.Fatalf("InstallGameTo: %v", err)
+	}
+	e.waitJob(t, j.ID, jobs.StateDone)
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("the user's empty folder was removed: %v", err)
+	}
+}
+
 // While a clientRun job runs, the client's games refuse to launch.
 func TestClientRunLaunchRefused(t *testing.T) {
 	e := clientRunEnv(t, map[string]string{"ECHO_CLIENT_RUN_HOLD": "1"})
