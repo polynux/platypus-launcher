@@ -43,7 +43,9 @@
     "inUse": "{{client}} is running; stop the game before setting it up.",
     "notSetUp": "{{client}} isn't set up yet; set it up first, then launch the game.",
     "running": "{{client}} is already running.",
-    "busy": "{{client}} is busy ({{action}}); try again once it finishes."
+    "busy": "{{client}} is busy ({{action}}); try again once it finishes.",
+    "isolationTool": "{{client}} needs {{tool}} to run its client isolated; install it and try again.",
+    "isolationBlocked": "{{client}} needs unprivileged user namespaces to run its client isolated, and this system blocks them."
   },
   "cloud": {
     "none": "This game has no cloud saves Platypus can sync.",

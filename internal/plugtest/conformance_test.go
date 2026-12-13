@@ -45,8 +45,12 @@ func TestConformanceEcho(t *testing.T) {
 		// Echo's uninstall is instant, so there is nothing for job.cancel to stop.
 		NoUninstallCancel: true,
 		// "licensed" lists terms only when asked: the suite requires the
-		// terms:true answer to carry them (protocol 1.11, "Terms").
-		Env:       map[string]string{"ECHO_TERMS_ASKED_ONLY": "1"},
+		// terms:true answer to carry them (protocol 1.11, "Terms"). The
+		// client.openSpec answer carries an isolation with a bridge
+		// (protocol 1.26, "Isolated clients"), so its keys are checked.
+		Env: map[string]string{"ECHO_TERMS_ASKED_ONLY": "1",
+			"ECHO_ISOLATION": `{"network":"private","bridge":{"port":9222,"target":"https://client.example/overlay/",` +
+				`"observer":"window.__seen = 1;","page":{"url":"https://client.example/overlay/platypus.html","html":"<p>bridge</p>"}}}`},
 		TermsGame: "licensed",
 		Login: func(t *testing.T, s *plugtest.Session) {
 			var st types.AuthStatus
