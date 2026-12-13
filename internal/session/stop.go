@@ -120,8 +120,11 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 	}
 	switch {
 	case pid == 0 && runStop != nil:
-		// The client run hasn't started the game yet: end the run.
-		go runStop(force)
+		// The client run hasn't started the game yet: end the run, once
+		// (again only to force it).
+		if first || force {
+			go runStop(force)
+		}
 	case pid == 0:
 		// The process isn't known yet; its starter delivers the request.
 	case force:

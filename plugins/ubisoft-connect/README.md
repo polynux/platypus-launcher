@@ -51,7 +51,9 @@ registry selects.** Each run:
    `QueryResultPassAuthenticate {myIsSuccess: true}`, then ~1.5 s later swaps
    ConnectView to the 2 KB bridge page (`client.bridgeSwap`). A stored item
    deleted (`QueryResultDeleteSecureStorageItem`) before any refreshed one
-   was written back (`QueryResultSetSecureStorageItem`), a failed result, or
+   was written back (`QueryResultSetSecureStorageItem`; a heuristic: the
+   result doesn't name the item, and live the only delete before sign-in was
+   the expired `RememberMeTicket`), a failed result, or
    no refreshed session written back within 30 s means the session expired
    (the observer only sees the client's native → page messages: the shell
    calls the native `umpUiMessage` directly): the run stops and the job fails with "Ubisoft Connect

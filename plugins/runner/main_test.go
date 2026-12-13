@@ -155,6 +155,27 @@ func TestWrapPlainWine(t *testing.T) {
 	}
 }
 
+// Plain Wine needs a local build: umu with no Proton installed (UMU-Latest)
+// has no wine binary to run the client with, and the wrap says so.
+func TestWrapPlainWineNeedsALocalBuild(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PLATYPUS_PLUGIN_DATA", t.TempDir())
+	umuDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(umuDir, "umu-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", umuDir)
+	resp := handle(request("runner.wrap", map[string]any{
+		"spec":     map[string]any{"command": []string{"C:/upc.exe"}, "env": map[string]string{}, "cwd": "/c", "needsWine": true, "wine": "plain"},
+		"game":     map[string]any{"id": "p.ubisoft.client", "title": "Ubisoft Connect client"},
+		"runnerId": "auto", "prefixesFolder": filepath.Join(home, "prefixes"),
+	}))
+	if resp.Error == nil || resp.Error.Code != -32003 || !strings.Contains(resp.Error.Message, "plain Wine") {
+		t.Fatalf("wrap = %+v / %+v, want the plain-Wine error", resp.Result, resp.Error)
+	}
+}
+
 // A native game runs with no runner and no prefix: the wrap result must not
 // name one, or cloud saves would treat the game as Windows.
 func TestWrapNativeGameHasNoRunnerOrPrefix(t *testing.T) {

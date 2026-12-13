@@ -18,6 +18,7 @@ import (
 
 	"platypus/internal/plugins"
 	"platypus/internal/plugtest"
+	"platypus/internal/testenv"
 )
 
 // sentMsg is one message the plugin sent the client through __pbSend.
@@ -677,6 +678,28 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 	if _, stops := fc.counts(); stops != 0 {
 		t.Fatal("a client that quit was stopped")
 	}
+}
+
+// The core's launch time is taken once its run started, which can be well
+// after launchSpec (a slow wrap or namespace start): the launch's status
+// still answers, counted from the run that claimed it.
+func TestStage1StatusAfterASlowStart(t *testing.T) {
+	testenv.RequireSlow(t)
+	sess, fc, prefix := stage1Start(t, nil)
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": false}, nil)
+	time.Sleep(6 * time.Second) // past the status's 5 s slack
+	fc.login("r1", "")
+	fc.waitSend("MessagePlayGame")
+	since := time.Now().Unix()
+	fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
+	waitFor(t, "clientStatus running", 10*time.Second, func() bool {
+		var got struct {
+			State string `json:"state"`
+		}
+		call(t, sess, "game.clientStatus", map[string]any{"id": "635", "since": since}, &got)
+		return got.State == "running"
+	})
 }
 
 // A stage-1 launch needs no game exe name: a game the client's registry

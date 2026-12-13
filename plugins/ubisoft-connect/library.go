@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -963,7 +962,7 @@ func exeIndex(prefix, app string) int {
 	kept, _ := readKept(prefix)
 	for _, g := range kept.Games {
 		if g.ID == app && len(g.ExeIndexes) > 0 {
-			return slices.Min(g.ExeIndexes)
+			return g.ExeIndexes[0]
 		}
 	}
 	return 0

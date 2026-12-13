@@ -1552,7 +1552,13 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		// "running", and stopping it ends the run (its namespace takes the
 		// game down). The run is the client: its exit clears the note.
 		find = clientRunFind(started, exited, cl.ClientStatus)
-		opts = append(opts, session.WithClientRun(exited, func(bool) { killProcessTreeAfter(started, isolatedStopGrace) }))
+		opts = append(opts, session.WithClientRun(exited, func(force bool) {
+			grace := isolatedStopGrace
+			if force {
+				grace = 0
+			}
+			killProcessTreeAfter(started, grace)
+		}))
 		go func() {
 			<-exited
 			a.clearWineSession(game.ID)
