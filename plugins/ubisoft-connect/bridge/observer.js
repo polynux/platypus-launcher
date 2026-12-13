@@ -1,8 +1,10 @@
 // Injected by Platypus's core into every document under the bridge target
 // (protocol 1.26), before the page's own scripts: Ubisoft's ConnectView
-// shell, then Platypus's bridge page after the login swap. It relays bridge
-// traffic to the plugin through window.__platypus as
-// {d: "n" (native -> page) | "u" (page -> native), n: name, p: payload}.
+// shell, then Platypus's bridge page after the login swap. It relays the
+// client's native -> page traffic to the plugin through window.__platypus
+// as {d: "n", n: name, p: payload}. Page -> native traffic isn't seen: the
+// shell calls the native window.umpUiMessage directly, which can't be
+// wrapped.
 // Only the fields the plugin needs leave the page (tickets, session ids
 // and emails never do); every other message travels as its name alone.
 // Ported from the research recorder's hook.js
@@ -11,7 +13,6 @@ if (!window.__platypusUbi) {
   window.__platypusUbi = 1;
   var keep = {
     QueryResultPassAuthenticate: ['myIsSuccess', 'myErrorCode'],
-    QueryDeleteSecureStorageItem: ['myKey'],
     MessageDownloadSetupLanguageRequired: ['myGameId', 'myLanguages', 'myInstalledLanguages'],
     MessageDownloadSetupInstallDirRequired: ['myGameId', 'myInstallDir', 'myRequiredDiskSpaceInBytes', 'myAvailableDiskSpaceInBytes'],
     MessageDownloadSetupLicensesAcceptanceRequired: ['myGameId', 'myLicenses'],
@@ -72,23 +73,6 @@ if (!window.__platypusUbi) {
     });
   }, 250);
   setTimeout(function () { clearInterval(poll); }, 120000);
-  // page -> native from Ubisoft's shell: window.umpUiMessage is native and
-  // can't be wrapped, but the shell's upc instance sends through
-  // privSendMessage (it sets window.upc before it binds umpMessage).
-  var upcInst = window.upc;
-  var wrapOut = function (o) {
-    if (!o || o.__pbP) return;
-    try { o.__pbP = true; } catch (e) {}
-    try {
-      var f = o.privSendMessage;
-      if (typeof f === 'function') o.privSendMessage = function (a, b) { relay('u', a, b); return f.apply(this, arguments); };
-    } catch (e) {}
-  };
-  try {
-    Object.defineProperty(window, 'upc', { configurable: true,
-      get: function () { return upcInst; },
-      set: function (v) { upcInst = v; if (v && v.constructor && v.constructor.name !== 'LegacyUPC') wrapOut(v); } });
-  } catch (e) {}
   // The plugin's own sends: queries get myQueryName and a dispatch id and
   // go with context 1, messages get myMessageName and context -1.
   window.__pbSend = function (name, obj, ctx) {

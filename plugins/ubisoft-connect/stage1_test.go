@@ -470,26 +470,28 @@ func TestStage1InstallLicenceRefused(t *testing.T) {
 	}
 }
 
-// A session that needs a new sign-in (the shell deletes the remembered
-// ticket, or no sign-in result comes) stops the run and fails the job
-// with a message pointing to the client's visible open action. A client
-// that doesn't quit when asked is stopped through the core.
+// A session that needs a new sign-in (the client deletes a stored item
+// before it wrote any back, the sign-in fails, or no sign-in result comes)
+// stops the run and fails the job with a message pointing to the client's
+// visible open action. A client that doesn't quit when asked is stopped
+// through the core. The deletion is told at once, well before the login
+// timeout.
 func TestStage1NeedsLogin(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
+		login string
 		event func(fc *fakeCore)
 	}{
-		{"ticket deleted", func(fc *fakeCore) {
-			data, _ := json.Marshal(map[string]any{"d": "u", "n": "QueryDeleteSecureStorageItem", "p": map[string]any{"myKey": "RememberMeTicket"}})
-			fc.send("client.bridgeEvent", map[string]any{"run": "r1", "data": string(data)})
+		{"session deleted", "60", func(fc *fakeCore) {
+			fc.event("r1", "QueryResultDeleteSecureStorageItem", nil)
 		}},
-		{"failed sign-in", func(fc *fakeCore) {
+		{"failed sign-in", "1", func(fc *fakeCore) {
 			fc.event("r1", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": false})
 		}},
-		{"no sign-in result", func(fc *fakeCore) {}},
+		{"no sign-in result", "1", func(fc *fakeCore) {}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "1"})
+			sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": tc.login})
 			var ans plugins.InstallAnswer
 			call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-3"}, &ans)
 			wantStage1Run(t, ans)
@@ -528,6 +530,17 @@ func TestStage1SlowSignIn(t *testing.T) {
 		if n := fc.sendCount("MessageShutdown"); n != 0 {
 			t.Fatalf("the client was shut down %d time(s) while it was still signing in", n)
 		}
+		fc.event("r1", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": true})
+		fc.waitSend("MessageDownloadGame")
+	})
+	t.Run("deletes after the refresh", func(t *testing.T) {
+		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "5", "PLATYPUS_UBISOFT_T_PASSAUTH": "10"})
+		var ans plugins.InstallAnswer
+		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-del"}, &ans)
+		fc.state("r1", "started", "install-del")
+		fc.state("r1", "attached", "install-del")
+		fc.event("r1", "QueryResultSetSecureStorageItem", nil)
+		fc.event("r1", "QueryResultDeleteSecureStorageItem", nil)
 		fc.event("r1", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": true})
 		fc.waitSend("MessageDownloadGame")
 	})

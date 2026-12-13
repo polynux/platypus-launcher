@@ -49,10 +49,12 @@ registry selects.** Each run:
 1. waits for the client's DevTools (`attached`);
 2. lets the hidden shell sign in from the saved session:
    `QueryResultPassAuthenticate {myIsSuccess: true}`, then ~1.5 s later swaps
-   ConnectView to the 2 KB bridge page (`client.bridgeSwap`). The shell
-   deleting `RememberMeTicket`, a failed result, or no refreshed session
-   written back (`QueryResultSetSecureStorageItem`) within 30 s means the
-   session expired: the run stops and the job fails with "Ubisoft Connect
+   ConnectView to the 2 KB bridge page (`client.bridgeSwap`). A stored item
+   deleted (`QueryResultDeleteSecureStorageItem`) before any refreshed one
+   was written back (`QueryResultSetSecureStorageItem`), a failed result, or
+   no refreshed session written back within 30 s means the session expired
+   (the observer only sees the client's native → page messages: the shell
+   calls the native `umpUiMessage` directly): the run stops and the job fails with "Ubisoft Connect
    needs you to sign in again. Open it with "Open Ubisoft Connect" on its card
    in Plugins…" (the card's open stays the visible, unisolated client). Once
    the shell wrote the session back, the client gets 4 minutes to answer (its
