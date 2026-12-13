@@ -1,5 +1,5 @@
-// Tests the Ubisoft Connect plugin (issues #192/#193/#194) through
-// Platypus's real plugin path (manager, JSON-RPC). The installer fetch drives
+// Tests the Ubisoft Connect plugin (issues #192/#193/#194, Go port #217)
+// through Platypus's real plugin path (manager, JSON-RPC). The installer fetch drives
 // the real download code against a loopback server with a patched pin
 // (testenv allows loopback); the client's caches, install registry and
 // executable are synthetic fixtures in a temp prefix, encoded here by hand
@@ -54,8 +54,15 @@ func pinEnv(srv *httptest.Server, data []byte) map[string]string {
 	}
 }
 
+// suite builds the Go plugin into the copied plugin folder (issue #217).
 func suite(extra map[string]string) plugtest.Suite {
-	return plugtest.Suite{ID: id, CopyDir: ".", Env: extra}
+	return plugtest.Suite{
+		ID:       id,
+		CopyDir:  ".",
+		BuildCmd: []string{"go", "build", "-o", "plugins/ubisoft-connect/bin/platypus-ubisoft", "platypus/plugins/ubisoft-connect"},
+		BuildOut: "plugins/ubisoft-connect/bin/platypus-ubisoft",
+		Env:      extra,
+	}
 }
 
 // fakeInstaller is the loopback "Connect installer": 64 KiB of pattern bytes.
@@ -330,6 +337,9 @@ func TestUbisoftHandshake(t *testing.T) {
 		} `json:"protocol"`
 		Capabilities []string `json:"capabilities"`
 		Version      string   `json:"version"`
+		Requires     []struct {
+			Bin string `json:"bin"`
+		} `json:"requires"`
 	}
 	if err := json.Unmarshal(data, &man); err != nil {
 		t.Fatal(err)
@@ -337,8 +347,14 @@ func TestUbisoftHandshake(t *testing.T) {
 	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25"}) {
 		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25]", man.Protocol.Versions)
 	}
-	if man.Version != "0.3.1" {
-		t.Fatalf("manifest version = %q, want 0.3.1", man.Version)
+	if man.Version != "0.4.0" {
+		t.Fatalf("manifest version = %q, want 0.4.0", man.Version)
+	}
+	// The plugin is a Go binary (issue #217): it needs no interpreter.
+	for _, req := range man.Requires {
+		if req.Bin == "python3" {
+			t.Fatal("manifest still requires python3")
+		}
 	}
 	if !slices.Equal(man.Capabilities, []string{"library", "install", "launch"}) {
 		t.Fatalf("manifest capabilities = %v, want [library install launch]", man.Capabilities)
