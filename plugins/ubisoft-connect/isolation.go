@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -38,6 +40,7 @@ var bridgePageHTML string
 type isolationSpec struct {
 	Network string     `json:"network"`
 	Bridge  bridgeSpec `json:"bridge"`
+	Wine    string     `json:"wine"`
 }
 
 type bridgeSpec struct {
@@ -52,8 +55,11 @@ type bridgePageSpec struct {
 	HTML string `json:"html"`
 }
 
+// stage1Isolation is the isolation of every stage-1 run: the private
+// network, the page bridge, and plain Wine (no umu or Proton script, whose
+// WINEDLLOVERRIDES would beat the prefix's settings below).
 func stage1Isolation() *isolationSpec {
-	return &isolationSpec{Network: "private", Bridge: bridgeSpec{
+	return &isolationSpec{Network: "private", Wine: "plain", Bridge: bridgeSpec{
 		Port: bridgePort, Target: bridgeTarget, Observer: bridgeObserver,
 		Page: bridgePageSpec{URL: bridgePage, HTML: bridgePageHTML},
 	}}
@@ -152,30 +158,60 @@ func stage1Start(prefix, what string) bool {
 	return true
 }
 
-// The per-exe Wine settings (§5 steps 2 and 2b, "Environment split"): the
-// CEF subprocess without D3D, upc.exe on the GDI renderer, and each game
-// on DXVK. native,builtin rather than native alone: a prefix without DXVK
-// falls back to Wine's own d3d instead of failing to load it.
-func stage1Settings(prefix string) []regSetting {
-	const webCore = `Software\Wine\AppDefaults\UplayWebCore.exe\DllOverrides`
+// dxvkDLLs are the d3d DLLs DXVK replaces.
+var dxvkDLLs = []string{"d3d9", "d3d10core", "d3d11", "dxgi"}
+
+// The Wine settings (§5 steps 2 and 2b, "Environment split"), prefix-wide
+// since the client's backend names no game executables: every process on
+// the DXVK DLLs Proton copied into the prefix, except the client itself,
+// the CEF subprocess without D3D and upc.exe on Wine's own d3d9/dxgi with
+// the GDI renderer. native,builtin rather than native alone: a prefix
+// without DXVK falls back to Wine's own d3d instead of failing to load it.
+func stage1Settings() []regSetting {
+	const app = `Software\Wine\AppDefaults\`
 	out := []regSetting{}
+	for _, dll := range dxvkDLLs {
+		out = append(out, regSetting{`Software\Wine\DllOverrides`, dll, "native,builtin"})
+	}
 	for _, dll := range []string{"d3d11", "dxgi", "d3d9", "d3d10core", "d3d12"} {
-		out = append(out, regSetting{webCore, dll, ""})
+		out = append(out, regSetting{app + `UplayWebCore.exe\DllOverrides`, dll, ""})
 	}
-	out = append(out, regSetting{`Software\Wine\AppDefaults\upc.exe\Direct3D`, "renderer", "gdi"})
-	lib := readLibrary(prefix)
-	seen := map[string]bool{}
-	for _, g := range lib.games {
-		exe := lib.exes[g.ID]
-		if !g.Installed || exe == "" || seen[strings.ToLower(exe)] || strings.ContainsAny(exe, `\/`) {
-			continue
-		}
-		seen[strings.ToLower(exe)] = true
-		for _, dll := range []string{"d3d9", "dxgi", "d3d10core", "d3d11"} {
-			out = append(out, regSetting{`Software\Wine\AppDefaults\` + exe + `\DllOverrides`, dll, "native,builtin"})
+	for _, dll := range []string{"d3d9", "dxgi"} {
+		out = append(out, regSetting{app + `upc.exe\DllOverrides`, dll, "builtin"})
+	}
+	return append(out, regSetting{app + `upc.exe\Direct3D`, "renderer", "gdi"})
+}
+
+// dxvkMissing lists the DXVK DLLs the Wine prefix lacks, as
+// "system32/d3d11.dll": Proton copies them into system32 (64-bit) and
+// syswow64 (32-bit) when it sets the prefix up. Wine's own builtin or
+// placeholder in their place counts as missing.
+func dxvkMissing(wine string) []string {
+	var missing []string
+	for _, dir := range []string{"system32", "syswow64"} {
+		for _, dll := range dxvkDLLs {
+			if !nativeDLL(pyJoin(wine, "drive_c", "windows", dir, dll+".dll")) {
+				missing = append(missing, dir+"/"+dll+".dll")
+			}
 		}
 	}
-	return out
+	return missing
+}
+
+// nativeDLL says whether path is a PE file that isn't one of Wine's own:
+// those carry "Wine builtin DLL" or "Wine placeholder DLL" in their DOS
+// stub.
+func nativeDLL(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 0x80)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	return bytes.HasPrefix(head, []byte("MZ")) && !bytes.Contains(head, []byte("Wine builtin DLL")) &&
+		!bytes.Contains(head, []byte("Wine placeholder DLL"))
 }
 
 // wineserverGrace is how long a start waits for a lingering wineserver
@@ -206,10 +242,13 @@ func prepareStage1(prefix string) string {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if changed, err := applyRegSettings(wine, stage1Settings(prefix)); err != nil {
+	if changed, err := applyRegSettings(wine, stage1Settings()); err != nil {
 		return "can't set the client's Wine settings: " + err.Error()
 	} else if changed {
 		logf("info", "stage 1: client Wine settings written to user.reg")
+	}
+	if missing := dxvkMissing(wine); len(missing) > 0 {
+		logf("warning", "stage 1: DXVK isn't in the prefix ("+strings.Join(missing, ", ")+"): games run on Wine's own d3d")
 	}
 	// Check again right before touching the DLL: the user may have opened
 	// the client since the checks above.
