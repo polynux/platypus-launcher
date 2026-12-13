@@ -20,13 +20,16 @@ import (
 //   - wait for the DevTools ("attached");
 //   - login: Ubisoft's hidden shell signs in from the saved session.
 //     QueryResultPassAuthenticate {myIsSuccess: true} is the success;
-//     QueryDeleteSecureStorageItem {myKey: "RememberMeTicket"}, a failed
-//     result, or no result within the login timeout means the user has to
-//     sign in again: the run stops and the job (or launch) says so;
-//   - ~1.5 s later, swap ConnectView to the 2 KB bridge page;
+//     a stored item deleted (QueryResultDeleteSecureStorageItem) before any
+//     refreshed one was written back, a failed result, or no result within
+//     the login timeout means the user has to sign in again: the run stops
+//     and the job (or launch) says so;
+//   - ~1.5 s later, swap ConnectView to the 2 KB bridge page, and ask the
+//     client's library (QueryGetConnectGameStateInfo), kept when it comes;
 //   - the job: install (MessageDownloadGame ... LicensesAccepted, the
 //     licence shown in Platypus first), uninstall (MessageUninstallGame,
-//     then ...Confirmed with both ids) or launch (MessagePlayGame);
+//     then ...Confirmed with both ids), launch (MessagePlayGame), or, for
+//     a run nothing claims, the library alone;
 //   - MessageShutdown once the job is done: no idle client. A launch
 //     shuts down on MessagePlayEnd, and waits when the client refuses
 //     because a game still runs. A client that neither quits nor refuses
@@ -380,6 +383,18 @@ func (r *s1Run) observe(ev s1Event) {
 		if g == r.launch {
 			setLaunchStatus(r.launch, "idle", "")
 		}
+	case "QueryResultGetConnectGameStateInfo":
+		if n, err := keepGameStates(r.prefix, ev.field("myGamesMap")); err != nil {
+			logf("warning", "stage 1 run "+r.id+": the client's library wasn't kept ("+err.Error()+")")
+		} else if n > 0 {
+			logf("info", fmt.Sprintf("stage 1 run %s: kept the client's library (%d games)", r.id, n))
+		} else {
+			logf("info", "stage 1 run "+r.id+": the client listed no games; the kept library stays")
+		}
+	case "MessageGameStateUpdated":
+		if err := keepGameState(r.prefix, g, ev.field("myState"), ev.field("myInstallDir")); err != nil {
+			logf("warning", "stage 1 run "+r.id+": a game's state wasn't kept ("+err.Error()+")")
+		}
 	}
 }
 
@@ -503,17 +518,16 @@ func (r *s1Run) drive() {
 	case r.launch != "":
 		logf("info", "stage 1 run "+r.id+": launch of "+r.launch)
 	default:
-		logf("warning", "stage 1 run "+r.id+": no job or launch claims it; shutting the client down")
-		if _, err := r.wait(s1Timeout("ATTACH"), "attached", func(it s1Item) bool { return it.kind == "attached" }, nil); err == nil {
-			r.shutdown()
-		}
-		return
+		r.prefix = rememberedPrefix()
+		logf("info", "stage 1 run "+r.id+": no job or launch claims it; refreshing the library")
 	}
 	err := r.login()
 	if err == nil {
 		switch {
 		case r.launch != "":
 			err = r.play()
+		case r.job == nil:
+			err = r.refresh()
 		case r.job.action == "install":
 			err = r.install()
 		default:
@@ -583,6 +597,21 @@ func (r *s1Run) login() error {
 	} else {
 		logf("info", "stage 1 run "+r.id+": swapped to the bridge page")
 	}
+	// The library, kept when the answer comes (observe): every run
+	// refreshes it, whatever its job.
+	if err := r.send("QueryGetConnectGameStateInfo", nil); err != nil {
+		logf("warning", "stage 1 run "+r.id+": the library query wasn't delivered")
+	}
+	return nil
+}
+
+// refresh is a run no job or launch claims: it waits for the library the
+// login asked for, then asks the client to quit.
+func (r *s1Run) refresh() error {
+	if _, err := r.waitFor(s1Timeout("STEP"), nil, "QueryResultGetConnectGameStateInfo"); err != nil {
+		return err
+	}
+	r.shutdown()
 	return nil
 }
 
@@ -612,6 +641,9 @@ func (r *s1Run) end(err error) {
 	if r.launch != "" {
 		setLaunchStatus(r.launch, "idle", msg)
 		return
+	}
+	if r.job == nil {
+		return // a library refresh: the library keeps what it had
 	}
 	r.fail(msg)
 }
@@ -820,11 +852,12 @@ func (r *s1Run) uninstall() error {
 // catalogue that names the exe is encrypted, and some games' processes
 // don't carry their name. MessagePlayEnd (after the client's cloud save
 // sync) shuts the client down, unless it refuses because another game
-// still runs. myExeIndex 0 is the game's first executable: the protocol
-// has no per-game launch choice to offer the others.
+// still runs. myExeIndex is the first executable the client lists for the
+// game (kept with its library; 0 without it): the protocol has no per-game
+// launch choice to offer the others.
 func (r *s1Run) play() error {
 	app := r.launch
-	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": 0,
+	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": exeIndex(r.prefix, app),
 		"myExeArguments": "", "myLaunchSource": "SHELL", "myProtocolSource": "BETACLIENT"})
 	if err != nil {
 		return err

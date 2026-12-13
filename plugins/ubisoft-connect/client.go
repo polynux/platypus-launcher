@@ -130,7 +130,7 @@ func launchSpec(p params) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if installDir(prefix, app) == "" {
+	if clientInstallDir(prefix, app) == "" {
 		return nil, errorf(-32000, app+" is not installed in Ubisoft Connect")
 	}
 	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect", Prefix: "client", StartTimeout: startTimeout}

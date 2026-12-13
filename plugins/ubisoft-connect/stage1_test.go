@@ -817,3 +817,158 @@ func TestStage1Fallback(t *testing.T) {
 		call(t, sess, "job.cancel", map[string]any{"jobId": "fb-4"}, nil)
 	})
 }
+
+// encryptCaches swaps the prefix's plaintext caches for the 2026 .vdat
+// container: the library can't be read from disk.
+func encryptCaches(t *testing.T, sess *plugtest.Session, prefix string) {
+	t.Helper()
+	if err := os.RemoveAll(filepath.Join(cacheDir(prefix), "cache")); err != nil {
+		t.Fatal(err)
+	}
+	plantEncryptedCache(t, prefix)
+	wantCode(t, sess, "library.list", nil, -32002)
+}
+
+// keptFile is the library the plugin keeps in its data folder.
+func keptFile(sess *plugtest.Session) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(sess.Log)), "data", id, "library.json")
+}
+
+// gameStates is a QueryResultGetConnectGameStateInfo payload as the
+// observer passes it (synthetic titles and folders).
+var gameStates = map[string]any{"myGamesMap": map[string]any{
+	"111": map[string]any{"myName": "Prince of Persia: The Sands of Time™", "myState": 3,
+		"myInstallationFolder": `C:\Games\PoP`, "myExecutableList": []any{
+			map[string]any{"myIndex": 2, "myDescription": "Prince of Persia Sands of Time"},
+			map[string]any{"myIndex": 3, "myDescription": "Safe mode"}}},
+	"635": map[string]any{"myName": "Assassin's Creed® III", "myState": 1, "myInstallationFolder": ""},
+	"x":   map[string]any{"myName": "not a game id", "myState": 1},
+}}
+
+func listGames(t *testing.T, sess *plugtest.Session) string {
+	t.Helper()
+	var lib struct {
+		Games json.RawMessage `json:"games"`
+	}
+	call(t, sess, "library.list", nil, &lib)
+	return string(lib.Games)
+}
+
+// A run no job or launch claims refreshes the library: after the login it
+// asks QueryGetConnectGameStateInfo, keeps the answer (catalogue data and
+// install state only) and asks the client to quit. library.list answers
+// from it while the client's own caches are encrypted.
+func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	encryptCaches(t, sess, prefix)
+	fc.login("r1", "")
+	fc.waitSend("QueryGetConnectGameStateInfo")
+	if fc.sendCount("MessageShutdown") != 0 {
+		t.Fatal("the refresh run quit before the client answered its library")
+	}
+	fc.event("r1", "QueryResultGetConnectGameStateInfo", gameStates)
+	fc.waitSend("MessageShutdown")
+	fc.state("r1", "closed", "")
+
+	want := `{
+  "prefix": ` + mustJSON(t, prefix) + `,
+  "games": [
+    {
+      "id": "635",
+      "title": "Assassin's Creed® III",
+      "state": 1
+    },
+    {
+      "id": "111",
+      "title": "Prince of Persia: The Sands of Time™",
+      "state": 3,
+      "installDir": "C:\\Games\\PoP",
+      "exeIndexes": [
+        2,
+        3
+      ]
+    }
+  ]
+}
+`
+	if got, err := os.ReadFile(keptFile(sess)); err != nil || string(got) != want {
+		t.Fatalf("kept library = %s (%v), want:\n%s", got, err, want)
+	}
+	pop := filepath.Join(prefix, "drive_c", "Games", "PoP")
+	wantList := `[{"id":"635","title":"Assassin's Creed® III","installed":false,"installable":true},` +
+		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":true,"installable":true,"installPath":` + mustJSON(t, pop) + `}]`
+	if got := listGames(t, sess); got != wantList {
+		t.Fatalf("library.list = %s\nwant %s", got, wantList)
+	}
+
+	// An empty answer (a client not signed in yet) keeps the library.
+	fc.login("r2", "")
+	fc.waitSend("QueryGetConnectGameStateInfo")
+	fc.event("r2", "QueryResultGetConnectGameStateInfo", map[string]any{"myGamesMap": map[string]any{}})
+	fc.waitSend("MessageShutdown")
+	fc.state("r2", "closed", "")
+	if got := listGames(t, sess); got != wantList {
+		t.Fatalf("library.list after an empty answer = %s", got)
+	}
+}
+
+// A refresh whose sign-in fails asks the client to quit and keeps the
+// plugin up: there is no job to fail.
+func TestStage1RefreshRunNeedsLogin(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	encryptCaches(t, sess, prefix)
+	fc.state("r1", "started", "")
+	fc.state("r1", "attached", "")
+	fc.event("r1", "QueryResultDeleteSecureStorageItem", nil)
+	fc.waitSend("MessageShutdown")
+	fc.state("r1", "closed", "")
+	if fc.sendCount("QueryGetConnectGameStateInfo") != 0 {
+		t.Fatal("the library was asked without a sign-in")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if logs := strings.Join(fc.logs(), "\n"); !strings.Contains(logs, "stopped (login)") || strings.Contains(logs, "panic") {
+		t.Fatalf("the refresh didn't end cleanly:\n%s", logs)
+	}
+	wantCode(t, sess, "library.list", nil, -32002)
+}
+
+// The kept library follows the client: every run asks it again, a
+// MessageGameStateUpdated push updates a game's install state, a game it
+// reports installed launches though the install registry doesn't list it,
+// and the launch picks the first executable the client lists.
+func TestStage1KeptLibraryFollowsTheClient(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	encryptCaches(t, sess, prefix)
+	fc.login("r1", "")
+	fc.waitSend("QueryGetConnectGameStateInfo")
+	fc.event("r1", "QueryResultGetConnectGameStateInfo", gameStates)
+	fc.waitSend("MessageShutdown")
+	fc.state("r1", "closed", "")
+
+	call(t, sess, "game.launchSpec", map[string]any{"id": "111", "preview": false}, nil)
+	fc.login("r2", "")
+	fc.waitSend("QueryGetConnectGameStateInfo")
+	if play := fc.waitSend("MessagePlayGame"); play.Payload["myExeIndex"] != 2.0 {
+		t.Errorf("MessagePlayGame myExeIndex = %v, want 2 (the client's first executable)", play.Payload["myExeIndex"])
+	}
+	fc.event("r2", "MessageGameStateUpdated", map[string]any{"myGameId": 635, "myState": 3, "myInstallDir": `C:\Games\AC3`})
+	fc.event("r2", "MessageGameStateUpdated", map[string]any{"myGameId": 111, "myState": 1})
+	ac3 := filepath.Join(prefix, "drive_c", "Games", "AC3")
+	want := `[{"id":"635","title":"Assassin's Creed® III","installed":true,"installable":true,"installPath":` + mustJSON(t, ac3) + `},` +
+		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":false,"installable":true}]`
+	waitFor(t, "the pushed install states", 10*time.Second, func() bool { return listGames(t, sess) == want })
+	fc.event("r2", "MessagePlayStart", map[string]any{"myGameId": 111})
+	fc.event("r2", "MessagePlayEnd", map[string]any{"myGameId": 111})
+	fc.waitSend("MessageShutdown")
+	fc.state("r2", "closed", "")
+	wantCode(t, sess, "game.launchSpec", map[string]any{"id": "111", "preview": true}, -32000)
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
