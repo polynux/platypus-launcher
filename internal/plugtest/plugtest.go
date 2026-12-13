@@ -69,6 +69,11 @@ type Suite struct {
 	// the suite then requires game.details with terms:true to answer them
 	// (a self-described unreadable error stays accepted).
 	TermsGame string
+
+	// OnNotify, when set, sees every notification the plugin sends, before
+	// the job queue: a test playing the core's side of a protocol (the 1.26
+	// page bridge) answers through Session.Notify.
+	OnNotify func(method string, params json.RawMessage)
 }
 
 // Session is the running plugin wired the way app.go wires it.
@@ -80,6 +85,7 @@ type Session struct {
 	Store  *stores.Plugin
 	Games  string // the Games folder
 	Folder string // this plugin's install folder
+	Log    string // the plugin's log file (stderr and `log` notifications)
 
 	evMu     sync.Mutex
 	events   []event
@@ -224,13 +230,17 @@ func (s Suite) Start(t *testing.T) *Session {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{t: t, id: s.ID, Games: filepath.Join(root, "Games")}
+	sess := &Session{t: t, id: s.ID, Games: filepath.Join(root, "Games"),
+		Log: filepath.Join(root, "logs", "plugin-"+s.ID+".log")}
 	var q *jobs.Queue
 	var qMu sync.Mutex
 	sess.m = plugins.NewManager(plugins.Options{
 		Dir: filepath.Join(root, "plugins"), LogDir: filepath.Join(root, "logs"),
 		DataDir: filepath.Join(root, "data"), Settings: st,
 		OnNotify: func(id, method string, params json.RawMessage) {
+			if s.OnNotify != nil {
+				s.OnNotify(method, params)
+			}
 			if method == "cloud.progress" {
 				sess.recordCloudProgress(params)
 				return
@@ -289,6 +299,11 @@ func (s *Session) call(method string, params, result any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	return s.m.Call(ctx, s.id, method, params, result)
+}
+
+// Notify sends the plugin one notification, as the core would.
+func (s *Session) Notify(method string, params any) error {
+	return s.m.Notify(s.id, method, params)
 }
 
 // Call sends one protocol request to the plugin, for plugin-specific login

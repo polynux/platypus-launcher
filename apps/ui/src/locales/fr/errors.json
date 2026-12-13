@@ -289,6 +289,7 @@
     "acceptFirst": "Acceptez d'abord les conditions de « {{title}} » : {{terms}}.",
     "changed": "Les conditions de « {{title}} » ont changé ; regardez-les à nouveau.",
     "needsLogin": "Connectez-vous d'abord à la boutique : elle ne peut pas lister les conditions de « {{title}} » avant.",
+    "noJobTerms": "Ce téléchargement n'attend plus de licence.",
     "unreadable": "Impossible de lire les conditions de « {{title}} » auprès de la boutique ; réessayez."
   },
   "verify": {

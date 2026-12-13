@@ -80,8 +80,9 @@
 // copyUnavailable, settingsRefuse, settingsDelayMs} (absent keys are left alone) and answers what settings.apply
 // last received (settings.go), so tests can read the values back. `calls`
 // returns how many times each method was received, so tests can tell a cached
-// -32601 from a retry. `bridgeSeen` returns the client.bridge* notifications
-// the core sent (protocol 1.26), in order, as {method, params}. The methods of
+// -32601 from a retry. `bridgeSeen` returns the client.bridge* and
+// job.termsAccepted notifications the core sent (protocol 1.26), in order,
+// as {method, params}. The methods of
 // capabilities that core doesn't use yet answer canned data.
 package main
 
@@ -499,8 +500,9 @@ func main() {
 	}
 }
 
-// bridgeSeen records the client.bridge* notifications the core sent
-// (protocol 1.26), for the `bridgeSeen` test method.
+// bridgeSeen records the client.bridge* and job.termsAccepted
+// notifications the core sent (protocol 1.26), for the `bridgeSeen` test
+// method.
 var (
 	bridgeMu   sync.Mutex
 	bridgeSeen = []map[string]any{}
@@ -510,7 +512,7 @@ var (
 // locale.changed (protocol 1.14) keeps the plugin's texts in the user's
 // language without a restart.
 func handleNotification(method string, raw json.RawMessage) {
-	if strings.HasPrefix(method, "client.bridge") {
+	if strings.HasPrefix(method, "client.bridge") || method == "job.termsAccepted" {
 		bridgeMu.Lock()
 		bridgeSeen = append(bridgeSeen, map[string]any{"method": method, "params": raw})
 		bridgeMu.Unlock()

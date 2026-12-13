@@ -570,4 +570,6 @@ type JobUpdate struct {
 	Installed *types.Installed `json:"installed,omitempty"`
 	// Verify, on job.done of a game.verify job, is what the check found.
 	Verify *types.VerifyReport `json:"verify,omitempty"`
+	// Terms, on job.terms (protocol 1.26), is the licence the job waits on.
+	Terms []types.JobTerm `json:"terms,omitempty"`
 }
