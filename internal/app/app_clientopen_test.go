@@ -4,6 +4,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -157,8 +158,16 @@ func TestClientOpenFlow(t *testing.T) {
 	if _, err := e.a.OpenClient("echo"); apperr.CodeOf(err) != "client.running" {
 		t.Fatalf("second OpenClient: %v, want client.running", err)
 	}
+	host := &diskHost{}
+	e.a.host = host
 	e.a.stopOpenClient("echo")
 	pollClientRunning(t, e, false)
+	// The card hears that the client ended, or it keeps saying "running".
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if !slices.Contains(host.events, "client") {
+		t.Fatalf("events after the opened client exited = %v, want a client event", host.events)
+	}
 }
 
 // Two Opens at once start a single client: one wins, the other refuses.
