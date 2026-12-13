@@ -373,6 +373,10 @@ func (d *driver) Swap(ctx context.Context) error {
 	}
 	loaded := make(chan struct{})
 	d.mu.Lock()
+	if d.sessions[s.id] != s {
+		d.mu.Unlock()
+		return errors.New("the page closed before the bridge page loaded")
+	}
 	s.loads = append(s.loads, loaded)
 	d.mu.Unlock()
 	raw, err := d.send(ctx, s.id, "Page.navigate", map[string]any{"url": d.b.Page.URL})

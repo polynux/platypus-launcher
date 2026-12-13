@@ -38,6 +38,7 @@ type fakeCDP struct {
 	onCall    func(t *fakeTarget, fn string, args []json.RawMessage) (value any, exception string, hang bool)
 	connected chan struct{}
 	nextReq   int
+	stallNav  bool // Page.navigate is acknowledged but never loads
 }
 
 type fakeTarget struct {
@@ -353,7 +354,12 @@ func (f *fakeCDP) handle(m cdpMsg) {
 	case "Page.navigate":
 		u := str("url")
 		f.reply(m, map[string]any{"frameId": "F1", "loaderId": "L1"})
-		go f.load(t, u)
+		f.mu.Lock()
+		stall := f.stallNav
+		f.mu.Unlock()
+		if !stall {
+			go f.load(t, u)
+		}
 	default:
 		// Target.setDiscoverTargets, Target.setAutoAttach, Page.enable,
 		// Runtime.enable, Runtime.addBinding, Fetch.fulfillRequest,
