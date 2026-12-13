@@ -539,6 +539,7 @@ func (s Suite) Conformance(t *testing.T) {
 			t.Fatalf("launchSpec: %v", err)
 		}
 		checkKeys(t, "game.launchSpec", rawSpec, LaunchKeys)
+		checkIsolation(t, "game.launchSpec", rawSpec)
 		l, err := sess.Store.Launch(ctx, *installed, false)
 		if err != nil {
 			t.Fatalf("launchSpec: %v", err)
@@ -922,6 +923,7 @@ func (s *Session) checkClientOpen(t *testing.T) {
 		t.Fatalf("client.openSpec: %v", err)
 	}
 	checkKeys(t, "client.openSpec", raw, OpenSpecKeys)
+	checkIsolation(t, "client.openSpec", raw)
 	var spec plugins.ClientOpenSpec
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		t.Fatalf("client.openSpec isn't a client spec: %s", raw)
@@ -975,16 +977,21 @@ var (
 	// One of the game's news links (protocol 1.19, "News").
 	NewsKeys   = []string{"title", "url", "date"}
 	LaunchKeys = []string{"exe", "args", "cwd", "env", "needsWine", "redact",
-		"delegate", "client", "command", "prefix", "find", "startTimeout"}
+		"delegate", "client", "command", "prefix", "find", "startTimeout", "isolation"}
 	// The installer spec client.setup answers (protocol 1.20, "Wine clients").
 	InstallerKeys = []string{"exe", "args", "env", "redact", "size", "confirm"}
 	// The clientRun answer of game.install/game.update/game.uninstall
 	// (protocol 1.23, "Client-run commands").
 	InstallAnswerKeys = []string{"clientRun", "clientOwnsLocation", "size"}
-	ClientRunKeys     = []string{"exe", "args", "env", "redact"}
+	ClientRunKeys     = []string{"exe", "args", "env", "redact", "isolation"}
 	// The standalone client spec client.openSpec answers (protocol 1.25,
 	// "Wine clients").
-	OpenSpecKeys = []string{"exe", "args", "cwd", "redact"}
+	OpenSpecKeys = []string{"exe", "args", "cwd", "redact", "isolation"}
+	// The isolation of a client spec, its bridge and the bridge's page
+	// (protocol 1.26, "Isolated clients").
+	IsolationKeys  = []string{"network", "bridge"}
+	BridgeKeys     = []string{"port", "target", "observer", "page"}
+	BridgePageKeys = []string{"url", "html"}
 	// The versions capability (docs/plugins/protocol.md, "Versions").
 	VersionListKeys    = []string{"channels", "builds", "manual", "links", "updateAvailable", "pinned"}
 	VersionChannelKeys = []string{"id", "name", "description", "updatedAt", "buildId", "requires", "unlocked", "current"}
@@ -1004,6 +1011,34 @@ func checkKeys(t *testing.T, what string, raw json.RawMessage, allowed []string)
 			t.Errorf("%s has the key %q, which docs/plugins/protocol.md doesn't define", what, k)
 		}
 	}
+}
+
+// checkIsolation checks the keys of a client spec's isolation, its bridge
+// and the bridge's page (protocol 1.26), when the plugin answers one. The
+// values validate with the spec itself (stores).
+func checkIsolation(t *testing.T, what string, raw json.RawMessage) {
+	t.Helper()
+	var spec struct {
+		Isolation json.RawMessage `json:"isolation"`
+	}
+	if json.Unmarshal(raw, &spec) != nil || len(spec.Isolation) == 0 {
+		return
+	}
+	checkKeys(t, what+" isolation", spec.Isolation, IsolationKeys)
+	var iso struct {
+		Bridge json.RawMessage `json:"bridge"`
+	}
+	if json.Unmarshal(spec.Isolation, &iso) != nil || len(iso.Bridge) == 0 {
+		return
+	}
+	checkKeys(t, what+" bridge", iso.Bridge, BridgeKeys)
+	var bridge struct {
+		Page json.RawMessage `json:"page"`
+	}
+	if json.Unmarshal(iso.Bridge, &bridge) != nil || len(bridge.Page) == 0 {
+		return
+	}
+	checkKeys(t, what+" bridge page", bridge.Page, BridgePageKeys)
 }
 
 // CodeAuthRequired is the code a plugin answers with when the user has to

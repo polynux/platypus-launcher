@@ -1,4 +1,4 @@
-# Store plugin protocol (1.25, draft)
+# Store plugin protocol (1.26, draft)
 
 A store plugin is a folder in `~/.local/share/platypus/plugins/<id>/` with a
 `plugin.json` and an executable. Platypus starts the executable on demand and talks
@@ -137,7 +137,7 @@ other errors can contain.
 | `job.cancel` | `{ jobId }` | `{}` |
 | `job.discard` | `{ jobId, id, installDir }` | `{}` |
 | `client.setup` | `{ jobId, prefix }` | `{ exe, args?, env?, redact?, size?, confirm? }` (1.20, [Wine clients](#wine-clients-120)) |
-| `client.openSpec` | `{ prefix }` | `{ exe, args?, cwd?, redact? }` (1.25, [Wine clients](#wine-clients-120)) |
+| `client.openSpec` | `{ prefix }` | `{ exe, args?, cwd?, redact?, isolation? }` (1.25, [Wine clients](#wine-clients-120); `isolation` 1.26, [Isolated clients](#isolated-clients-126)) |
 | `game.launchSpec` | `{ id, preview, via?, executable?, prefix? }` | `LaunchSpec` (`executable` 1.15, [Offline launches](#offline-launches-115); `prefix` 1.20, [Wine clients](#wine-clients-120)) |
 | `game.clientStatus` | `{ id, since }` (`since` is launch time, Unix seconds) | `{ state, label?, progress?, bytes?, total? }` (`signin` 1.23, [Client-run commands](#client-run-commands-123); 1.18, [Client launch status](#client-launch-status-118)) |
 | `cloud.status` | `{ id, ctx }` | `CloudStatus` (1.2, [Cloud saves](#cloud-saves-12)) |
@@ -625,6 +625,11 @@ client behind it: when the exe daemonizes at once (the starter exits while
 the client stays up in the prefix), the card reads as stopped once the
 starter is gone.
 
+A wine-client launch, a `clientRun` and a `client.openSpec` answer may also
+carry `isolation` (protocol 1.26): the client then runs in a private network
+namespace, its pages optionally driven over its DevTools. See
+[Isolated clients](#isolated-clients-126).
+
 ## Cloud saves (1.2)
 
 Capability `cloud-saves`, protocol 1.2 and later. A plugin that speaks only 1.0 or 1.1
@@ -731,7 +736,7 @@ that doesn't know it.
   period.
 - **Negotiation.** The manifest declares the versions the plugin speaks
   (`protocol.versions`). `initialize` carries the versions Platypus speaks
-  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25"]`, and the legacy `api: 1`); the plugin answers with
+  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26"]`, and the legacy `api: 1`); the plugin answers with
   `protocol`, the highest it shares with Platypus. Platypus checks that the pick is one
   it offered and the manifest declares. A plugin that predates negotiation leaves
   `protocol` out and is taken to speak the highest version the manifest and Platypus
@@ -786,11 +791,13 @@ that doesn't know it.
   see [Client-run commands](#client-run-commands-123)); 1.24: game invites (the `social.invite`
   notification, the join fields of `Friend.game`, and the `invites` of `social.state`;
   see [Game invites](#game-invites-124)); 1.25: the `client.openSpec` method (open a wine-client
-  client by itself from the plugin card; see [Wine clients](#wine-clients-120)); see [Compat facts](#compat-facts-117),
+  client by itself from the plugin card; see [Wine clients](#wine-clients-120)); 1.26: isolated client runs (the
+  `isolation` of a wine-client launch, `clientRun` or `client.openSpec`) and the page bridge over the client's
+  DevTools (the `client.bridge*` notifications; see [Isolated clients](#isolated-clients-126)); see [Compat facts](#compat-facts-117),
   [Runner](#runner-117), and [Save context](#save-context-117)).
   A capability whose `since` is newer than the negotiated protocol is off for that plugin (Platypus drops it from the
   runtime set and logs it), so a plugin that only agreed to 1.1 never receives a 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9,
-  1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 1.20, 1.21, 1.22, 1.23, 1.24 or 1.25 method.
+  1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 1.20, 1.21, 1.22, 1.23, 1.24, 1.25 or 1.26 method.
 - **Transport.** Today the only transport is `jsonrpc-stdio` (this document). It
   is an interface in `internal/plugins`: a future transport is a new
   implementation selected by `protocol.transport`, with the same methods,
@@ -1729,7 +1736,7 @@ starting the work themselves:
 game.install { id, installDir, jobId, ... } -> { clientRun, clientOwnsLocation?, size? }
 game.update  { id, installDir, jobId, ... } -> { clientRun, clientOwnsLocation?, size? }
 game.uninstall { id, jobId }               -> { clientRun, clientOwnsLocation?, size? }
-clientRun = { exe, args?, env?, redact? }
+clientRun = { exe, args?, env?, redact?, isolation? }
 ```
 
 - **`clientRun`.** The client executable and its arguments (a `uplay://`
@@ -1755,6 +1762,9 @@ clientRun = { exe, args?, env?, redact? }
   same client waits or is refused with a readable error.
 - **Gating.** Only a plugin that negotiated 1.23 or later may answer
   `clientRun`; an older plugin keeps answering `{}` once its own work starts.
+- **`isolation`** (1.26). Runs the command isolated, its pages optionally
+  bridged; the bridge's `client.bridgeState` carries the job's `jobId`. See
+  [Isolated clients](#isolated-clients-126).
 
 ### Waiting for sign-in (1.23)
 
@@ -1767,6 +1777,105 @@ confirm a dialog). While `signin` is reported the start deadline is paused
 from launch so a forgotten window doesn't track forever. The UI shows
 "Waiting for you in <client>" on the Play button, with the plugin's `label`
 when given.
+
+## Isolated clients (1.26)
+
+A store client whose web UI exposes an unauthenticated DevTools port (CEF's
+`127.0.0.1:9222`) must never run on the host's network: anything that reaches
+the port controls the signed-in client. A plugin that negotiated 1.26 may ask
+for its client to run isolated, and drive the client's pages through the core
+over that DevTools, from inside the isolation only.
+
+`isolation` is an optional field of a wine-client launch spec, a `clientRun`
+and a `client.openSpec` answer:
+
+```json
+"isolation": {
+  "network": "private",
+  "bridge": {
+    "port": 9222,
+    "target": "https://connect.cdn.ubisoft.com/overlay/",
+    "observer": "if (!window.__seen) { window.__seen = 1; /* ... */ }",
+    "page": { "url": "https://connect.cdn.ubisoft.com/overlay/platypus/min.html", "html": "<!doctype html>..." }
+  }
+}
+```
+
+- **`network`.** `"private"`, the only value: the client runs in its own user
+  and network namespace (`unshare --user --map-current-user --net`, the
+  user's uid mapped to itself), with outbound network through `pasta` (no
+  inbound port forwards, the gateway not mapped to the host, and only DNS
+  reaching the host's loopback). Nothing outside the namespace can connect to
+  a port the client opens, and the core opens no listener or socket outside
+  it. The client's processes see the same files, display and user as a plain
+  run.
+- **Lifetime.** The isolated run lasts as long as the client command: when it
+  exits, every process left in the namespace is stopped and the namespace
+  goes away with `pasta`. When the core exits, the same happens. A client
+  that hands the game to a process the command doesn't wait for takes that
+  process down with it: make the command wait (for example on
+  `wineserver -w`) while the game should run. Stopping or canceling the run
+  (a `job.cancel`, the shutdown) stops the whole namespace.
+- **No fallback.** Isolation that can't start refuses the launch, job or open
+  with a readable error and never runs the client on the host network:
+  `client.isolationTool` (`unshare` or `pasta` isn't installed) or
+  `client.isolationBlocked` (unprivileged user namespaces are disabled, for
+  example by AppArmor's `kernel.apparmor_restrict_unprivileged_userns`). An
+  `isolation` from a plugin that didn't negotiate 1.26, or on a direct or
+  store-client launch, is refused as a broken spec.
+- **`bridge`** (optional). Drives the client's pages over its DevTools on
+  `port`, which the client opens on the namespace's loopback (its own flag,
+  part of the plugin's `args`). `target` (an absolute http(s) URL, at most
+  2048 bytes) is the URL prefix of the page target the bridge drives: the
+  newest page whose URL starts with it. `observer` (at most 256 KiB) is a
+  script the core injects into every new document under `target` before the
+  page's own scripts, and into the page already loaded when the core
+  attaches. It runs inside a function: set what must last on `window`, and
+  guard it, since it may run twice in one document. `page` is the page the
+  core serves on demand: `url` (absolute, under `target`) and `html` (1 byte
+  to 1 MiB); without it `client.bridgeSwap` fails.
+
+The bridge speaks notifications both ways, correlated by `callId` (a plugin
+can't send the core requests):
+
+```
+client.bridgeState  { run, state, jobId? }                        core -> plugin: "started", "attached", "closed"
+client.bridgeEvent  { run, data }                                 core -> plugin: a page called window.__platypus(data)
+client.bridgeCall   { callId, run?, function, args?, timeoutMs? } plugin -> core
+client.bridgeSwap   { callId, run?, timeoutMs? }                  plugin -> core
+client.bridgeResult { callId, value?, error? }                    core -> plugin: one per call or swap
+```
+
+- **Runs.** Each isolated start with a `bridge` is a run with its own `run`
+  id: `started` comes before the client starts (with the clientRun's `jobId`,
+  if any), `attached` each time the core reached the DevTools and put the
+  binding and the observer in place (again after the client restarted its
+  DevTools), and `closed` once, after the client exited. A call or swap names
+  its `run`, or goes to the plugin's newest run when it leaves `run` out.
+- **Events.** `window.__platypus(data)` (a string) is a function the core
+  binds in every page under `target`: each call reaches the plugin as
+  `client.bridgeEvent`, in the order the pages made them. An event over
+  8 MiB is dropped.
+- **Calls.** `client.bridgeCall` runs `window[function](...args)` in the
+  driven page (awaiting a returned promise) and answers its JSON value as
+  `value`; `args` are JSON values. A call made before `attached` waits for
+  it within its timeout. `client.bridgeSwap` navigates the driven page to the
+  bridge's `page.url`; the core serves `page.html` for that URL itself and
+  answers once the page loaded (the observer runs in it, like in any page
+  under `target`). Calls and swaps run concurrently: correlate by `callId`
+  (1 to 128 characters; a request without one is dropped), and expect a
+  result before or after the events the call caused.
+- **Timeouts.** `timeoutMs` defaults to 30000 and is capped at 600000.
+- **Errors.** `error` is `{ code, message }`: `-32002` when there is no run,
+  the client is still starting, the DevTools never came up, the call timed
+  out, or the client exited during the call; `-32000` when the page function
+  threw (the message is the page's); `-32602` for a call without `function`
+  or with a negative `timeoutMs`.
+- **Exit.** Every call admitted before the client exited is answered before
+  `closed`; calls after it get `-32002`.
+- **Logs.** Bridge payloads (events, call arguments and values, the page)
+  carry tickets and session ids: the core never logs them, only method
+  names and sizes. The client's own output goes to its session log as usual.
 
 ## Game invites (1.24)
 

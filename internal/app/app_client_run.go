@@ -289,8 +289,9 @@ func (a *App) wrapClientRun(j types.Job, clientDir string, run *stores.ClientRun
 }
 
 // runClientCommand runs the wrapped client command to exit, logging to the
-// client's session log. A cancel kills the command tree and stops the
-// prefix's wineserver.
+// client's session log, isolated when the answer asks for it (protocol
+// 1.26). A cancel kills the command tree (an isolated run's helper, which
+// takes its namespace down) and stops the prefix's wineserver.
 func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.ClientRun, wrapped *prepared) error {
 	lw, err := a.sessions.OpenSessionLog(stores.ClientGameID(j.Source), wrapped.shown(), run.Redact)
 	if err != nil {
@@ -305,11 +306,16 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 	cmd.Dir = wrapped.dir
 	cmd.Stdout, cmd.Stderr = lw, lw
 	detachProcess(cmd)
-	if err := cmd.Start(); err != nil {
+	name := j.Source
+	if p, ok := a.plugins.Plugin(j.Source); ok {
+		name = p.Manifest.Name
+	}
+	started, err := a.startClientCommand(cmd, run.Isolation, j.Source, name, j.ID)
+	if err != nil {
 		return fmt.Errorf("client command: %w", err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- started.Wait() }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -317,7 +323,7 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 		}
 		return nil
 	case <-ctx.Done():
-		killProcessTree(cmd)
+		killProcessTree(started)
 		<-done
 		// Never stop the prefix's wineserver while a client session is
 		// live: it would kill the running game along with the command.

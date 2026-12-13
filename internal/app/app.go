@@ -84,6 +84,12 @@ type App struct {
 	// tests can stop them too. They are not sessions: no session event, no
 	// playlog row, no tray or auto-update hold.
 	clientOpens openTracker
+	// bridges tracks the isolated client runs with a page bridge (protocol
+	// 1.26), by run id, so plugin bridge calls reach their client.
+	bridges bridgeTracker
+	// isolationCheck says whether an isolated client run can start here;
+	// nil means clientns.Check. Tests replace it.
+	isolationCheck func() error
 	// wineMu guards wineSessions: game ids running through a wine client, by
 	// source, so SetupClient refuses while the client runs (issue #191).
 	wineMu       sync.Mutex
@@ -576,6 +582,11 @@ func (a *App) pluginNotify(id, method string, params json.RawMessage) {
 	}
 	if method == "family.warning" {
 		a.familyWarning(id, params)
+		return
+	}
+	if method == "client.bridgeCall" || method == "client.bridgeSwap" {
+		// Off the plugin's read loop: the answer writes back to the plugin.
+		go a.bridgeRequest(id, method, params)
 		return
 	}
 	if !strings.HasPrefix(method, "job.") {
@@ -1499,13 +1510,18 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 			extra = append(extra, session.WithSessionLog(lw))
 		}
 	}
-	if err := cmd.Start(); err != nil {
+	var iso *stores.Isolation
+	if cl.Wine != nil {
+		iso = cl.Wine.Isolation
+	}
+	started, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
+	if err != nil {
 		if sessLog != nil {
 			_ = sessLog.Close()
 		}
 		return "", fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err)
 	}
-	go func() { _ = cmd.Wait() }()
+	go func() { _ = started.Wait() }()
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
 	// The status is always polled: it is what keeps a client that updates or
 	// compiles shaders from being called a failed launch. "Store client
