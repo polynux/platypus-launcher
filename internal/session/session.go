@@ -92,6 +92,10 @@ type entry struct {
 	// process (a wine-client launch's client command, protocol 1.20);
 	// closed when the launch is no longer tracked.
 	sessLog io.WriteCloser
+	// runExited and runStop tie a client-watched launch to the client run
+	// that starts the game (WithClientRun); nil otherwise.
+	runExited <-chan struct{}
+	runStop   func(force bool)
 }
 
 func NewTracker(emit Emit) *Tracker {
@@ -280,6 +284,24 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 		for pid == 0 {
 			if pid = find(); pid != 0 {
 				break
+			}
+			select {
+			case <-e.runExited:
+				// The client run ended before the game appeared: nothing
+				// will start it now. The client's last status says why.
+				if t.userStopped(e) {
+					t.emit(types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
+					return
+				}
+				message := client + " exited before it started the game."
+				if e.clientStatusFn != nil {
+					if st, err := e.clientStatusFn(asked); err == nil && st != nil && st.State == "idle" && st.Label != "" {
+						message = st.Label
+					}
+				}
+				t.emit(types.SessionEvent{GameID: gameID, State: "failed", Message: message})
+				return
+			default:
 			}
 			if e.clientStatusFn != nil {
 				if status, err := e.clientStatusFn(asked); err == nil && status != nil {

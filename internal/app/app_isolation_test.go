@@ -6,9 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -129,6 +133,82 @@ func TestIsolatedClientPlainWine(t *testing.T) {
 	}
 	if wraps != 3 {
 		t.Fatalf("%d isolated client wraps, want the open, the launch and the clientRun", wraps)
+	}
+}
+
+// An isolated client with a bridge reports its game through
+// game.clientStatus instead of a process to find (protocol 1.26): the game
+// reads as running only while the plugin says "running", at the run's pid,
+// so Stop ends the run (its namespace would take the game down); the game
+// ending on its own leaves the client run alone. No namespace is made here:
+// the seam starts the run directly.
+func TestIsolatedLaunchFollowsTheClient(t *testing.T) {
+	var checks atomic.Int32
+	status := filepath.Join(t.TempDir(), "status")
+	setStatus := func(s string) {
+		if err := os.WriteFile(status, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setStatus("updating")
+	e := isolationEnv(t, wineClientIsolationManifest,
+		map[string]string{"ECHO_NO_FIND": "1", "ECHO_CLIENT_STATUS_FILE": status}, nil, &checks)
+	runs := make(chan *exec.Cmd, 2)
+	e.a.isolatedStart = func(cmd *exec.Cmd, _ clientns.Options) (*clientns.Box, error) {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+		runs <- cmd
+		return &clientns.Box{Cmd: cmd}, nil
+	}
+	setupEchoClient(t, e)
+	game := wineGame()
+	gone := func(pid int) bool {
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			if syscall.Kill(pid, 0) != nil {
+				return true
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		return false
+	}
+
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	run := <-runs
+	waitSessionState(t, e, game.ID, "starting")
+	setStatus("running")
+	if ev := waitSessionState(t, e, game.ID, "running"); ev.PID != run.Process.Pid {
+		t.Fatalf("running pid = %d, want the client run's %d", ev.PID, run.Process.Pid)
+	}
+	if err := e.a.StopGame(game.ID); err != nil {
+		t.Fatalf("StopGame: %v", err)
+	}
+	waitSessionState(t, e, game.ID, "stopped")
+	if !gone(run.Process.Pid) {
+		t.Fatal("Stop left the isolated client run alive")
+	}
+	if e.a.wineClientRunning("echo") {
+		t.Fatal("the client reads as running after its run ended")
+	}
+
+	// The game ends on its own: the session ends, the client run stays for
+	// the plugin to shut down.
+	setStatus("updating")
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("second LaunchGame: %v", err)
+	}
+	run = <-runs
+	setStatus("running")
+	waitSessionState(t, e, game.ID, "running")
+	setStatus("idle")
+	waitSessionState(t, e, game.ID, "stopped")
+	if syscall.Kill(run.Process.Pid, 0) != nil {
+		t.Fatal("the game's end killed the client run")
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"platypus/internal/apperr"
 	"platypus/internal/chat"
+	"platypus/internal/clientns"
 	"platypus/internal/cloudsync"
 	"platypus/internal/dataplug"
 	"platypus/internal/jobs"
@@ -90,6 +91,9 @@ type App struct {
 	// isolationCheck says whether an isolated client run can start here;
 	// nil means clientns.Check. Tests replace it.
 	isolationCheck func() error
+	// isolatedStart starts an isolated client run: clientns.Start when nil.
+	// Tests that must not create namespaces run the command directly.
+	isolatedStart func(*exec.Cmd, clientns.Options) (*clientns.Box, error)
 	// wineMu guards wineSessions: game ids running through a wine client, by
 	// source, so SetupClient refuses while the client runs (issue #191).
 	wineMu       sync.Mutex
@@ -1467,11 +1471,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 			// pid and its descendants are signaled (B2).
 			extra = append(extra, session.WithStopHook(p.stopHook()))
 		}
-		msg, err := a.startClient(game, cmd, cl, extra...)
-		if err == nil && cl.Wine != nil {
-			a.noteWineSession(game.ID, game.Source)
-		}
-		return msg, err
+		return a.startClient(game, cmd, cl, extra...)
 	}
 	opts := []session.StartOption{session.WithStopHook(p.stopHook())}
 	push, note, blocked := a.cloudBeforeLaunch(game, anyway)
@@ -1518,28 +1518,79 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	if cl.Wine != nil {
 		iso = cl.Wine.Isolation
 	}
-	started, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
-	if err != nil {
+	// failed undoes what a start that didn't happen left behind.
+	failed := func(err error) (string, error) {
 		if sessLog != nil {
 			_ = sessLog.Close()
 		}
-		return "", fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err)
+		if cl.Wine != nil {
+			a.clearWineSession(game.ID)
+		}
+		return "", err
 	}
-	go func() { _ = started.Wait() }()
+	find := cl.Find
+	if find == nil && cl.ClientStatus == nil {
+		return failed(fmt.Errorf("%s client: the launch can't be followed (no find and no client status)", strings.ToLower(cl.Client)))
+	}
+	if cl.Wine != nil {
+		// Noted before the client can exit, so its exit always clears it.
+		a.noteWineSession(game.ID, game.Source)
+	}
+	started, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
+	if err != nil {
+		return failed(fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err))
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = started.Wait()
+		close(exited)
+	}()
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
+	if find == nil {
+		// An isolated client run reports its game over its bridge (protocol
+		// 1.26): the game runs while the run lasts and the plugin says
+		// "running", and stopping it ends the run (its namespace takes the
+		// game down). The run is the client: its exit clears the note.
+		find = clientRunFind(started, exited, cl.ClientStatus)
+		opts = append(opts, session.WithClientRun(exited, func(bool) { killProcessTreeAfter(started, isolatedStopGrace) }))
+		go func() {
+			<-exited
+			a.clearWineSession(game.ID)
+		}()
+	}
 	// The status is always polled: it is what keeps a client that updates or
 	// compiles shaders from being called a failed launch. "Store client
 	// notices" off only hides it from the user (issue #149).
 	if cl.ClientStatus != nil {
 		opts = append(opts, session.WithClientStatus(cl.ClientStatus), session.WithClientNotices(a.settings == nil || a.settings.ClientNotices()))
 	}
-	if !a.sessions.WatchClient(game.ID, cl.Client, cl.Find, cl.StartTimeout, opts...) {
-		if sessLog != nil {
-			_ = sessLog.Close()
-		}
-		return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+	if !a.sessions.WatchClient(game.ID, cl.Client, find, cl.StartTimeout, opts...) {
+		return failed(apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title}))
 	}
 	return "Asked " + cl.Client + " to start " + game.Title, nil
+}
+
+// clientRunFind follows a game an isolated client run reports over its
+// bridge: it is the run's pid (so a stop ends the run, and the game with
+// it) while the run lasts and the plugin's game.clientStatus says
+// "running", else 0. A status the plugin can't answer keeps the last one.
+func clientRunFind(run *exec.Cmd, exited <-chan struct{}, status func(time.Time) (*types.ClientStatus, error)) func() int {
+	asked := time.Now()
+	running := false
+	return func() int {
+		select {
+		case <-exited:
+			return 0
+		default:
+		}
+		if st, err := status(asked); err == nil {
+			running = st != nil && st.State == "running"
+		}
+		if !running {
+			return 0
+		}
+		return run.Process.Pid
+	}
 }
 
 // redactedCommand renders cmd for the session log with secret values hidden,

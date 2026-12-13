@@ -319,6 +319,49 @@ func TestStopWhileClientStillStarting(t *testing.T) {
 	waitDead(t, game.Process.Pid, 2*time.Second)
 }
 
+// A launch tied to its client run (an isolated client, protocol 1.26): a
+// stop before the game appeared ends the run, and the run's exit ends the
+// launch at once; a run that exits on its own fails the launch with the
+// client's last word.
+func TestStopClientRunBeforeTheGame(t *testing.T) {
+	rec := newRecorder()
+	tr := NewTracker(rec.emit)
+	exited := make(chan struct{})
+	stops := make(chan bool, 2)
+	if !tr.WatchClient("g8", "Ubisoft Connect", func() int { return 0 }, time.Hour,
+		WithClientRun(exited, func(force bool) { stops <- force; close(exited) })) {
+		t.Fatal("WatchClient refused")
+	}
+	rec.waitState(t, "starting", 5*time.Second)
+	if err := tr.Stop("g8", false); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case force := <-stops:
+		if force {
+			t.Fatal("a plain stop ended the run by force")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop didn't reach the client run")
+	}
+	if ev := rec.waitState(t, "stopped", 10*time.Second); ev.Message != stoppedByUserMsg {
+		t.Fatalf("stopped = %+v, want stopped by the user", ev)
+	}
+
+	gone := make(chan struct{})
+	status := func(time.Time) (*types.ClientStatus, error) {
+		return &types.ClientStatus{State: "idle", Label: "Ubisoft Connect needs you to sign in again."}, nil
+	}
+	if !tr.WatchClient("g9", "Ubisoft Connect", func() int { return 0 }, time.Hour,
+		WithClientStatus(status), WithClientRun(gone, func(bool) {})) {
+		t.Fatal("WatchClient refused")
+	}
+	close(gone)
+	if ev := rec.waitState(t, "failed", 10*time.Second); ev.Message != "Ubisoft Connect needs you to sign in again." {
+		t.Fatalf("failed = %+v, want the client's last status as the reason", ev)
+	}
+}
+
 func TestWatchClientIdleWithoutWorkUsesOriginalTimeout(t *testing.T) {
 	events := make(chan types.SessionEvent, 8)
 	tr := NewTracker(func(e types.SessionEvent) { events <- e })

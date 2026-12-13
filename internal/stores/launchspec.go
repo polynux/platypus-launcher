@@ -238,9 +238,14 @@ func validateWineClient(spec plugins.LaunchSpec, man plugins.Manifest, folders [
 	if err != nil {
 		return nil, err
 	}
-	find, err := validateFind(spec, man)
-	if err != nil {
-		return nil, err
+	// An isolated client with a bridge reports its game over the bridge
+	// instead (protocol 1.26): without find, the game runs while the run
+	// lasts and game.clientStatus says "running".
+	var find func() int
+	if spec.Find != nil || iso == nil || iso.Bridge == nil {
+		if find, err = validateFind(spec, man); err != nil {
+			return nil, err
+		}
 	}
 	client := spec.Client
 	if client == "" {

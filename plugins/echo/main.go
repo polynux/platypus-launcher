@@ -66,6 +66,8 @@
 //	ECHO_CLIENT_RUN_DONE_MS milliseconds before echo ends the clientRun job itself (default 200)
 //	ECHO_CLIENT_RUN_HOLD set: echo never ends the clientRun job (a hold for cancel/launch tests)
 //	ECHO_ISOLATION     JSON isolation (protocol 1.26) added to the wine-client launch, clientRun and client.openSpec answers, whatever was negotiated (so a 1.25 core run proves the refusal)
+//	ECHO_NO_FIND       when set, the wine-client launch spec has no find (an isolated client with a bridge, protocol 1.26)
+//	ECHO_CLIENT_STATUS_FILE  game.clientStatus answers the state written in this file (default "updating")
 //
 // Cloud saves (cloud.go) have their own ECHO_CLOUD* knobs, listed there, and
 // social (social.go) its ECHO_SOCIAL_TICK and `config` social knobs; chat
@@ -678,6 +680,12 @@ func dispatch(method string, raw json.RawMessage) (any, error) {
 	case "game.saveContext":
 		return map[string]any{"roots": map[string]string{}}, nil
 	case "game.clientStatus":
+		if path := os.Getenv("ECHO_CLIENT_STATUS_FILE"); path != "" {
+			if data, err := os.ReadFile(path); err == nil {
+				state := strings.TrimSpace(string(data))
+				return map[string]any{"state": state, "label": "Echo client: " + state}, nil
+			}
+		}
 		return map[string]any{"state": "updating", "label": "Echo client: updating"}, nil
 	case "game.details":
 		noteDetailsAsk(p.Terms)
@@ -1280,13 +1288,17 @@ func wineLaunchSpec(p params) (any, error) {
 	if prefix == "" {
 		return nil, fmt.Errorf("Echo client isn't set up yet (no client prefix)")
 	}
-	return withIsolation(map[string]any{
+	spec := withIsolation(map[string]any{
 		"delegate": "wine-client", "client": "Echo client",
 		"exe": filepath.Join(prefix, wineClientExe), "args": []string{wineClientSleep},
 		"prefix":       "client",
 		"find":         map[string]any{"cmdline": []string{"sleep\x00" + wineClientSleep}},
 		"startTimeout": 60,
-	}), nil
+	})
+	if os.Getenv("ECHO_NO_FIND") != "" {
+		delete(spec, "find") // an isolated client reporting its game over the bridge
+	}
+	return spec, nil
 }
 
 // withIsolation adds ECHO_ISOLATION (protocol 1.26) to a client spec.
