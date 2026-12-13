@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -234,4 +235,48 @@ func TestBridgeRunHoldsAttachedUntilItsBox(t *testing.T) {
 	closed.whenBoxed(func() { t.Error("attached ran after closed") })
 	closed.close()
 	closed.setBox(box)
+	closed.whenBoxed(func() { t.Error("attached ran on a closed boxed run") })
+}
+
+// A close landing while setBox runs the held "attached" waits for it, so
+// the plugin never hears "attached" after "closed".
+func TestBridgeRunClosedFollowsAttached(t *testing.T) {
+	var r bridgeRun
+	var mu sync.Mutex
+	var order []string
+	note := func(s string) {
+		mu.Lock()
+		order = append(order, s)
+		mu.Unlock()
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	r.whenBoxed(func() {
+		close(started)
+		<-release
+		note("attached")
+	})
+	boxed := make(chan struct{})
+	go func() {
+		r.setBox(&clientns.Box{})
+		close(boxed)
+	}()
+	<-started
+	closed := make(chan struct{})
+	go func() {
+		r.close()
+		note("closed")
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	<-boxed
+	<-closed
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(order, ",") != "attached,closed" {
+		t.Fatalf("order %v, want attached then closed", order)
+	}
 }

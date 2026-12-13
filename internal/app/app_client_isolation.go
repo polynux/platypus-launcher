@@ -212,32 +212,35 @@ type bridgeRun struct {
 	calls  sync.WaitGroup
 }
 
+// setBox gives the run its box and runs what waited for it. Those run
+// under the run's lock, so a close landing meanwhile waits for them: "closed"
+// always follows "attached", and nothing follows "closed".
 func (r *bridgeRun) setBox(b *clientns.Box) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.box = b
 	held := r.held
 	r.held = nil
 	if r.closed {
-		// The client already exited: "closed" was sent, nothing follows it.
-		held = nil
+		return
 	}
-	r.mu.Unlock()
 	for _, f := range held {
 		f()
 	}
 }
 
 // whenBoxed runs f once the run has its box, so "attached" never reaches
-// the plugin before its calls can be admitted.
+// the plugin before its calls can be admitted. A closed run drops f.
 func (r *bridgeRun) whenBoxed(f func()) {
 	r.mu.Lock()
-	if r.box == nil {
+	defer r.mu.Unlock()
+	switch {
+	case r.closed:
+	case r.box == nil:
 		r.held = append(r.held, f)
-		r.mu.Unlock()
-		return
+	default:
+		f()
 	}
-	r.mu.Unlock()
-	f()
 }
 
 // begin admits one call, unless the run closed or its client hasn't

@@ -256,6 +256,32 @@ func TestDriverSwapFailsAtOnceWhenThePageCloses(t *testing.T) {
 	}
 }
 
+// The page closes while its navigation is still unanswered (a closed
+// session's commands get no answer): Swap fails at once, not at its timeout.
+func TestDriverSwapFailsWhenThePageClosesBeforeNavigateAnswers(t *testing.T) {
+	fx := newDriverFixture(t, Bridge{Target: testTarget, Page: &Page{URL: testPage, HTML: "<p>bridge</p>"}}, testShell)
+	fx.waitAttached(t)
+	fx.f.mu.Lock()
+	fx.f.holdNav = true
+	fx.f.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fx.d.Swap(ctx) }()
+	if _, ok := fx.f.waitCommand("Page.navigate", 5*time.Second); !ok {
+		t.Fatalf("no navigation: %v", fx.f.commands())
+	}
+	fx.f.event("", "Target.detachedFromTarget", map[string]any{"sessionId": "ST1"})
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "closed") {
+			t.Fatalf("Swap = %v, want the page-closed error", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Swap still waits for the navigation of a closed page")
+	}
+}
+
 func TestDriverWaitsForDevToolsToComeUp(t *testing.T) {
 	f, err := newFakeCDP(0, testShell)
 	if err != nil {
