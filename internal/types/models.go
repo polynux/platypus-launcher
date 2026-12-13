@@ -823,6 +823,9 @@ type Job struct {
 	// `confirm` text of the installer's spec, protocol 1.20): only a
 	// confirmed setup job runs its installer.
 	Confirmed bool `json:"confirmed,omitempty"`
+	// Terms is the licence the running job waits on (protocol 1.26
+	// job.terms) until the user answers it (AnswerJobTerms).
+	Terms []JobTerm `json:"terms,omitempty"`
 }
 
 // VerifyReport is what a game's files check found. Checked counts the files

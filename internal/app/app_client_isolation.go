@@ -113,8 +113,8 @@ func (a *App) bridgeNotify(source, method string, params any) {
 	}
 }
 
-// bridgeRequest handles a plugin's client.bridgeCall or client.bridgeSwap
-// (protocol 1.26), on its own goroutine. Each is answered by exactly one
+// bridgeRequest handles a plugin's client.bridgeCall, client.bridgeSwap or
+// client.bridgeStop (protocol 1.26), on its own goroutine. Each is answered by exactly one
 // client.bridgeResult with its callId: calls run concurrently, and a result
 // may reach the plugin before or after events the call caused. A request
 // without a usable callId can't be answered and is dropped.
@@ -163,9 +163,17 @@ func (a *App) bridgeRequest(source, method string, params json.RawMessage) {
 		defer cancel()
 		var value json.RawMessage
 		var err error
-		if method == "client.bridgeSwap" {
+		switch method {
+		case "client.bridgeStop":
+			// The client didn't quit when the plugin asked it to: stop the
+			// run like a canceled command (the helper's process group; the
+			// helper takes the namespace down).
+			if box.Cmd != nil {
+				killProcessTree(box.Cmd)
+			}
+		case "client.bridgeSwap":
 			err = box.Swap(ctx, timeout)
-		} else {
+		default:
 			value, err = box.Call(ctx, req.Function, req.Args, timeout)
 		}
 		var rpcErr *jsonrpc.Error

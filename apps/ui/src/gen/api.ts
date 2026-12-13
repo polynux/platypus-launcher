@@ -12,6 +12,7 @@ export interface CoreApi {
   AddCustomGame(title: string, executable: string): Promise<types.Game>;
   AddGameFolder(path: string): Promise<types.GameFolder[]>;
   AllowGameFolder(pluginID: string, path: string): Promise<void>;
+  AnswerJobTerms(id: string, accept: boolean): Promise<void>;
   ApplyOnlineArt(gameID: string, source: string, id: string): Promise<types.Customization>;
   ApplyPrefixPreset(gameID: string, presetID: string): Promise<types.PrefixApplyResult>;
   ApprovePlugin(id: string): Promise<void>;
@@ -225,6 +226,7 @@ export const coreMethods: (keyof CoreApi)[] = [
   'AddCustomGame',
   'AddGameFolder',
   'AllowGameFolder',
+  'AnswerJobTerms',
   'ApplyOnlineArt',
   'ApplyPrefixPreset',
   'ApprovePlugin',

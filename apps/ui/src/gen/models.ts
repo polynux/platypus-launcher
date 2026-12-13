@@ -584,6 +584,14 @@ export namespace types {
     options?: types.InstallOptions;
     auto?: boolean;
     confirmed?: boolean;
+    terms?: types.JobTerm[];
+  }
+
+  export interface JobTerm {
+    id: string;
+    title: string;
+    version: string;
+    text: string;
   }
 
   export interface LauncherSettings {

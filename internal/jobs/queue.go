@@ -855,6 +855,23 @@ func (q *Queue) List() []types.Job {
 	return q.list()
 }
 
+// TakeTerms returns the running job id as it waits on its terms
+// (job.terms, protocol 1.26) and clears them: the user has answered. It
+// reports false when the job isn't running or waits on none.
+func (q *Queue) TakeTerms(id string) (types.Job, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	j := q.find(id)
+	if j == nil || j.State != StateRunning || len(j.Terms) == 0 {
+		return types.Job{}, false
+	}
+	job := *j
+	j.Terms = nil
+	j.UpdatedAt = time.Now().UnixMilli()
+	q.changed(false)
+	return job, true
+}
+
 func (q *Queue) list() []types.Job {
 	out := make([]types.Job, len(q.jobs))
 	for i, j := range q.jobs {
@@ -863,7 +880,7 @@ func (q *Queue) list() []types.Job {
 	return out
 }
 
-// Notify applies a job.progress, job.done or job.failed notification from
+// Notify applies a job.progress, job.done, job.failed or job.terms notification from
 // source. Notifications for another plugin's jobs, or for jobs that aren't
 // running, are ignored.
 func (q *Queue) Notify(source, method string, u plugins.JobUpdate) {
@@ -899,6 +916,15 @@ func (q *Queue) Notify(source, method string, u plugins.JobUpdate) {
 			msg = "failed"
 		}
 		q.finishFrom(source, u.JobID, StateFailed, msg)
+		return
+	case "job.terms":
+		q.mu.Lock()
+		if j := q.find(u.JobID); j != nil && j.Source == source && j.State == StateRunning {
+			j.Terms = u.Terms
+			j.UpdatedAt = time.Now().UnixMilli()
+			q.changed(false)
+		}
+		q.mu.Unlock()
 		return
 	case "job.progress":
 	default:
@@ -1037,7 +1063,7 @@ func (q *Queue) finish(id, state, msg string) {
 
 // end sets a running job's final state and the fields that go with it.
 func end(j *types.Job, state, msg string) {
-	j.State, j.Error, j.Speed = state, msg, 0
+	j.State, j.Error, j.Speed, j.Terms = state, msg, 0, nil
 	if state == StateDone {
 		j.Percent, j.Phase = 100, ""
 		if j.Total > 0 {

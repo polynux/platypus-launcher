@@ -584,7 +584,7 @@ func (a *App) pluginNotify(id, method string, params json.RawMessage) {
 		a.familyWarning(id, params)
 		return
 	}
-	if method == "client.bridgeCall" || method == "client.bridgeSwap" {
+	if method == "client.bridgeCall" || method == "client.bridgeSwap" || method == "client.bridgeStop" {
 		// Off the plugin's read loop: the answer writes back to the plugin.
 		go a.bridgeRequest(id, method, params)
 		return
@@ -594,6 +594,10 @@ func (a *App) pluginNotify(id, method string, params json.RawMessage) {
 	}
 	var u plugins.JobUpdate
 	if err := json.Unmarshal(params, &u); err != nil {
+		return
+	}
+	if method == "job.terms" {
+		a.jobTerms(id, u)
 		return
 	}
 	a.jobs.Notify(id, method, u)
