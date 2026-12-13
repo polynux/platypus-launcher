@@ -66,14 +66,23 @@ registry selects.** Each run:
    `MessageDownloadProgress`/`QueryDownloadProgress` as `job.progress` until
    `MessageInstallCompleted`); uninstall (`MessageUninstallGame`, then
    `MessageUninstallGameConfirmed` with the confirmation's uplay id); launch
-   (`MessagePlayGame`, the client kept up while the game runs; a game
-   process gone for two checks without `MessagePlayEnd` also asks the client
-   to quit, and the client's refusal wins);
+   (`MessagePlayGame {myGameId, myExeIndex: 0}`: the protocol has no
+   per-game launch choice yet, so the first of the client's executables;
+   the game is followed from the client's own messages, not from process
+   names: `game.clientStatus` says `launching` on `MessagePlayStart`,
+   `running` on `MessagePlaySessionStarted`, `idle` on
+   `MessagePlaySessionEnded`, and the client is kept up until
+   `MessagePlayEnd`, so its cloud-save sync finishes);
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
    quits nor refuses is stopped through the core (`client.bridgeStop`), never
    while a game runs. An install or uninstall is done only once the client's
    on-disk install registry agrees.
+
+A stage-1 launch answers no `find`: the core follows the isolated run and
+the plugin's `game.clientStatus` (the game counts as running while the
+status says `running`), and "Arrêter" ends the run, the client and the game
+with it, through the core.
 
 Before a start, while the client isn't running and no wineserver holds the
 prefix (5 s grace), the prefix is prepared: Wine settings in `user.reg`
@@ -110,7 +119,7 @@ Verified with fakes and loopback (no network, no Wine, no account):
 - `game.launchSpec` answers the `wine-client` delegate without the client
   installed (so the core reports `client.notSetUp`), with the preferred
   `UbisoftConnect.exe` path, `uplay://launch/<id>/0`, `find` = the game's
-  exe, and `startTimeout` 900.
+  exe, and `startTimeout` 900 (the visible path; stage 1 needs no exe name).
 - `game.install`/`game.update`/`game.uninstall` answer the `clientRun`
   command (`uplay://install/<id>` / `uplay://uninstall/<id>`) with
   `clientOwnsLocation`, and end the job from the client's on-disk state

@@ -599,9 +599,12 @@ func TestStage1Uninstall(t *testing.T) {
 	fc.waitJobNote("job.done", "uninstall-1")
 }
 
-// A launch sends MessagePlayGame, keeps the client up while the game runs,
-// shuts it down on MessagePlayEnd, and waits when the client refuses
-// because a game still runs: never a stop while a game runs.
+// A launch sends MessagePlayGame and follows the game from the client's
+// play messages alone (no process check, no find): launching on
+// MessagePlayStart, running on MessagePlaySessionStarted, idle on
+// MessagePlaySessionEnded. The client shuts down on MessagePlayEnd, and the
+// run waits when the client refuses because a game still runs: never a stop
+// while a game runs.
 func TestStage1LaunchAndShutdown(t *testing.T) {
 	sess, fc, prefix := stage1Start(t, nil)
 	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
@@ -610,15 +613,14 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 		Args      []string `json:"args"`
 		Isolation *struct {
 			Network string `json:"network"`
+			Wine    string `json:"wine"`
 		} `json:"isolation"`
-		Find struct {
-			Cmdline []string `json:"cmdline"`
-		} `json:"find"`
+		Find json.RawMessage `json:"find"`
 	}
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": false}, &spec)
 	if spec.Exe != upcExe || !slices.Equal(spec.Args, stage1Args) || spec.Isolation == nil ||
-		spec.Isolation.Network != "private" || !slices.Equal(spec.Find.Cmdline, []string{"Game.exe"}) {
-		t.Fatalf("launch spec = %+v, want the isolated upc.exe finding Game.exe", spec)
+		spec.Isolation.Network != "private" || spec.Isolation.Wine != "plain" || spec.Find != nil {
+		t.Fatalf("launch spec = %+v, want the isolated upc.exe on plain Wine, with no find", spec)
 	}
 	reg, _ := os.ReadFile(filepath.Join(prefix, "user.reg"))
 	if !strings.Contains(string(reg), `[Software\\Wine\\DllOverrides]`) ||
@@ -645,11 +647,21 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 			t.Errorf("MessagePlayGame %s = %v, want %v", k, play.Payload[k], v)
 		}
 	}
+	// The game's state is the client's word: no game process runs here, and
+	// the game still counts as running until the client says it ended.
 	fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
 	waitFor(t, "clientStatus launching", 10*time.Second, func() bool { return status() == "launching" })
+	fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
+	waitFor(t, "clientStatus running", 10*time.Second, func() bool { return status() == "running" })
+	time.Sleep(500 * time.Millisecond)
+	if s := status(); s != "running" || fc.sendCount("MessageShutdown") != 0 {
+		t.Fatalf("status %q, %d shutdowns while the client says the game runs", s, fc.sendCount("MessageShutdown"))
+	}
+	fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 635})
+	waitFor(t, "clientStatus idle", 10*time.Second, func() bool { return status() == "idle" })
 	time.Sleep(300 * time.Millisecond)
 	if fc.sendCount("MessageShutdown") != 0 {
-		t.Fatal("the client was asked to quit while the game runs")
+		t.Fatal("the client was asked to quit before its play ended (cloud saves sync then)")
 	}
 	fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 635})
 	fc.waitSend("MessageShutdown")
@@ -667,32 +679,20 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 	}
 }
 
-// A game gone without MessagePlayEnd (its process absent for two checks)
-// still shuts the client down, and a refusal stops the checks: the client
-// knows a game runs. No stop either way.
-func TestStage1LaunchGameGone(t *testing.T) {
-	for _, refuse := range []bool{false, true} {
-		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_GAME": "0.3"})
-		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
-		var raw json.RawMessage
-		call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, &raw)
-		fc.login("r1", "")
-		fc.waitSend("MessagePlayGame")
-		fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
-		fc.waitSend("MessageShutdown")
-		if refuse {
-			fc.event("r1", "MessageShutdownFailedGameRunning", nil)
-			time.Sleep(3 * time.Second)
-			if n := fc.sendCount("MessageShutdown"); n != 1 {
-				t.Fatalf("MessageShutdown sent %d times after the client refused, want once", n)
-			}
-		} else {
-			fc.state("r1", "closed", "")
-		}
-		time.Sleep(200 * time.Millisecond)
-		if _, stops := fc.counts(); stops != 0 {
-			t.Fatal("a launch run was stopped")
-		}
+// A stage-1 launch needs no game exe name: a game the client's registry
+// lists as installed launches though the catalogue names no exe; one it
+// doesn't list is refused.
+func TestStage1LaunchWithoutExeName(t *testing.T) {
+	sess, _, prefix := stage1Start(t, nil)
+	wantCode(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": true}, -32000)
+	plantCaches(t, prefix, [][]byte{configRecord(635, 0, gameYAML("Game", ""))}, 635)
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	var spec struct {
+		Exe string `json:"exe"`
+	}
+	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": true}, &spec)
+	if spec.Exe != upcExe {
+		t.Fatalf("launch spec = %+v, want the isolated upc.exe", spec)
 	}
 }
 

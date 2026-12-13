@@ -107,7 +107,7 @@ type launchAnswer struct {
 	Exe          string         `json:"exe"`
 	Args         []string       `json:"args"`
 	Prefix       string         `json:"prefix"`
-	Find         launchFind     `json:"find"`
+	Find         *launchFind    `json:"find,omitempty"`
 	StartTimeout int            `json:"startTimeout"`
 	Isolation    *isolationSpec `json:"isolation,omitempty"`
 }
@@ -118,8 +118,9 @@ type launchAnswer struct {
 // the client command. It is answered from Windows paths without
 // preflighting the client: a missing client exe is the core's
 // client.notSetUp, not a plugin error. Over 1.26, when stage 1 can run, it
-// is the hidden isolated upc.exe instead, and the run's driver sends
-// MessagePlayGame (stage1.go); a preview only shows that spec.
+// is the hidden isolated upc.exe instead, with no find: the run's driver
+// sends MessagePlayGame and reports the game through game.clientStatus
+// (stage1.go); a preview only shows that spec.
 func launchSpec(p params) (any, error) {
 	app, err := p.required("id")
 	if err != nil {
@@ -129,27 +130,27 @@ func launchSpec(p params) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	exe := gameExeName(prefix, app)
-	if exe == "" {
-		if installDir(prefix, app) != "" {
-			return nil, errorf(-32000, app+" is installed, but its game executable "+
-				"isn't in Ubisoft Connect's catalogue cache")
-		}
+	if installDir(prefix, app) == "" {
 		return nil, errorf(-32000, app+" is not installed in Ubisoft Connect")
 	}
-	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect",
-		Exe: clientExeWindows, Args: []string{"uplay://launch/" + app + "/0"},
-		Prefix: "client", Find: launchFind{Cmdline: []string{exe}},
-		StartTimeout: startTimeout}
+	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect", Prefix: "client", StartTimeout: startTimeout}
 	preview := p.truthy("preview")
 	if (preview && stage1Why(prefix) == "") || (!preview && stage1Start(prefix, "launch of "+app)) {
 		ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
 		if !preview {
 			s1AddLaunch(app, prefix)
 		}
-	} else if !preview {
+		return ans, nil
+	}
+	if !preview {
 		s1ForgetLaunch(app)
 	}
+	exe := gameExeName(prefix, app)
+	if exe == "" {
+		return nil, errorf(-32000, app+" is installed, but its game executable "+
+			"isn't in Ubisoft Connect's catalogue cache")
+	}
+	ans.Exe, ans.Args, ans.Find = clientExeWindows, []string{"uplay://launch/" + app + "/0"}, &launchFind{Cmdline: []string{exe}}
 	return ans, nil
 }
 

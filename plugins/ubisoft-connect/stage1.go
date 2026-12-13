@@ -50,7 +50,6 @@ var s1Defaults = map[string]float64{
 	"IDLE":     1800, // an install or uninstall with no news from the client
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
 	"DISK":     15,   // the install registry catching up after the run closed
-	"GAME":     30,   // a launch's check that the game process still runs
 }
 
 func s1Timeout(name string) time.Duration {
@@ -354,13 +353,33 @@ func errKind(err error) string {
 
 // observe keeps what every step needs to know: which games run.
 func (r *s1Run) observe(ev s1Event) {
+	g := ev.game()
 	switch ev.Name {
-	case "MessagePlayStart", "MessagePlaySessionStarted":
-		if g := ev.game(); g != "" {
+	case "MessagePlayStart":
+		if g != "" {
 			r.playing[g] = true
 		}
+		if g == r.launch {
+			setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), g))
+		}
+	case "MessagePlaySessionStarted":
+		if g != "" {
+			r.playing[g] = true
+		}
+		// The launched game runs: the core follows it through
+		// game.clientStatus (no process to find, protocol 1.26).
+		if g == r.launch {
+			setLaunchStatus(r.launch, "running", "")
+		}
+	case "MessagePlaySessionEnded":
+		if g == r.launch {
+			setLaunchStatus(r.launch, "idle", "")
+		}
 	case "MessagePlayEnd":
-		delete(r.playing, ev.game())
+		delete(r.playing, g)
+		if g == r.launch {
+			setLaunchStatus(r.launch, "idle", "")
+		}
 	}
 }
 
@@ -795,10 +814,14 @@ func (r *s1Run) uninstall() error {
 
 // play launches the game through the client (§4 Launch) and keeps the
 // client (and so the isolated run) up while the game runs; it never stops
-// a running game. MessagePlayEnd shuts the client down, unless it refuses
-// because another game still runs. A game process gone for two checks
-// without MessagePlayEnd asks the same (no idle client): the client's own
-// refusal keeps it up if the check missed a running game.
+// a running game. The game counts as running from MessagePlaySessionStarted
+// to MessagePlaySessionEnded or MessagePlayEnd (observe), which the core
+// reads through game.clientStatus; no game process is checked: the
+// catalogue that names the exe is encrypted, and some games' processes
+// don't carry their name. MessagePlayEnd (after the client's cloud save
+// sync) shuts the client down, unless it refuses because another game
+// still runs. myExeIndex 0 is the game's first executable: the protocol
+// has no per-game launch choice to offer the others.
 func (r *s1Run) play() error {
 	app := r.launch
 	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": 0,
@@ -809,30 +832,13 @@ func (r *s1Run) play() error {
 	if _, err := r.waitFor(s1Timeout("STEP"), nil, "MessagePlayStart"); err != nil {
 		return err
 	}
-	setLaunchStatus(app, "launching", fmt.Sprintf(tr("status_launching"), app))
-	exe := gameExeName(r.prefix, app)
-	gone := 0
 	for {
-		_, err := r.wait(s1Timeout("GAME"), "MessagePlayEnd", func(it s1Item) bool {
+		_, err := r.wait(0, "MessagePlayEnd", func(it s1Item) bool {
 			return it.kind == "event" && it.ev.Name == "MessagePlayEnd"
 		}, nil)
 		switch errKind(err) {
 		case "closed":
 			return nil
-		case "timeout":
-			if exe == "" || gameRunning(r.prefix, exe) {
-				gone = 0
-				continue
-			}
-			if gone++; gone < 2 {
-				continue
-			}
-			logf("info", "stage 1 run "+r.id+": the game is gone without MessagePlayEnd")
-			if r.shutdown() {
-				return nil
-			}
-			exe = "" // the client says a game runs: it knows better than the check
-			continue
 		case "":
 		default:
 			return err
