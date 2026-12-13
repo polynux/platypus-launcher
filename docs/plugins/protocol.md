@@ -430,6 +430,7 @@ Report progress with notifications:
 | `job.progress` | `{ jobId, phase?, bytes?, total?, speed?, percent? }` (`speed` in bytes/s; send it whenever the tool reports one) |
 | `job.done` | `{ jobId, installed?, verify? }` (`installed` only with the `versions` capability, see [Versions](#versions); `verify` only for a `game.verify` job, see [Verify and move](#verify-and-move-14)) |
 | `job.failed` | `{ jobId, error }` |
+| `job.terms` | `{ jobId, terms: [{ id, title, version, text }] }` (1.26: a licence the job waits on, see [Job terms](#job-terms-126)) |
 | `log` | `{ level, message }` (goes to the plugin's log file) |
 
 Platypus runs one job at a time and saves the queue. An update waits while the
@@ -792,8 +793,9 @@ that doesn't know it.
   notification, the join fields of `Friend.game`, and the `invites` of `social.state`;
   see [Game invites](#game-invites-124)); 1.25: the `client.openSpec` method (open a wine-client
   client by itself from the plugin card; see [Wine clients](#wine-clients-120)); 1.26: isolated client runs (the
-  `isolation` of a wine-client launch, `clientRun` or `client.openSpec`) and the page bridge over the client's
-  DevTools (the `client.bridge*` notifications; see [Isolated clients](#isolated-clients-126)); see [Compat facts](#compat-facts-117),
+  `isolation` of a wine-client launch, `clientRun` or `client.openSpec`), the page bridge over the client's
+  DevTools (the `client.bridge*` notifications; see [Isolated clients](#isolated-clients-126)) and job
+  terms (`job.terms`/`job.termsAccepted`, see [Job terms](#job-terms-126)); see [Compat facts](#compat-facts-117),
   [Runner](#runner-117), and [Save context](#save-context-117)).
   A capability whose `since` is newer than the negotiated protocol is off for that plugin (Platypus drops it from the
   runtime set and logs it), so a plugin that only agreed to 1.1 never receives a 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9,
@@ -1843,7 +1845,8 @@ client.bridgeState  { run, state, jobId? }                        core -> plugin
 client.bridgeEvent  { run, data }                                 core -> plugin: a page called window.__platypus(data)
 client.bridgeCall   { callId, run?, function, args?, timeoutMs? } plugin -> core
 client.bridgeSwap   { callId, run?, timeoutMs? }                  plugin -> core
-client.bridgeResult { callId, value?, error? }                    core -> plugin: one per call or swap
+client.bridgeStop   { callId, run? }                              plugin -> core
+client.bridgeResult { callId, value?, error? }                    core -> plugin: one per call, swap or stop
 ```
 
 - **Runs.** Each isolated start with a `bridge` is a run with its own `run`
@@ -1865,6 +1868,11 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   under `target`). Calls and swaps run concurrently: correlate by `callId`
   (1 to 128 characters; a request without one is dropped), and expect a
   result before or after the events the call caused.
+- **Stop.** `client.bridgeStop` stops the run like a canceled command (its
+  process group: the client, everything in the namespace, then `closed`)
+  and answers once it did. It is the backstop for a client that didn't quit
+  when the plugin asked it to through its own UI; a plugin must not send it
+  while a game the client started still runs.
 - **Timeouts.** `timeoutMs` defaults to 30000 and is capped at 600000.
 - **Errors.** `error` is `{ code, message }`: `-32002` when there is no run,
   the client is still starting, the DevTools never came up, the call timed
@@ -1876,6 +1884,29 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
 - **Logs.** Bridge payloads (events, call arguments and values, the page)
   carry tickets and session ids: the core never logs them, only method
   names and sizes. The client's own output goes to its session log as usual.
+
+### Job terms (1.26)
+
+[Terms](#terms-111) are listed before anything is queued. A store client
+that shows its licence only in the middle of an install (Ubisoft Connect,
+after the language and folder steps) sends it from the running job instead:
+
+```
+job.terms         { jobId, terms: [{ id, title, version, text }] }   plugin -> core
+job.termsAccepted { jobId }                                          core -> plugin
+```
+
+- **Showing.** The running job carries the terms until the user answers;
+  Platypus shows each `text` (plain text, at most 1 MiB) with its `title` and
+  `version`. One to 8 terms; `id`, `version` and `title` at most 256 bytes.
+  Terms Platypus can't show fail the job.
+- **Answer.** Accepting records each (id, version) for the game, like the
+  [Terms](#terms-111) acceptance, and sends `job.termsAccepted`; only then may
+  the plugin accept the licence in the client. Refusing, or closing the
+  dialog, cancels the job (`job.cancel` as usual). A version the user already
+  accepted for the game is answered at once, without asking again.
+- **Waiting.** The plugin bounds its own wait and fails the job readably when
+  nobody answers. `job.terms` from a plugin below 1.26 is ignored.
 
 ## Game invites (1.24)
 
