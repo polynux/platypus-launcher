@@ -1536,6 +1536,9 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		// Noted before the client can exit, so its exit always clears it.
 		a.noteWineSession(game.ID, game.Source)
 	}
+	// An isolated run reports its game from when it started: its namespace
+	// can take seconds to come up.
+	asked := time.Now()
 	started, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
 	if err != nil {
 		return failed(fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err))
@@ -1551,7 +1554,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		// 1.26): the game runs while the run lasts and the plugin says
 		// "running", and stopping it ends the run (its namespace takes the
 		// game down). The run is the client: its exit clears the note.
-		find = clientRunFind(started, exited, cl.ClientStatus)
+		find = clientRunFind(started, exited, asked, cl.ClientStatus)
 		opts = append(opts, session.WithClientRun(exited, func(force bool) {
 			grace := isolatedStopGrace
 			if force {
@@ -1580,8 +1583,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 // bridge: it is the run's pid (so a stop ends the run, and the game with
 // it) while the run lasts and the plugin's game.clientStatus says
 // "running", else 0. A status the plugin can't answer keeps the last one.
-func clientRunFind(run *exec.Cmd, exited <-chan struct{}, status func(time.Time) (*types.ClientStatus, error)) func() int {
-	asked := time.Now()
+func clientRunFind(run *exec.Cmd, exited <-chan struct{}, asked time.Time, status func(time.Time) (*types.ClientStatus, error)) func() int {
 	running := false
 	return func() int {
 		select {

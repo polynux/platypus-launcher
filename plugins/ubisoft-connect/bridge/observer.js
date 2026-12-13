@@ -43,7 +43,7 @@ if (!window.__platypusUbi) {
       if (!Object.prototype.hasOwnProperty.call(v, k) || !v[k] || typeof v[k] !== 'object') continue;
       var e = {};
       for (var j = 0; j < f.length; j++) if (v[k][f[j]] !== undefined) e[f[j]] = v[k][f[j]];
-      // Of each executable, only its index (paths and arguments stay).
+      // Of each executable, only myIndex leaves the page (no paths, no arguments).
       if (Array.isArray(e.myExecutableList)) {
         e.myExecutableList = e.myExecutableList.map(function (x) { return { myIndex: x && x.myIndex }; });
       }
