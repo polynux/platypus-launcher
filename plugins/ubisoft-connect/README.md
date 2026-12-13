@@ -43,10 +43,14 @@ network namespace, and the plugin drives it over the core's page bridge
 2. lets the hidden shell sign in from the saved session:
    `QueryResultPassAuthenticate {myIsSuccess: true}`, then ~1.5 s later swaps
    ConnectView to the 2 KB bridge page (`client.bridgeSwap`). The shell
-   deleting `RememberMeTicket`, a failed result, or nothing within 30 s means
-   the session expired: the run stops and the job fails with "Ubisoft Connect
+   deleting `RememberMeTicket`, a failed result, or no refreshed session
+   written back (`QueryResultSetSecureStorageItem`) within 30 s means the
+   session expired: the run stops and the job fails with "Ubisoft Connect
    needs you to sign in again. Open it with "Open Ubisoft Connect" on its card
-   in Plugins…" (the card's open stays the visible, unisolated client);
+   in Plugins…" (the card's open stays the visible, unisolated client). Once
+   the shell wrote the session back, the client gets 4 minutes to answer (its
+   product and ownership step took ~2 minutes in some live runs); a client
+   that still doesn't answer fails as a timeout, not as a sign-in;
 3. plays the job through the client's own messages: install
    (`MessageDownloadGame`, language, folder, the licence shown in Platypus as
    `job.terms` and accepted only after the user agreed, then
@@ -156,8 +160,8 @@ noted in #195.
   install/uninstall watch.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
-  `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`, `POLL`,
-  `DISK`, `GAME`; defaults in `stage1.go`).
+  `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`,
+  `POLL`, `DISK`, `GAME`; defaults in `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
   check; `PLATYPUS_UBISOFT_WINE_TMP`: the folder holding Wine's
   `.wine-<uid>` server dirs; `PLATYPUS_UBISOFT_WINESERVER_GRACE`: how long a
