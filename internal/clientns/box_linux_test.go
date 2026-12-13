@@ -36,10 +36,11 @@ func init() {
 
 // fakeClientMain is a client with DevTools on 127.0.0.1:<port>: one page
 // under the target. Page functions: "echo" returns its args, "emit" sends
-// n page events first, "exitNow" exits mid-call with code 3. With a third
-// argument "orphan" it first leaves a detached process behind (its own
-// session, no parent-death signal), like wineserver: only the namespace
-// teardown can stop it.
+// n page events first, "exitNow" exits mid-call with code 3, "pids"
+// returns its pid and what /proc/self names (Wine's server relies on the
+// two agreeing). With a third argument "orphan" it first leaves a detached
+// process behind (its own session, no parent-death signal), like
+// wineserver: only the namespace's end can stop it.
 func fakeClientMain(args []string) int {
 	port, _ := strconv.Atoi(args[0])
 	if len(args) > 2 && args[2] == "orphan" {
@@ -60,6 +61,9 @@ func fakeClientMain(args []string) int {
 		switch fn {
 		case "exitNow":
 			os.Exit(3)
+		case "pids":
+			self, _ := os.Readlink("/proc/self")
+			return map[string]any{"pid": strconv.Itoa(os.Getpid()), "procSelf": self}, "", false
 		case "emit":
 			n, _ := strconv.Atoi(string(a[0]))
 			for i := 1; i <= n; i++ {
@@ -73,7 +77,8 @@ func fakeClientMain(args []string) int {
 }
 
 // fakeCoreMain starts an isolated fake client like the core would, prints
-// the pids involved as one JSON line, then waits to be killed.
+// the pids involved (as the core sees them) as one JSON line, then waits to
+// be killed.
 func fakeCoreMain(args []string) int {
 	port, _ := strconv.Atoi(args[0])
 	cmd := exec.Command(os.Args[0], fakeClientArg, args[0], testShell, "orphan")
@@ -92,7 +97,7 @@ func fakeCoreMain(args []string) int {
 	<-attached
 	ns, _ := os.Readlink(fmt.Sprintf("/proc/%d/ns/net", b.Cmd.Process.Pid))
 	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"helper": b.Cmd.Process.Pid, "client": b.Pid(), "pasta": b.pasta.Process.Pid, "netns": ns,
+		"helper": b.Cmd.Process.Pid, "pasta": b.pasta.Process.Pid, "netns": ns,
 	})
 	select {}
 }
@@ -320,6 +325,38 @@ func alive(pid int) bool {
 	return i < 0 || i+2 >= len(s) || s[i+2] != 'Z'
 }
 
+// childOf is pid's only child, as /proc/<pid>/task/<pid>/children lists it
+// (0 if it has none).
+func childOf(t *testing.T, pid int) int {
+	t.Helper()
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%d/children", pid, pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := strings.Fields(string(raw))
+	if len(f) != 1 {
+		t.Fatalf("pid %d has children %v, want one", pid, f)
+	}
+	child, _ := strconv.Atoi(f[0])
+	return child
+}
+
+// nsPid is pid's number in its innermost PID namespace (the last NSpid).
+func nsPid(t *testing.T, pid int) string {
+	t.Helper()
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if f := strings.Fields(line); len(f) > 1 && f[0] == "NSpid:" {
+			return f[len(f)-1]
+		}
+	}
+	t.Fatalf("no NSpid for %d", pid)
+	return ""
+}
+
 func waitGone(t *testing.T, what string, ns string, pids ...int) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -354,7 +391,8 @@ func TestIsolatedClientIsConfinedAndDiesWithIt(t *testing.T) {
 	if _, err := r.b.Call(ctx, "echo", nil, 5*time.Second); err != nil {
 		t.Fatalf("call through the namespace: %v", err)
 	}
-	helper, client, pasta := r.b.Cmd.Process.Pid, r.b.Pid(), r.b.pasta.Process.Pid
+	unshare, pasta := r.b.Cmd.Process.Pid, r.b.pasta.Process.Pid
+	helper := childOf(t, unshare)
 	ns, err := os.Readlink(fmt.Sprintf("/proc/%d/ns/net", helper))
 	if err != nil {
 		t.Fatal(err)
@@ -362,8 +400,18 @@ func TestIsolatedClientIsConfinedAndDiesWithIt(t *testing.T) {
 	if host, _ := os.Readlink("/proc/self/ns/net"); host == ns {
 		t.Fatal("the helper shares the host's network namespace")
 	}
-	if members := netnsMembers(ns); !slices.Contains(members, client) || len(members) < 3 {
-		t.Fatalf("want the helper, the client and its orphan in %s, got %v", ns, members)
+	if members := netnsMembers(ns); !slices.Contains(members, helper) || len(members) < 4 {
+		t.Fatalf("want unshare, the helper, the client and its orphan in %s, got %v", ns, members)
+	}
+	// The helper is PID 1 of its own PID namespace, and the client's /proc
+	// is that namespace's: /proc/self names its own pid.
+	if got := nsPid(t, helper); got != "1" {
+		t.Fatalf("the helper is pid %s in its namespace, want 1", got)
+	}
+	v, err := r.b.Call(ctx, "pids", nil, 5*time.Second)
+	var pids struct{ Pid, ProcSelf string }
+	if err != nil || json.Unmarshal(v, &pids) != nil || pids.Pid == "" || pids.Pid != pids.ProcSelf {
+		t.Fatalf("pids inside: %s, %v: want /proc/self to name the client's own pid", v, err)
 	}
 
 	// The client exits: the helper, pasta and the namespace go with it.
@@ -374,7 +422,7 @@ func TestIsolatedClientIsConfinedAndDiesWithIt(t *testing.T) {
 	if err := <-r.waited; err == nil {
 		t.Fatal("the helper didn't report the client's exit")
 	}
-	waitGone(t, "after the client exited", ns, helper, client, pasta)
+	waitGone(t, "after the client exited", ns, unshare, helper, pasta)
 }
 
 func TestIsolatedClientDiesWithTheCore(t *testing.T) {
@@ -399,8 +447,8 @@ func TestIsolatedClientDiesWithTheCore(t *testing.T) {
 		close(line)
 	}()
 	var pids struct {
-		Helper, Client, Pasta int
-		Netns                 string
+		Helper, Pasta int
+		Netns         string
 	}
 	select {
 	case l, ok := <-line:
@@ -410,11 +458,11 @@ func TestIsolatedClientDiesWithTheCore(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("fake core never started its client\nlog:\n%s", log)
 	}
-	if !alive(pids.Helper) || !alive(pids.Client) || !alive(pids.Pasta) {
-		t.Fatalf("not running before the kill: %+v", pids)
+	if !alive(pids.Helper) || !alive(pids.Pasta) || len(netnsMembers(pids.Netns)) < 4 {
+		t.Fatalf("not running before the kill: %+v, namespace members %v", pids, netnsMembers(pids.Netns))
 	}
 	// The core dies without cleaning up anything.
 	_ = core.Process.Kill()
 	_ = core.Wait()
-	waitGone(t, "after the core died", pids.Netns, pids.Helper, pids.Client, pids.Pasta)
+	waitGone(t, "after the core died", pids.Netns, pids.Helper, pids.Pasta)
 }

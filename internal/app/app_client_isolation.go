@@ -30,11 +30,12 @@ const (
 // startClientCommand starts a client command (a wine-client launch, a
 // clientRun or an opened client) and returns the process to wait on and
 // stop. Without isolation that is cmd itself. With it (protocol 1.26) it is
-// the namespace helper, which exits with the client and takes the
-// namespace down; when the spec bridges a page the run gets a run id and
-// the plugin hears client.bridgeState. Isolation never falls back to the
-// host network: a plugin below 1.26, a missing tool or blocked user
-// namespaces refuse the start. jobID names the clientRun job, if any.
+// unshare, the parent of the namespace's helper: it exits with the client,
+// and the kernel then ends the namespace; when the spec bridges a page the
+// run gets a run id and the plugin hears client.bridgeState. Isolation
+// never falls back to the host network: a plugin below 1.26, a missing tool
+// or blocked user namespaces refuse the start. jobID names the clientRun
+// job, if any.
 func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, client, jobID string) (*exec.Cmd, error) {
 	if iso == nil {
 		if err := cmd.Start(); err != nil {
@@ -63,7 +64,7 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 				map[string]string{"client": client, "tool": u.Tool})
 		}
 		return nil, apperr.New("client.isolationBlocked",
-			fmt.Sprintf("%s needs unprivileged user namespaces to run its client isolated, and this system blocks them", client),
+			fmt.Sprintf("%s can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does)", client),
 			map[string]string{"client": client})
 	}
 	if iso.Bridge == nil {

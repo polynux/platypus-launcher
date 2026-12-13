@@ -45,7 +45,7 @@
     "running": "« {{client}} » est déjà en cours d'exécution.",
     "busy": "« {{client}} » est occupé ({{actionFr}}) ; réessayez une fois terminé.",
     "isolationTool": "« {{client}} » a besoin de {{tool}} pour lancer son client isolé ; installez-le puis réessayez.",
-    "isolationBlocked": "« {{client}} » a besoin des espaces de noms utilisateur non privilégiés pour lancer son client isolé, et ce système les bloque."
+    "isolationBlocked": "« {{client}} » ne peut pas lancer son client isolé : le système bloque les espaces de noms utilisateur (sur Ubuntu, c'est AppArmor)."
   },
   "cloud": {
     "none": "Ce jeu n'a pas de sauvegardes cloud que Platypus peut synchroniser.",
