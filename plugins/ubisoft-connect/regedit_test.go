@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -100,6 +101,89 @@ func TestRegSetOverrides(t *testing.T) {
 		if f.set(s, now) {
 			t.Errorf("second set %+v changed the file", s)
 		}
+	}
+}
+
+// The stage-1 settings, prefix-wide (no game names them): every process
+// on DXVK, the CEF subprocess without D3D, upc.exe on Wine's own d3d9/dxgi
+// and the GDI renderer. Golden: the file as Wine would read it back, and a
+// second pass changes nothing.
+func TestStage1SettingsRoundTrip(t *testing.T) {
+	f, err := parseReg(sampleUserReg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1734100000, 0)
+	for _, s := range stage1Settings() {
+		f.set(s, now)
+	}
+	want := strings.Replace(sampleUserReg, `"d3d11"="native"
+"Blob"=hex:01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,\
+  16,17,18
+"dxgi"=""
+`, `"d3d11"=""
+"Blob"=hex:01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,\
+  16,17,18
+"dxgi"=""
+"d3d9"=""
+"d3d10core"=""
+"d3d12"=""
+`, 1) + `
+[Software\\Wine\\DllOverrides] 1734100000
+#time=1db4d6b064b5000
+"d3d9"="native,builtin"
+"d3d10core"="native,builtin"
+"d3d11"="native,builtin"
+"dxgi"="native,builtin"
+
+[Software\\Wine\\AppDefaults\\upc.exe\\DllOverrides] 1734100000
+#time=1db4d6b064b5000
+"d3d9"="builtin"
+"dxgi"="builtin"
+
+[Software\\Wine\\AppDefaults\\upc.exe\\Direct3D] 1734100000
+#time=1db4d6b064b5000
+"renderer"="gdi"
+`
+	got := f.String()
+	if got != want {
+		t.Fatalf("user.reg with the stage-1 settings:\n%s\nwant:\n%s", got, want)
+	}
+	back, err := parseReg(got)
+	if err != nil {
+		t.Fatalf("the edit doesn't parse back: %v", err)
+	}
+	for _, s := range stage1Settings() {
+		if back.set(s, now) {
+			t.Errorf("second pass changed %+v", s)
+		}
+	}
+}
+
+// DXVK counts as there when system32 and syswow64 hold native d3d DLLs;
+// Wine's own builtins or placeholders don't count.
+func TestDXVKMissing(t *testing.T) {
+	wine := t.TempDir()
+	pe := func(stub string) []byte {
+		b := make([]byte, 0x80)
+		copy(b, "MZ")
+		copy(b[0x40:], stub)
+		return b
+	}
+	for _, dir := range []string{"system32", "syswow64"} {
+		os.MkdirAll(filepath.Join(wine, "drive_c", "windows", dir), 0o755)
+		for _, dll := range dxvkDLLs {
+			os.WriteFile(filepath.Join(wine, "drive_c", "windows", dir, dll+".dll"), pe("DXVK"), 0o644)
+		}
+	}
+	if m := dxvkMissing(wine); len(m) != 0 {
+		t.Fatalf("missing = %v, want none", m)
+	}
+	os.WriteFile(filepath.Join(wine, "drive_c", "windows", "system32", "d3d11.dll"), pe("Wine builtin DLL"), 0o644)
+	os.WriteFile(filepath.Join(wine, "drive_c", "windows", "syswow64", "dxgi.dll"), pe("Wine placeholder DLL"), 0o644)
+	os.Remove(filepath.Join(wine, "drive_c", "windows", "syswow64", "d3d9.dll"))
+	if m := dxvkMissing(wine); !slices.Equal(m, []string{"system32/d3d11.dll", "syswow64/d3d9.dll", "syswow64/dxgi.dll"}) {
+		t.Fatalf("missing = %v", m)
 	}
 }
 

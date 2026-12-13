@@ -330,7 +330,7 @@ func wantStage1Run(t *testing.T, ans plugins.InstallAnswer) {
 		t.Fatalf("answer = %+v, want the isolated upc.exe with %v", ans, stage1Args)
 	}
 	iso := run.Isolation
-	if iso == nil || iso.Network != "private" || iso.Bridge == nil || iso.Bridge.Port != 9222 ||
+	if iso == nil || iso.Network != "private" || iso.Wine != "plain" || iso.Bridge == nil || iso.Bridge.Port != 9222 ||
 		iso.Bridge.Target != "https://connect.cdn.ubisoft.com/overlay/" || iso.Bridge.Page == nil ||
 		iso.Bridge.Page.URL != "https://connect.cdn.ubisoft.com/overlay/platypus/min.html" ||
 		!strings.Contains(iso.Bridge.Observer, "__platypus") || iso.Bridge.Page.HTML == "" {
@@ -608,9 +608,9 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 		t.Fatalf("launch spec = %+v, want the isolated upc.exe finding Game.exe", spec)
 	}
 	reg, _ := os.ReadFile(filepath.Join(prefix, "user.reg"))
-	if !strings.Contains(string(reg), `[Software\\Wine\\AppDefaults\\Game.exe\\DllOverrides]`) ||
-		!strings.Contains(string(reg), `"dxgi"="native,builtin"`) {
-		t.Errorf("user.reg lacks the game's DXVK overrides:\n%s", reg)
+	if !strings.Contains(string(reg), `[Software\\Wine\\DllOverrides]`) ||
+		!strings.Contains(string(reg), `"dxgi"="native,builtin"`) || strings.Contains(string(reg), `Game.exe`) {
+		t.Errorf("user.reg lacks the prefix-wide DXVK overrides, or names the game:\n%s", reg)
 	}
 	since := time.Now().Unix()
 	status := func() string {

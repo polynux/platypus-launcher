@@ -34,10 +34,17 @@ and the bridge page).
 
 Over 1.26, `game.install`, `game.uninstall` and `game.launchSpec` answer the
 real client, `upc.exe -uplay_silent -upc_enable_dev_ui_tools`, with
-`isolation: {network: "private", bridge}`: the core runs it hidden in its own
-network namespace, and the plugin drives it over the core's page bridge
-(`docs/research/ubisoft-light-client.md` §3-§6, `docs/plugins/protocol.md`
-"Isolated clients"). Each run:
+`isolation: {network: "private", wine: "plain", bridge}`: the core runs it
+hidden in its own network namespace, and the plugin drives it over the core's
+page bridge (`docs/research/ubisoft-light-client.md` §3-§6,
+`docs/plugins/protocol.md` "Isolated clients"). `wine: "plain"` runs it with
+the runner's Proton build's own `files/bin/wine` in the prefix's Wine folder,
+without umu or the Proton script: Proton's `WINEDLLOVERRIDES` (d3d on DXVK
+for every process) would beat the prefix's settings below, and GE-Proton's
+xalia would add ~180 MB. **Games the client starts inherit that
+environment: they run under plain Wine too, outside the Steam Runtime
+container, with no Proton fixes or variables, on the DXVK the prefix's
+registry selects.** Each run:
 
 1. waits for the client's DevTools (`attached`);
 2. lets the hidden shell sign in from the saved session:
@@ -67,11 +74,15 @@ network namespace, and the plugin drives it over the core's page bridge
    on-disk install registry agrees.
 
 Before a start, while the client isn't running and no wineserver holds the
-prefix (5 s grace), the prefix is prepared: per-exe settings in `user.reg`
+prefix (5 s grace), the prefix is prepared: Wine settings in `user.reg`
 (edited directly, since the core has no registry step: strict parse, backup
-`user.reg.platypus-bak`, atomic write) — `UplayWebCore.exe` without D3D,
-`upc.exe` on the GDI renderer, each installed game's exe on DXVK
-(`native,builtin`) — and `libcef.dll` realigned so Wine maps it instead of
+`user.reg.platypus-bak`, atomic write) — prefix-wide `DllOverrides` putting
+d3d9, d3d10core, d3d11 and dxgi on the DXVK DLLs Proton copied into
+`system32`/`syswow64` (`native,builtin`: no game exe names are known, and a
+prefix without DXVK falls back to Wine's d3d), with the client's own
+exceptions under `AppDefaults`: `UplayWebCore.exe` without D3D, `upc.exe` on
+Wine's builtin d3d9/dxgi and the GDI renderer; a log line names any DXVK
+DLL missing from the prefix — and `libcef.dll` realigned so Wine maps it instead of
 copying it (the stock DLL kept as `libcef.dll.platypus-stock`, re-realigned
 when the client replaced it, the stock one restored when realigning fails).
 
