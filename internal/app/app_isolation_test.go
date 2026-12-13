@@ -210,3 +210,28 @@ func waitBridge(t *testing.T, e *fixturesEnv, nResults, nStates int) (map[string
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// "attached" waits for the run's box (so the plugin's calls on it are
+// admitted), and never follows "closed".
+func TestBridgeRunHoldsAttachedUntilItsBox(t *testing.T) {
+	var r bridgeRun
+	ran := 0
+	r.whenBoxed(func() { ran++ })
+	if ran != 0 {
+		t.Fatal("attached ran before the box was set")
+	}
+	box := &clientns.Box{}
+	r.setBox(box)
+	if ran != 1 {
+		t.Fatalf("ran %d times after setBox, want 1", ran)
+	}
+	r.whenBoxed(func() { ran++ })
+	if ran != 2 {
+		t.Fatal("a boxed run didn't run attached at once")
+	}
+
+	var closed bridgeRun
+	closed.whenBoxed(func() { t.Error("attached ran after closed") })
+	closed.close()
+	closed.setBox(box)
+}

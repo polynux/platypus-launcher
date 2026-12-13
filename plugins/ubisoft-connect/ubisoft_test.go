@@ -892,8 +892,9 @@ func TestUbisoftClientOpenSpec(t *testing.T) {
 	if err := json.Unmarshal(raw, &open); err != nil {
 		t.Fatalf("client.openSpec isn't a client spec: %s", raw)
 	}
-	// The standalone client is the same preferred exe the launches use,
-	// with no game args: opening signs in, it launches nothing.
+	// The standalone client is the real client (upc.exe: the
+	// UbisoftConnect.exe stub exits at once), with no game args: opening
+	// signs in, it launches nothing.
 	if want := `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe`; open.Exe != want {
 		t.Errorf("exe = %q, want the preferred client path %q", open.Exe, want)
 	}

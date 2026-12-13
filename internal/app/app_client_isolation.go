@@ -217,6 +217,10 @@ func (r *bridgeRun) setBox(b *clientns.Box) {
 	r.box = b
 	held := r.held
 	r.held = nil
+	if r.closed {
+		// The client already exited: "closed" was sent, nothing follows it.
+		held = nil
+	}
 	r.mu.Unlock()
 	for _, f := range held {
 		f()

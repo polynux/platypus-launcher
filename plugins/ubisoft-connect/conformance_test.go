@@ -132,10 +132,13 @@ func TestConformanceUbisoft(t *testing.T) {
 	}
 	call(t, sess, "job.cancel", map[string]any{"jobId": "install-conf"}, nil)
 
-	// client.openSpec (protocol 1.25): the client with no game.
+	// client.openSpec (protocol 1.25): the real client (upc.exe, not the
+	// UbisoftConnect.exe stub that exits) with no game.
+	plantClient(t, prefix, "drive_c", "upc.exe")
+	wantOpen := filepath.Join(filepath.Dir(wantExe), "upc.exe")
 	var open plugins.ClientOpenSpec
 	call(t, sess, "client.openSpec", map[string]any{"prefix": prefix}, &open)
-	if o, err := stores.ValidateClientOpen(open, man, folders, prefix); err != nil || o.Exe != wantExe || len(o.Args) != 0 {
+	if o, err := stores.ValidateClientOpen(open, man, folders, prefix); err != nil || o.Exe != wantOpen || len(o.Args) != 0 {
 		t.Fatalf("client.openSpec = %+v, %v, want the client with no args", o, err)
 	}
 

@@ -213,7 +213,10 @@ func prepareStage1(prefix string) string {
 	}
 	// Check again right before touching the DLL: the user may have opened
 	// the client since the checks above.
-	if running, err := wineserverRunning(wine); err != nil || running || clientRunning(prefix) {
+	if running, err := wineserverRunning(wine); err != nil {
+		logf("warning", "stage 1: libcef left as is, can't tell whether a wineserver runs: "+err.Error())
+		return ""
+	} else if running || clientRunning(prefix) {
 		logf("warning", "stage 1: libcef left as is, the client's prefix is in use")
 		return ""
 	}
