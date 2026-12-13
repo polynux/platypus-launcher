@@ -1801,28 +1801,43 @@ and a `client.openSpec` answer:
 }
 ```
 
-- **`network`.** `"private"`, the only value: the client runs in its own user
-  and network namespace (`unshare --user --map-current-user --net`, the
+- **`network`.** `"private"`, the only value: the client runs in its own
+  user, network and PID namespaces (`unshare --user --map-current-user --net
+  --pid --fork --kill-child=SIGTERM --mount-proc --propagation slave`, the
   user's uid mapped to itself), with outbound network through `pasta` (no
   inbound port forwards, the gateway not mapped to the host, and only DNS
   reaching the host's loopback). Nothing outside the namespace can connect to
   a port the client opens, and the core opens no listener or socket outside
   it. The client's processes see the same files, display and user as a plain
-  run.
-- **Lifetime.** The isolated run lasts as long as the client command: when it
-  exits, every process left in the namespace is stopped and the namespace
-  goes away with `pasta`. When the core exits, the same happens. A client
-  that hands the game to a process the command doesn't wait for takes that
-  process down with it: make the command wait (for example on
-  `wineserver -w`) while the game should run. Stopping or canceling the run
-  (a `job.cancel`, the shutdown) stops the whole namespace.
+  run, and a `/proc` of their own PID namespace (Wine's server opens
+  `/proc/<pid>` with the pids its processes report); mounts made on the host
+  later still show up inside.
+- **Lifetime.** A helper (the core's own binary) is PID 1 of the namespace
+  and starts the client command in its own session. The isolated run lasts
+  as long as the client command: when it exits, what it left behind gets up
+  to 5 seconds to exit on its own (Wine's server saving the prefix), then the
+  helper exits and the kernel kills every process left in the namespace;
+  `pasta` goes with it. Stopping or canceling the run (a `job.cancel`, the
+  shutdown) sends SIGTERM to the client command's process group, waits the
+  same 5 seconds at most, and ends the namespace the same way. When the core
+  exits, so does the helper, and the namespace with it. The helper never
+  signals a process it didn't start; processes outside the namespace are
+  never touched. A client that hands the game to a process the command
+  doesn't wait for takes that process down with it: make the command wait
+  (for example on `wineserver -w`) while the game should run, and quit the
+  client cleanly (its own shutdown, over the bridge) before stopping the run
+  when it can.
 - **No fallback.** Isolation that can't start refuses the launch, job or open
   with a readable error and never runs the client on the host network:
   `client.isolationTool` (`unshare` or `pasta` isn't installed) or
-  `client.isolationBlocked` (unprivileged user namespaces are disabled, for
-  example by AppArmor's `kernel.apparmor_restrict_unprivileged_userns`). An
-  `isolation` from a plugin that didn't negotiate 1.26, or on a direct or
-  store-client launch, is refused as a broken spec.
+  `client.isolationBlocked` (the system blocks unprivileged user namespaces).
+  Ubuntu 23.10 and later block them by default through AppArmor
+  (`kernel.apparmor_restrict_unprivileged_userns=1`), so that is what Ubuntu
+  24.04 users get; an administrator can allow them (an AppArmor profile that
+  grants `userns`, or that sysctl set to 0). The UI only says the system
+  blocks them. An `isolation` from a plugin that didn't
+  negotiate 1.26, or on a direct or store-client launch, is refused as a
+  broken spec.
 - **`bridge`** (optional). Drives the client's pages over its DevTools on
   `port`, which the client opens on the namespace's loopback (its own flag,
   part of the plugin's `args`). `target` (an absolute http(s) URL, at most

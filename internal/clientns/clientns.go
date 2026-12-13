@@ -1,14 +1,15 @@
 // Package clientns runs a store's client isolated (protocol 1.26, issue
-// #217): in a private user and network namespace (unshare, the current uid
-// mapped to itself) whose only network is pasta's outbound path, with no
-// inbound port forwards and only DNS reaching the host's loopback. Its
-// DevTools stay inside: a helper (the first process in the namespace, the
-// platypus-core binary run with HelperArg) starts the client, attaches to
-// the DevTools on the namespace's own loopback, and talks to the core over
-// its stdin and stdout pipe only. No TCP listener and no filesystem socket
-// exist outside the namespace. The namespace dies with the client: the
-// helper exits when the client exits and takes the rest of the namespace
-// with it, and it does the same when the core goes away.
+// #217): in private user, network and PID namespaces (unshare, the current
+// uid mapped to itself) whose only network is pasta's outbound path, with
+// no inbound port forwards and only DNS reaching the host's loopback. Its
+// DevTools stay inside: a helper (PID 1 of the namespace, the platypus-core
+// binary run with HelperArg) starts the client, attaches to the DevTools on
+// the namespace's own loopback, and talks to the core over its stdin and
+// stdout pipe only. No TCP listener and no filesystem socket exist outside
+// the namespace. The namespace dies with the client: the helper exits when
+// the client exits, when it's stopped and when the core goes away, and the
+// kernel then kills whatever is left in the PID namespace. Nothing here
+// signals a process the helper didn't start.
 package clientns
 
 import (
@@ -35,9 +36,9 @@ func (u *Unavailable) Error() string {
 		return fmt.Sprintf("isolation needs %s, which isn't installed", u.Tool)
 	}
 	if u.Detail != "" {
-		return "isolation needs unprivileged user namespaces, which this system blocks: " + u.Detail
+		return "isolation needs unprivileged user namespaces, which this system blocks (on Ubuntu, AppArmor does): " + u.Detail
 	}
-	return "isolation needs unprivileged user namespaces, which this system blocks"
+	return "isolation needs unprivileged user namespaces, which this system blocks (on Ubuntu, AppArmor does)"
 }
 
 // Options configures one isolated run.
