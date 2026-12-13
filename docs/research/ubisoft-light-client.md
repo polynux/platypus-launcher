@@ -28,9 +28,10 @@ all against a **copy** of the Platypus Ubisoft prefix. The real Platypus prefix 
     from the 2 KB bridge page, under **realigned libcef + stock D3D**.
   - The final stage-1 configuration (realigned libcef + D3D off for `UplayWebCore.exe` + `-uplay_silent` + pasta namespace +
     page swap): login and bridge queries work; **~760 MB PSS, ~2.5% CPU, 18 processes**, logged in and idle.
+- **Verified live later on 2026-12-13 (client 13423, test copy logged in by hand):** install and uninstall under the final
+  D3D-off configuration, game launch through the bridge and through `uplay://launch`, the game surviving a killed client,
+  and a clean `MessageShutdown`. Running games on the GPU needs one more per-exe setting (§5 step 2b).
 - **Not verified:**
-  - Game launch (tests C3/C4): deferred because GPU benchmarks occupied the GPU all session. `MessagePlayGame` was never sent.
-  - Install and uninstall under the final D3D-off configuration (only queries were re-checked there).
   - Download footprint under the final configuration.
   - Session expiry or renewal after the page swap; long-run stability.
   - Behaviour under umu or on a real GPU-backed display.
@@ -220,12 +221,28 @@ Login first: without a successful `QueryPassAuthenticate` the install flow is de
 
 `MessageUninstallGame` → `MessageConfirmUninstallGame` also works without login (locally installed games are still known).
 
-### Launch: NOT verified
+### Launch (verified live 2026-12-13, client 13423, stage 1 + GPU split from §5)
 
-C3/C4 were attempted on 2026-12-13 and blocked before login (saved session rejected, section 8). `MessagePlayGame` has
-still never been sent.
+- From the bridge page: `pbSend('MessagePlayGame', {myGameId: 111, myExeIndex: 0, myExeArguments: "", myLaunchSource: "SHELL", myProtocolSource: "BETACLIENT"}, -1)`.
+- Native → page (ConnectView gets all of it), times after sending:
+  - `MessagePlayStart {myGameId, myGameName, myUplayId}` (+12 ms)
+  - `MessageRunningInstallScript` (+25 ms)
+  - `MessageInstallingDependency` (first launch only; ~23 s of dependency installers)
+  - `MessagePlayLaunchingGame` (+24.7 s), `MessageGatheringHardwareInfo` (+25.0 s)
+  - `MessagePlaySessionStarted {myGameId, myPlayingGameData{myProductId, …}}` (+38.6 s), `MessageDownloadPaused`
+  - Second launch: game up in ~4 s.
+- The client opens the local view `uplay://localhost/ui/view/start/main.html` as a launch splash. It also gets
+  `MessagePlayGameStart {myGame{…}}` and `MessageGamePatchInit`. Nobody needs to answer it.
+- No EULA or first-run prompt from the client.
+- Game end: `MessagePlaySessionEnded {myGameId}`, `MessageDownloadResumed`,
+  `MessagePlayEnd {myGameId, myGameIsNotInPlayableState: false, myStreamingModeExitCode: 0}`.
+- `uplay://launch/111/0`: `wine start "uplay://launch/111/0"` inside the namespace works with the stage-1 client running
+  (handler: `UbisoftConnect.exe "%1"`). Same replies, starting with `MessagePlayStart`.
+- Test game: exe index 0 is `PrinceOfPersia.exe`, a wrapper that loads `uplay_r1_loader`. It starts `POP.EXE`, which uses d3d9.
+  With sound disabled, the wrapper shows "Cannot initialize Sound Driver" (Répéter/Annuler); Annuler continues.
+- Statically, the test game's exe loads `uplay32.dll` → `uplay_r1_loader.dll` (`UPLAY_Start`), so games need the running client.
 
-Payload the shell builds (cached shell bundles `overlay/default/assets/index-*.js`, `plugin-pc-*.js`, `plugin-client-*.js`):
+Where the payload comes from (cached shell bundles `overlay/default/assets/index-*.js`, `plugin-pc-*.js`, `plugin-client-*.js`):
 
 - Converter: `MessagePlayGame {myGameId, myExeIndex: exeId ? exeId : 0, myExeArguments: exeArguments, myLaunchSource: initiator, myProtocolSource: initiatedFrom.toUpperCase()}`.
 - `initiatedFrom` is always `"BetaClient"` in the PC game-management API, so `myProtocolSource: "BETACLIENT"`.
@@ -236,10 +253,27 @@ Payload the shell builds (cached shell bundles `overlay/default/assets/index-*.j
   `{myGameId, myExeIndex, myLaunchSource, myIsLaunchedWithGamepad}`. The same file sends `QueryGetGameStartArguments {myGameId, myRequestId}`.
 - Downloads use a numeric `myDownloadTriggerInfo.myInitiator`: Unknown 0, BrandedInstaller 1, LaunchProtocol 2,
   InstallProtocol 3, InstallProtocolRetail 4, BetaClient 5, XboxApp 6.
-- Native → page (unverified): `MessagePlayStart {myGameId, myProductId, mySpaceId, myUbiservicesAppId}`, later
-  `MessagePlayEnd {myGameId, myId, myError}`; related `MessagePlaySessionStarted`, `MessagePlaySessionEnded`.
-- Statically, the test game's exe loads `uplay32.dll` → `uplay_r1_loader.dll` (`UPLAY_Start`), so games need the running client.
-- The current Platypus launch path (`uplay://launch/<id>/0`) is also untested against this setup.
+### Stopping the client
+
+- `MessageShutdown` (no payload) quits cleanly: "Received shutdown message (quit), returnCode: 0", all processes gone in 5–8 s.
+  A staged client update was **not** applied by that quit.
+- While a game runs, it is refused at once with `MessageShutdownFailedGameRunning`; the client stays up.
+- Killing upc.exe and every UplayWebCore.exe with SIGKILL at the game menu:
+  - The game keeps running and stays playable (observed 316 s).
+  - The wrapper shows a non-fatal "The Uplay client cannot be detected… we recommend that you exit the game and restart the Uplay client. [OK]".
+  - No respawn, no DRM exit.
+  - `wineserver -k` kills the game too.
+
+### Install additions (re-verified under realigned libcef + D3D off for UplayWebCore.exe)
+
+- Extra pushes seen:
+  - `MessageDownloadServiceConnectionRestored`, `MessageDownloadLanguageUpdated`, `MessageGameDownloadActiveChanged`
+  - `MessageDownloadStateUpdated` (states 1 → 2 → 8 → 2 → 7)
+  - `MessageNotificationAdded`, `MessageDownloadReadmesAndManualsUpdated`, `MessageDownloadResumed`
+- Licence: EULA v200, English text ~28.5k characters.
+- 1.72 GB in 48 s (~36 MB/s).
+- Uninstall also re-verified under D3D off (~4 s): `MessageConfirmUninstallGame`, then
+  `MessageUninstallGameConfirmed {myUplayId, myGameId}`, then `MessageGameStateUpdated {myState: 1}` and `MessageGameUninstalled`.
 
 ### Library and state queries used
 
@@ -272,6 +306,16 @@ Keep Ubisoft's shell for the ~10–15 s login, hidden, then swap ConnectView to 
    Wine then maps libcef file-backed and shared across all CEF processes. upc.exe and `UplayWebCore.exe` run it unchanged.
 2. **Disable D3D for `UplayWebCore.exe` only**: under `HKCU\Software\Wine\AppDefaults\UplayWebCore.exe\DllOverrides`, set
    `d3d11`, `dxgi`, `d3d9`, `d3d10core` and `d3d12` to `""` (disabled). The GPU process falls back to a software path.
+2b. **Hide the GPU from upc.exe** whenever a real GPU is visible (always, when games run on the GPU):
+    `HKCU\Software\Wine\AppDefaults\upc.exe\Direct3D`, value `renderer` = `gdi`.
+    - Why: with NVIDIA OpenGL or Vulkan visible, upc.exe detects a hardware GPU and leaves the CEF GPU on. The D3D-off GPU
+      process then falls back to software (`--use-gl=disabled`). The renderers started before the fallback loop at 100% CPU
+      (in libcef native code, not JS), before or during login. Login may never finish.
+    - With llvmpipe (the Xvfb runs), upc.exe turns the CEF GPU off itself, which is why earlier runs never hit this.
+    - With `renderer=gdi`, upc.exe reports "WineD3D DirectDraw Emulation". Login, swap and idle are normal under the full
+      GPU environment.
+    - No effect: `vulkan-1`/`winevulkan` = "" for upc.exe (Wine's Unix side still loads libvulkan), or starting the Wine
+      desktop without Vulkan first.
 3. **Start** `upc.exe -uplay_silent -upc_enable_dev_ui_tools` on a private Xvfb, under `nice -n 19`, **inside a private
    user+network namespace** (`unshare --user --map-current-user --net`, uid mapped to itself; mapping uid 0 breaks the client
    with `user.vdat (error 6)`). `pasta -f --config-net -t none -u none -T 53 -U 53` gives it outbound network with no inbound
@@ -290,7 +334,7 @@ Keep Ubisoft's shell for the ~10–15 s login, hidden, then swap ConnectView to 
 `upn-login-form`, and never sends `QueryPassAuthenticate`. Under `-uplay_silent` the hidden login form keeps one
 renderer at ~100% CPU (888 MB PSS, 114% CPU, 20 procs measured on 13423). Platypus must treat that delete, or no
 `QueryResultPassAuthenticate` within ~20 s, as "needs login": stop the client and show Ubisoft's login visibly.
-The self-update only runs after login: a 13423 client stuck at the login form stayed on 13423.
+The self-update patch is only downloaded after login: a 13423 client stuck at the login form stayed on 13423.
 
 **DXVK overrides vs the D3D-off override.** Proton puts `d3d11`, `d3d10core`, `d3d9`, `dxgi` and `d3d12` = `n` into
 `WINEDLLOVERRIDES` for every process (`proton` script, `g_session.dlloverrides`). Wine applies environment overrides
@@ -298,6 +342,21 @@ before `AppDefaults`, so under umu/Proton the `UplayWebCore.exe` D3D-off overrid
 keep D3D DLLs out of the client's `WINEDLLOVERRIDES` and put each game's DXVK overrides under
 `HKCU\Software\Wine\AppDefaults\<game exe>\DllOverrides`. The Proton-made prefix already has DXVK 3.0.2 DLLs in
 `system32`/`syswow64` but no registry overrides. (From the proton source and Wine's load-order rules; not tested live.)
+
+**Environment split (tested live).** Games inherit upc.exe's environment, so the client cannot keep a no-GPU environment.
+Give the whole tree GPU access and keep the client off the GPU per exe:
+- upc.exe: `Direct3D renderer=gdi`.
+- UplayWebCore.exe: D3D DLLs disabled.
+- Each game exe: DXVK under `AppDefaults\<exe>\DllOverrides` (`d3d9`/`dxgi` = `native`; the prefix's DXVK DLLs are in
+  `syswow64`). This worked under plain `wine`: POP.EXE loaded the syswow64 DXVK d3d9 on NVIDIA Vulkan.
+  Override both the wrapper and the real exe.
+  The prefix has no DXVK `d3d8` (Wine builtin); GE-Proton ships one in `files/lib/wine/dxvk/i386-windows/`.
+
+**Headless with gamescope.** `gamescope --backend headless` cannot run inside the user namespace (wlroots: "/tmp/.X11-unix
+not owned by root or us"). Run gamescope on the host with an `nsenter` child. The client and game reach Xwayland through the
+filesystem socket, and the DevTools port stays inside the namespace. Make the child a shell that waits on `wineserver -w`
+after upc.exe, so killing upc.exe does not end gamescope (and the game).
+Screenshot: `GAMESCOPE_WAYLAND_DISPLAY=gamescope-N gamescopectl screenshot <path>`.
 
 ### Measured effect
 
@@ -316,6 +375,10 @@ PSS excludes the ~30–55 MB node recorder.
 | Same, during download | 1146 | 71.7 | 19 | – |
 | **Realigned + D3D off for UplayWebCore.exe + silent + auto-swap (stage 1)** | **~761** | **~2.5** | **18** | yes / not re-tested / not re-tested |
 | `-upc_disable_ui` (no CEF, for reference) | 352 | 1.7 | 11 | **no login** |
+| Stage 1 on client 13423, Xvfb, no GPU, idle | 817–820 | 4.8–5.4 | 18 | yes / yes / – |
+| Same, during download (~40 MB/s) | 874 | 51.7 | 19 | – |
+| Stage 1 + `renderer=gdi`, gamescope + GPU env, idle (+ gamescope/Xwayland ~150) | 773 | 4.6 | 18 | yes / – / yes |
+| Same, client + game at its menu (+ gamescope/Xwayland 188) | 1079 | 36.6 | 22 | – |
 
 Per-process in the stage-1 row: upc.exe ~340 MB, 3 renderers ~183 MB total, 2 utilities ~61 MB, GPU process ~37 MB (was
 362 MB with D3D on, ~600 MB stock), Wine plumbing ~140 MB.
@@ -471,19 +534,24 @@ native ever calls back into the shell for re-auth.
   research copy logging in ~10 times, which rotated the ticket away from the one the real prefix holds. **Rule: never clone
   a logged-in client prefix**; the first copy to log in spends the other copies' tickets. A fresh password login in each
   prefix probably gives independent sessions (unverified).
-- **C3/C4, and install/uninstall under the final config, are still open.** They need a valid session first.
+- **C3/C4 done** (2026-12-13, client 13423, in a test copy the user logged into by hand). Install and uninstall were
+  re-tested under D3D off. See §4 and §5.
+- **Client self-update:** the patch is downloaded in the background after login (`MessageClientPatchDownloaded`) and staged as
+  full files in `C:\ProgramData\Ubisoft\Ubisoft Game Launcher\patch\<build>\`. That includes a new libcef.dll (13459:
+  different bytes, same CEF 135.0.20). Five later starts and a clean `MessageShutdown` did not apply it; the copy stayed on
+  13423 with the realigned libcef in place. When it is applied, and whether `-uplay_silent` delays it, is still open.
+  Keep checking the libcef hash at every start.
+- **Unclean game exit:** after a kill, this game asks "Use safe mode settings?" on its next start. Platypus should not stop a
+  running game with `wineserver -k` unless it has to.
 - **umu/Proton vs the D3D-off override:** see section 5. Verify before shipping stage 1 through umu.
-- **Launch tests C3/C4 (details):** send `MessagePlayGame` (and test `uplay://launch/<id>/0`) under the stage-1 configuration; measure
-  footprint during a game; check what happens when the client is killed at the game menu.
 - **Session renewal after the swap:** once the shell is gone, no JS renews the session. Behaviour at expiry is untested.
   Fallback: navigate back to the stock shell briefly before an action, or keep each client run short.
 - **Re-realign on every client update:** the client self-updates (13423 → 13459 on first start) and can replace `libcef.dll`.
   Platypus must check the libcef hash at each start and re-run the realign (keep the stock file as a backup). The D3D override
   is per-exe name and survives updates.
-- **Install and uninstall not re-tested** under the final D3D-off configuration (they worked with realigned libcef + stock D3D).
 - **Message names are internal** to client 13459 and can change with any update. Detect a missing reply (timeout per
   `myDispatchId`) and fail cleanly.
-- Not tested: `-upc_no_patching`, `-upc_no_restart`, `-uplay_offline`; umu instead of plain GE-Proton wine; a real GPU display.
+- Not tested: `-upc_no_patching`, `-upc_no_restart`, `-uplay_offline`; umu/Proton instead of plain GE-Proton wine.
 
 ## 9. Appendix: tool sources
 
