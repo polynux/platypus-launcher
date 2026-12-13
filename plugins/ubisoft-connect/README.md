@@ -53,7 +53,9 @@ network namespace, and the plugin drives it over the core's page bridge
    `MessageDownloadProgress`/`QueryDownloadProgress` as `job.progress` until
    `MessageInstallCompleted`); uninstall (`MessageUninstallGame`, then
    `MessageUninstallGameConfirmed` with the confirmation's uplay id); launch
-   (`MessagePlayGame`, the client kept up while the game runs);
+   (`MessagePlayGame`, the client kept up while the game runs; a game
+   process gone for two checks without `MessagePlayEnd` also asks the client
+   to quit, and the client's refusal wins);
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
    quits nor refuses is stopped through the core (`client.bridgeStop`), never
@@ -155,7 +157,7 @@ noted in #195.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
   `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`, `POLL`,
-  `DISK`; defaults in `stage1.go`).
+  `DISK`, `GAME`; defaults in `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
   check; `PLATYPUS_UBISOFT_WINE_TMP`: the folder holding Wine's
   `.wine-<uid>` server dirs; `PLATYPUS_UBISOFT_WINESERVER_GRACE`: how long a

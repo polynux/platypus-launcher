@@ -49,6 +49,7 @@ var s1Defaults = map[string]float64{
 	"IDLE":     1800, // an install or uninstall with no news from the client
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
 	"DISK":     15,   // the install registry catching up after the run closed
+	"GAME":     30,   // a launch's check that the game process still runs
 }
 
 func s1Timeout(name string) time.Duration {
@@ -467,7 +468,7 @@ func (r *s1Run) drive() {
 	defer func() {
 		s1.Lock()
 		delete(s1.runs, r.id)
-		if r.job != nil {
+		if r.job != nil && s1.jobs[r.job.key] == r.job {
 			delete(s1.jobs, r.job.key)
 		}
 		s1.Unlock()
@@ -769,7 +770,9 @@ func (r *s1Run) uninstall() error {
 // play launches the game through the client (§4 Launch) and keeps the
 // client (and so the isolated run) up while the game runs; it never stops
 // a running game. MessagePlayEnd shuts the client down, unless it refuses
-// because another game still runs.
+// because another game still runs. A game process gone for two checks
+// without MessagePlayEnd asks the same (no idle client): the client's own
+// refusal keeps it up if the check missed a running game.
 func (r *s1Run) play() error {
 	app := r.launch
 	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": 0,
@@ -781,14 +784,31 @@ func (r *s1Run) play() error {
 		return err
 	}
 	setLaunchStatus(app, "launching", fmt.Sprintf(tr("status_launching"), app))
+	exe := gameExeName(r.prefix, app)
+	gone := 0
 	for {
-		_, err := r.wait(0, "MessagePlayEnd", func(it s1Item) bool {
+		_, err := r.wait(s1Timeout("GAME"), "MessagePlayEnd", func(it s1Item) bool {
 			return it.kind == "event" && it.ev.Name == "MessagePlayEnd"
 		}, nil)
-		if errKind(err) == "closed" {
+		switch errKind(err) {
+		case "closed":
 			return nil
-		}
-		if err != nil {
+		case "timeout":
+			if exe == "" || gameRunning(r.prefix, exe) {
+				gone = 0
+				continue
+			}
+			if gone++; gone < 2 {
+				continue
+			}
+			logf("info", "stage 1 run "+r.id+": the game is gone without MessagePlayEnd")
+			if r.shutdown() {
+				return nil
+			}
+			exe = "" // the client says a game runs: it knows better than the check
+			continue
+		case "":
+		default:
 			return err
 		}
 		if len(r.playing) == 0 && r.shutdown() {
