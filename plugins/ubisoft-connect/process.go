@@ -1,0 +1,160 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The signin heuristic (no account, no client API): the plugin scans /proc
+// for a process naming the client executable (UbisoftConnect.exe / upc.exe)
+// whose WINEPREFIX is this prefix (or whose command line holds it when no
+// environ is visible; other users' processes never count; rescanned at most
+// every 2 s).
+
+// proc is one process seen in /proc: its WINEPREFIX (hasPrefix false when
+// its environ isn't visible or has none), the lower-cased basenames of its
+// command-line parts, and the parts.
+type proc struct {
+	wineprefix string
+	hasPrefix  bool
+	basenames  map[string]bool
+	parts      []string
+}
+
+const procCacheSeconds = 2.0
+
+var (
+	procMu    sync.Mutex
+	procAt    time.Time
+	procCache []proc
+)
+
+// scanProcesses is one /proc pass (cached for procCacheSeconds). Only the
+// user's own processes count.
+func scanProcesses() []proc {
+	now := time.Now()
+	procMu.Lock()
+	if !procAt.IsZero() && now.Sub(procAt).Seconds() < procCacheSeconds {
+		procs := procCache
+		procMu.Unlock()
+		return procs
+	}
+	procMu.Unlock()
+	var procs []proc
+	for _, pid := range listDir("/proc") {
+		if pid == "" || strings.Trim(pid, "0123456789") != "" {
+			continue
+		}
+		base := "/proc/" + pid
+		fi, err := os.Stat(base)
+		if err != nil || !ownedByMe(fi) {
+			continue
+		}
+		cmdline, err := os.ReadFile(base + "/cmdline")
+		if err != nil {
+			continue
+		}
+		var p proc
+		for _, part := range bytes.Split(cmdline, []byte{0}) {
+			if len(part) > 0 {
+				p.parts = append(p.parts, decodeUTF8(part))
+			}
+		}
+		if env, err := os.ReadFile(base + "/environ"); err == nil {
+			for _, v := range bytes.Split(env, []byte{0}) {
+				if value, ok := bytes.CutPrefix(v, []byte("WINEPREFIX=")); ok {
+					p.wineprefix, p.hasPrefix = decodeUTF8(value), true
+					break
+				}
+			}
+		}
+		p.basenames = map[string]bool{}
+		for _, text := range p.parts {
+			if name := strings.ToLower(pyBase(strings.ReplaceAll(text, `\`, "/"))); name != "" {
+				p.basenames[name] = true
+			}
+		}
+		procs = append(procs, p)
+	}
+	procMu.Lock()
+	procAt, procCache = now, procs
+	procMu.Unlock()
+	return procs
+}
+
+// procInPrefix reports whether a process naming one of names runs in this
+// prefix: its WINEPREFIX matches, or (no environ visible) its command line
+// holds the prefix path.
+func procInPrefix(procs []proc, prefix string, names map[string]bool) bool {
+	want := normPath(prefix)
+	for _, p := range procs {
+		named := false
+		for name := range p.basenames {
+			if names[name] {
+				named = true
+				break
+			}
+		}
+		if !named {
+			continue
+		}
+		if p.hasPrefix {
+			if normPath(p.wineprefix) == want {
+				return true
+			}
+			continue
+		}
+		for _, part := range p.parts {
+			if strings.Contains(part, prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// normPath is os.path.normpath on POSIX: "." and ".." resolved lexically,
+// repeated slashes collapsed, exactly two leading slashes kept.
+func normPath(path string) string {
+	if path == "" {
+		return "."
+	}
+	lead := ""
+	if strings.HasPrefix(path, "/") {
+		lead = "/"
+		if strings.HasPrefix(path, "//") && !strings.HasPrefix(path, "///") {
+			lead = "//"
+		}
+	}
+	var parts []string
+	for _, part := range strings.Split(path, "/") {
+		switch {
+		case part == "" || part == ".":
+		case part != ".." || (lead == "" && len(parts) == 0) || (len(parts) > 0 && parts[len(parts)-1] == ".."):
+			parts = append(parts, part)
+		case len(parts) > 0:
+			parts = parts[:len(parts)-1]
+		}
+	}
+	out := lead + strings.Join(parts, "/")
+	if out == "" {
+		return "."
+	}
+	return out
+}
+
+// clientRunning reports whether the store client runs in this prefix.
+func clientRunning(prefix string) bool {
+	return procInPrefix(scanProcesses(), prefix, clientNamesLower)
+}
+
+// gameRunning reports whether the game's own process runs in this prefix.
+func gameRunning(prefix, exe string) bool {
+	if exe == "" {
+		return false
+	}
+	return procInPrefix(scanProcesses(), prefix, map[string]bool{strings.ToLower(exe): true})
+}
