@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -85,11 +86,26 @@ func scanProcesses() []proc {
 	return procs
 }
 
+// prefixForms is every path a process's WINEPREFIX may name this prefix
+// by: the prefix and its pfx/ (umu and Proton run Wine there; in a
+// Platypus-made prefix pfx is a symlink to the prefix itself), lexically
+// and with symlinks resolved (umu resolves them).
+func prefixForms(prefix string) map[string]bool {
+	forms := map[string]bool{}
+	for _, p := range []string{prefix, pyJoin(prefix, "pfx")} {
+		forms[normPath(p)] = true
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			forms[normPath(real)] = true
+		}
+	}
+	return forms
+}
+
 // procInPrefix reports whether a process naming one of names runs in this
-// prefix: its WINEPREFIX matches, or (no environ visible) its command line
-// holds the prefix path.
+// prefix: its WINEPREFIX names it (prefixForms), or (no environ visible)
+// its command line holds the prefix path.
 func procInPrefix(procs []proc, prefix string, names map[string]bool) bool {
-	want := normPath(prefix)
+	want := prefixForms(prefix)
 	for _, p := range procs {
 		named := false
 		for name := range p.basenames {
@@ -102,7 +118,10 @@ func procInPrefix(procs []proc, prefix string, names map[string]bool) bool {
 			continue
 		}
 		if p.hasPrefix {
-			if normPath(p.wineprefix) == want {
+			if want[normPath(p.wineprefix)] {
+				return true
+			}
+			if real, err := filepath.EvalSymlinks(p.wineprefix); err == nil && want[normPath(real)] {
 				return true
 			}
 			continue
