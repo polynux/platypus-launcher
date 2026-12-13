@@ -6,12 +6,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"platypus/internal/dataplug"
 	"platypus/internal/plugins"
+	"platypus/internal/runner"
 	"platypus/internal/testenv"
 	"platypus/internal/types"
 	"platypus/internal/winetricks"
@@ -79,6 +81,78 @@ func TestRunWinetricksActionForUmuGame(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("testbin call log = %q, want umu winetricks to use %s and %s", bin.Read(t), wantPrefix, wantWine)
+}
+
+// An isolated client asking for plain Wine (spec.wine "plain") runs on its
+// Proton build's own wine in the prefix's Wine folder, with no umu and no
+// Proton variables, and the stop hook finds the build's wineserver. The
+// same wrap without it still goes through umu.
+func TestWrapPlainWine(t *testing.T) {
+	bin := testenv.SetupTestBin(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PLATYPUS_PLUGIN_DATA", t.TempDir())
+	umuDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(umuDir, "umu-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", umuDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	compat := filepath.Join(home, ".local/share/Steam/compatibilitytools.d/FakeProton")
+	if err := os.MkdirAll(filepath.Dir(compat), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cp", "-r", bin.ProtonDir(), compat).CombinedOutput(); err != nil {
+		t.Fatalf("copy fake Proton: %v: %s", err, out)
+	}
+	prefix := filepath.Join(home, "prefixes", "p.ubisoft.client")
+	if err := os.MkdirAll(filepath.Join(prefix, "pfx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wrap := func(wine string) (out struct {
+		Command []string           `json:"command"`
+		Env     map[string]string  `json:"env"`
+		Runner  plugins.RunnerInfo `json:"runner"`
+	}) {
+		t.Helper()
+		resp := handle(request("runner.wrap", map[string]any{
+			"spec":     map[string]any{"command": []string{"C:/upc.exe", "-uplay_silent"}, "env": map[string]string{}, "cwd": "/c", "needsWine": true, "wine": wine},
+			"game":     map[string]any{"id": "p.ubisoft.client", "title": "Ubisoft Connect client", "settings": map[string]any{"wine_prefix": prefix}},
+			"runnerId": "auto", "prefixesFolder": filepath.Dir(prefix),
+		}))
+		if resp.Error != nil {
+			t.Fatalf("wrap %q: %+v", wine, resp.Error)
+		}
+		raw, _ := json.Marshal(resp.Result)
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	got := wrap("plain")
+	wine, server := filepath.Join(compat, "files/bin/wine"), filepath.Join(compat, "files/bin/wineserver")
+	if !reflect.DeepEqual(got.Command, []string{wine, "C:/upc.exe", "-uplay_silent"}) {
+		t.Fatalf("plain command = %v, want the build's wine and the client", got.Command)
+	}
+	if got.Env["WINEPREFIX"] != filepath.Join(prefix, "pfx") || got.Env["WINESERVER"] != server {
+		t.Fatalf("plain env = %v, want WINEPREFIX the pfx folder and the build's wineserver", got.Env)
+	}
+	for _, k := range []string{"PROTONPATH", "GAMEID", "STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH"} {
+		if v, ok := got.Env[k]; ok {
+			t.Errorf("plain env has %s=%s", k, v)
+		}
+	}
+	if got.Runner.Path != wine {
+		t.Fatalf("plain runner = %+v, want the wine binary", got.Runner)
+	}
+	stop := runner.WineserverStopCommand(types.ProtonVersion{ID: got.Runner.ID, Path: got.Runner.Path}, got.Env, false)
+	if stop == nil || stop.Path != server || !slices.Contains(stop.Env, "WINEPREFIX="+filepath.Join(prefix, "pfx")) {
+		t.Fatalf("stop command = %+v, want the build's wineserver on the pfx folder", stop)
+	}
+
+	if umu := wrap(""); !strings.HasSuffix(umu.Command[0], "umu-run") || umu.Env["PROTONPATH"] != compat {
+		t.Fatalf("wrap without plain = %v %v, want umu with the Proton build", umu.Command, umu.Env)
+	}
 }
 
 // A native game runs with no runner and no prefix: the wrap result must not

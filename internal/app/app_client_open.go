@@ -217,7 +217,7 @@ func (a *App) OpenClient(source string) (string, error) {
 			WinePrefix: prefix,
 		},
 	}
-	wrapped, err := a.wrapLaunch(game, append([]string{open.Exe}, open.Args...), nil, open.Dir, true, false, open.Redact)
+	wrapped, err := a.wrapClient(game, append([]string{open.Exe}, open.Args...), nil, open.Dir, open.Isolation, false, open.Redact)
 	if err != nil {
 		return "", err
 	}

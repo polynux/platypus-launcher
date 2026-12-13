@@ -13,6 +13,7 @@ import (
 	"platypus/internal/plugins"
 	"platypus/internal/runner"
 	"platypus/internal/savebackup"
+	"platypus/internal/stores"
 	"platypus/internal/types"
 )
 
@@ -64,7 +65,33 @@ func (a *App) detectExecutable(path string) (runnerDetectResult, error) {
 // wrapLaunch has the runner plugin wrap a launch spec, one runner.wrap per
 // launch or preview. With no runner plugin the spec runs as it is.
 func (a *App) wrapLaunch(game types.Game, command []string, env map[string]string, cwd string, needsWine, preview bool, redact []string) (*prepared, error) {
-	raw := &prepared{args: command, env: env, dir: cwd, redact: redact}
+	return a.wrapSpec(game, runnerSpec{Command: command, Env: env, Cwd: cwd, NeedsWine: needsWine}, preview, redact)
+}
+
+// wrapClient wraps a client command (a wine-client launch, a clientRun or
+// an opened client) like wrapLaunch. An isolated client that asks for
+// plain Wine (protocol 1.26) gets spec.wine "plain": the runner runs it
+// with its build's own wine binary, without umu or the Proton script.
+func (a *App) wrapClient(game types.Game, command []string, env map[string]string, cwd string, iso *stores.Isolation, preview bool, redact []string) (*prepared, error) {
+	spec := runnerSpec{Command: command, Env: env, Cwd: cwd, NeedsWine: true}
+	if iso != nil && iso.PlainWine {
+		spec.Wine = "plain"
+	}
+	return a.wrapSpec(game, spec, preview, redact)
+}
+
+// runnerSpec is runner.wrap's spec.
+type runnerSpec struct {
+	Command   []string          `json:"command"`
+	Env       map[string]string `json:"env"`
+	Cwd       string            `json:"cwd"`
+	NeedsWine bool              `json:"needsWine"`
+	Wine      string            `json:"wine,omitempty"`
+}
+
+// wrapSpec sends one runner.wrap for spec.
+func (a *App) wrapSpec(game types.Game, spec runnerSpec, preview bool, redact []string) (*prepared, error) {
+	raw := &prepared{args: spec.Command, env: spec.Env, dir: spec.Cwd, redact: redact}
 	present, err := a.runnerPlugin()
 	if err != nil {
 		return nil, err
@@ -75,7 +102,7 @@ func (a *App) wrapLaunch(game types.Game, command []string, env map[string]strin
 	ctx, cancel := context.WithTimeout(a.ctxOrBackground(), launchTimeout)
 	defer cancel()
 	params := map[string]any{
-		"spec": map[string]any{"command": command, "env": env, "cwd": cwd, "needsWine": needsWine},
+		"spec": spec,
 		"game": game, "runnerId": game.Settings.RunnerID, "defaultRunnerId": a.defaultRunnerID(),
 		"options": gameOptions(game), "tweaks": a.GetTweaks(),
 		"prefixesFolder": a.effectivePrefixesFolder(), "preview": preview,

@@ -14,6 +14,9 @@ import (
 // DevTools when Bridge is set.
 type Isolation struct {
 	Bridge *clientns.Bridge
+	// PlainWine runs the client with the runner's wine binary, without umu
+	// or the Proton script (isolation.wine "plain").
+	PlainWine bool
 }
 
 // Bounds on what a plugin may hand the bridge.
@@ -24,8 +27,9 @@ const (
 )
 
 // validateIsolation checks a spec's isolation (protocol 1.26). The only
-// network is "private"; the bridge's target and page are absolute http(s)
-// URLs, the page under the target so calls reach it once swapped.
+// network is "private" and the only wine "plain" (or none); the bridge's
+// target and page are absolute http(s) URLs, the page under the target so
+// calls reach it once swapped.
 func validateIsolation(spec *plugins.ClientIsolation, man plugins.Manifest) (*Isolation, error) {
 	if spec == nil {
 		return nil, nil
@@ -33,9 +37,13 @@ func validateIsolation(spec *plugins.ClientIsolation, man plugins.Manifest) (*Is
 	if spec.Network != "private" {
 		return nil, fmt.Errorf("%s: unknown isolation network %q (want \"private\")", man.ID, spec.Network)
 	}
+	if spec.Wine != "" && spec.Wine != "plain" {
+		return nil, fmt.Errorf("%s: unknown isolation wine %q (want \"plain\" or none)", man.ID, spec.Wine)
+	}
+	plain := spec.Wine == "plain"
 	b := spec.Bridge
 	if b == nil {
-		return &Isolation{}, nil
+		return &Isolation{PlainWine: plain}, nil
 	}
 	if b.Port < 1 || b.Port > 65535 {
 		return nil, fmt.Errorf("%s: bridge port %d is out of range", man.ID, b.Port)
@@ -56,7 +64,7 @@ func validateIsolation(spec *plugins.ClientIsolation, man plugins.Manifest) (*Is
 		}
 		out.Page = &clientns.Page{URL: p.URL, HTML: p.HTML}
 	}
-	return &Isolation{Bridge: out}, nil
+	return &Isolation{Bridge: out, PlainWine: plain}, nil
 }
 
 func bridgeURL(raw string) bool {

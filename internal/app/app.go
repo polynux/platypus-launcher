@@ -1247,7 +1247,7 @@ func (a *App) prepareWineClient(game types.Game, cl *stores.ClientLaunch, previe
 	clientGame.SettingsExtra = nil
 	// The client's own arguments (with -applaunch) take the join fragment
 	// the same way a native client launch does.
-	p, err := a.wrapLaunch(clientGame, append(append([]string{w.Exe}, w.Args...), extra...), w.Env, filepath.Dir(w.Exe), true, preview, w.Redact)
+	p, err := a.wrapClient(clientGame, append(append([]string{w.Exe}, w.Args...), extra...), w.Env, filepath.Dir(w.Exe), w.Isolation, preview, w.Redact)
 	if err != nil {
 		return nil, err
 	}
