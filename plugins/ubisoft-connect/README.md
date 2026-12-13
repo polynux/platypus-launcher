@@ -17,6 +17,15 @@ The plugin starts no process of its own: only the core runs Wine (installer,
 client, client commands), from the specs this plugin answers. It speaks
 protocol 1.20, 1.23 and 1.25 (the `install` capability is on only over 1.23).
 
+It is a Go binary (issue #217; it was a Python script up to 0.3.1, and the
+Go port answers the same JSON, checked by a differential run against it).
+`plugins/install.sh ubisoft-connect` builds it; it needs nothing else
+installed. The code splits by concern so a stage-1 bridge can sit next to
+it: `library.go` (the cache and registry reader), `installer.go` (the pinned
+installer, `client.setup`), `client.go` (launch, open and clientRun specs,
+`clientStatus`), `jobs.go` (the install watch), `process.go` (the `/proc`
+scan), `main.go` (the JSON-RPC loop).
+
 ## Verified vs pending (live checks L-U1/L-U2, #195)
 
 Verified with fakes and loopback (no network, no Wine, no account):
@@ -70,12 +79,12 @@ Pending a real prefix and a Ubisoft account (untouched by this plugin):
 `client.setup` downloads
 `https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe`
 (silent `/S`, Lutris `ubisoft-connect-latest` recipe) and refuses anything
-whose size or SHA-256 differs from the pin in `bin/platypus-ubisoft`
-(`INSTALLER_SHA256`, `INSTALLER_SIZE`).
+whose size or SHA-256 differs from the pin in `installer.go`
+(`installerSHA256`, `installerSize`).
 
 To bump the pin: download the new installer once from the same URL,
-`sha256sum` it, replace the hash, size and date in the docstring, delete the
-download. Never commit the binary.
+`sha256sum` it, replace the hash, size and date in `installer.go` (the
+comment above the constants), delete the download. Never commit the binary.
 
 Nothing applies the rest of the Lutris recipe yet: winetricks
 `d3dcompiler_43` + `corefonts`, and the overlay-off `settings.yaml`, stay as
