@@ -30,6 +30,7 @@ import { collectionCounts, staleTitles } from './lib/collections';
 import { ChatPanel } from './components/ChatPanel';
 import { FamilyWarningHost } from './components/FamilyWarningHost';
 import { TermsHost } from './components/TermsHost';
+import { JobTermsHost } from './components/JobTermsDialog';
 import { MigrationNotice as MigrationBanner } from './components/MigrationNotice';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
@@ -1577,6 +1578,7 @@ export function AppContent() {
       <CloudSavesHost games={games} onNotify={notify} onLog={log} />
       <FamilyWarningHost games={games} />
       <TermsHost />
+      <JobTermsHost jobs={activeJobs} />
 
       {redeemOpen && redeemStores.length > 0 && <RedeemDialog stores={redeemStores} onClose={() => setRedeemOpen(false)} />}
       {collectionsDialog && (

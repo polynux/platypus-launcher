@@ -579,6 +579,8 @@ export const LauncherApi = {
     call<AutoBackupState>('GetAutoBackupState', () => App.GetAutoBackupState(backend(game))),
   refreshSaveManifest: () => call<void>('RefreshSaveManifest', () => App.RefreshSaveManifest()),
   cancelJob: (id: string) => call<void>('CancelJob', () => App.CancelJob(id)),
+  /** Answer the licence a running job waits on (job.terms, protocol 1.26): refusing cancels it. */
+  answerJobTerms: (id: string, accept: boolean) => call<void>('AnswerJobTerms', () => App.AnswerJobTerms(id, accept)),
   retryJob: (id: string) => call<void>('RetryJob', () => App.RetryJob(id)),
   clearFinishedJobs: () => call<void>('ClearFinishedJobs', () => App.ClearFinishedJobs()),
   // Pause keeps everything downloaded so far; resume continues with the same job id.

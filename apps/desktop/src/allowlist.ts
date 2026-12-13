@@ -11,6 +11,7 @@ export const APP_PAGE_METHODS: readonly string[] = [
   'AddCustomGame',
   'AddGameFolder',
   'AllowGameFolder',
+  'AnswerJobTerms',
   'ApplyOnlineArt',
   'ApplyPrefixPreset',
   'ApprovePlugin',
