@@ -163,7 +163,6 @@ func startFakeClient(t *testing.T, port int, page *Page, noNamespace bool) *boxR
 		},
 		OnAttached:  func() { once.Do(func() { close(r.attached) }) },
 		OnClosed:    func() { close(r.closed) },
-		Logf:        t.Logf,
 		helper:      os.Args[0],
 		noNamespace: noNamespace,
 	})

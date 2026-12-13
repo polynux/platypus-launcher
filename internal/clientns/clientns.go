@@ -51,8 +51,6 @@ type Options struct {
 	OnAttached func()
 	// OnClosed runs once, after the helper exited and pasta stopped.
 	OnClosed func()
-	// Logf receives lifecycle lines only, never bridge payloads.
-	Logf func(format string, args ...any)
 
 	// helper overrides the helper executable (tests); the default is this
 	// binary. noNamespace runs the helper without unshare and pasta

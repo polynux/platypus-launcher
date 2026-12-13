@@ -230,6 +230,30 @@ func (m *Manager) SetLocale(locale string) {
 	}
 }
 
+// Notify sends a notification to one running plugin that finished
+// initialize (protocol 1.26 bridge traffic). A plugin that isn't running
+// gets nothing: the notification belongs to the run that is gone.
+func (m *Manager) Notify(id, method string, params any) error {
+	m.mu.Lock()
+	proc := m.procs[id]
+	m.mu.Unlock()
+	if proc == nil {
+		return fmt.Errorf("plugin %s isn't running", id)
+	}
+	proc.mu.Lock()
+	conn, ready := proc.conn, proc.ready
+	proc.mu.Unlock()
+	if conn == nil {
+		return fmt.Errorf("plugin %s isn't running", id)
+	}
+	select {
+	case <-ready:
+	default:
+		return fmt.Errorf("plugin %s isn't ready", id)
+	}
+	return conn.Notify(method, params)
+}
+
 // Discover rescans the plugins folder and returns every plugin found, sorted
 // by id. Running plugins that may no longer run (removed, changed, disabled)
 // are stopped.

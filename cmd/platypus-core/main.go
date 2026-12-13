@@ -17,11 +17,19 @@ import (
 	"os/signal"
 
 	"platypus/internal/app"
+	"platypus/internal/clientns"
 	"platypus/internal/corerpc"
 	"platypus/internal/paths"
 )
 
 func main() {
+	// The isolated client helper (protocol 1.26) is this binary run inside
+	// the client's namespace: it speaks to the core over its own stdin and
+	// stdout, so it starts before anything below touches them.
+	if len(os.Args) > 1 && os.Args[1] == clientns.HelperArg {
+		os.Exit(clientns.HelperMain(os.Args[2:]))
+	}
+
 	// Close everything the shell leaked before the runtime opens its own
 	// fds (netpoll's epoll, signal pipes): at this point only 0/1/2 plus
 	// inherited fds exist (verified with fifty held open). No close_range:

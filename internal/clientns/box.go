@@ -57,9 +57,3 @@ func (b *Box) Call(ctx context.Context, fn string, args []json.RawMessage, timeo
 func (b *Box) Swap(ctx context.Context, timeout time.Duration) error {
 	return b.conn.Call(ctx, "swap", callParams{TimeoutMs: int(timeout / time.Millisecond)}, nil)
 }
-
-func (b *Box) logf(format string, args ...any) {
-	if b.o.Logf != nil {
-		b.o.Logf(format, args...)
-	}
-}

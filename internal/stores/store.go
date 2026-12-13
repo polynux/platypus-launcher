@@ -58,10 +58,11 @@ type ClientLaunch struct {
 // executable and arguments in its own prefix, with the plugin's validated
 // environment.
 type WineClientLaunch struct {
-	Exe    string
-	Args   []string
-	Env    map[string]string
-	Redact []string
+	Exe       string
+	Args      []string
+	Env       map[string]string
+	Redact    []string
+	Isolation *Isolation // protocol 1.26
 }
 
 // ClientSetup is a validated client.setup answer (protocol 1.20): the
@@ -79,10 +80,11 @@ type ClientSetup struct {
 // command the core runs under the runner in the client's prefix as part of
 // the plugin's install/update/uninstall job.
 type ClientRun struct {
-	Exe    string
-	Args   []string
-	Env    map[string]string
-	Redact []string
+	Exe       string
+	Args      []string
+	Env       map[string]string
+	Redact    []string
+	Isolation *Isolation // protocol 1.26
 }
 
 // DirectLaunch is a validated plugin launch spec Platypus runs itself.
