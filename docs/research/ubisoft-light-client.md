@@ -290,6 +290,44 @@ Where the payload comes from (cached shell bundles `overlay/default/assets/index
 | `QueryDownloadServiceConnectionStatus` | `{myIsConnected}` | Works without login |
 | `QueryGetSettings` | `{mySettings}` | Works without login |
 
+### Library enumeration and metadata (verified live on 13459, 2026-12-13)
+
+The native backend (`upc.exe`) decrypts `configurations.vdat` and `user.vdat` itself. After `QueryResultPassAuthenticate {myIsSuccess: true}`, it exposes the owned PC library over the bridge, so Platypus doesn't need to read the encrypted files:
+
+- **`QueryGetConnectGameStateInfo {}`** is the single call to use. It answers `QueryResultGetConnectGameStateInfo {myGamesMap}`, keyed by game id as a string, with every owned PC game and no DLC, bundle or consumable noise. The test account had 44 games here, against 571 ids in `QueryGetOwnedProductIds` and 744 entries in `QueryGetProducts`. Each entry gives:
+  - **Identity and catalogue:** `myId`, `myName` (the title), `mySpaceId`, `myApplicationId`, `myPlatform`, `myReleaseState`, `myOwnershipState`, `myAddOns`, `myBranches`, `myCurrentBranchStr`.
+  - **Install state:**
+    - `myState`: `1` = not installed, `3` = installed.
+    - `myInstallationFolder`: an empty string when not installed.
+    - `myIsUninstallable`, `myIsDownloadNeeded`, `myHasPendingPatch`, `myIsAutoPatchEnabled`, `myAvailableLanguages`, `mySelectedLanguage`.
+  - **Launch targets:** `myExecutableList: [{myIndex, myDescription}]` (for example `0: "Singleplayer"`, `1: "Multiplayer"`) and `myLaunchArguments`. **The bridge never gives the actual `.exe` file names.** `MessagePlayGame` takes `{myGameId, myExeIndex}`, and upc.exe finds the binary itself.
+- **`QueryGetProducts {}`** and **`QueryGetProduct {myProductId}`** return the full legacy product tree (`myGame`, `myBundle`, `myPackage`, `myConsumable`). Don't filter on `myConfig.myIsHiddenToPlayer`: it is a legacy flag, `true` on most older games.
+- **`QueryGetOwnedProductIds {}`** returns a flat `[int]` list of every owned product id: games, DLC and entitlements.
+- **`QueryGetGamesWithPendingPatches {}`** returns `{myProductIds: [int]}`.
+- **`QueryGetBranches {myGameId}`** returns `{myBranches, myActiveBranchStr}`.
+- **Pushes right after login:** `MessageProductsAdded {myProducts: [{myId}]}`, then one `MessageGameStateUpdated {myUplayId, myGameId, myState, myInstallDir, …}` per owned game.
+
+Example: game 111 is "Prince of Persia: The Sands of Time™", space id `6a88e57b-9097-4625-add2-889fa050de9d`, `myExecutableList [{0, "Prince of Persia Sands of Time"}]`.
+
+#### Art, descriptions and release dates: web services only
+
+The native bridge returns **no** cover, background or logo URLs, no image ids and no descriptions. The ConnectView `library` micro-app (2.49.0) and `product-details` (2.60.1) fetch them from Ubisoft's GraphQL service, using the `mySpaceId` values from `QueryGetConnectGameStateInfo`:
+
+- **Endpoint:** `POST https://public-ubiservices.ubi.com/v1/profiles/me/uplay/graphql` (an Apollo batched JSON array).
+- **Operations:**
+  - `GetOwnedGames($spaceIds, $shouldIncludeStatsFields = false)`;
+  - `GetGame($spaceId)` on product pages;
+  - `GetOwnedGamesStatsData($spaceIds)`, which gives play time and completion.
+- **Auth:** the session itself (`Authorization: ubi_v1 t=<ticket>`, `Ubi-SessionId`, `Ubi-ProfileId`), plus `Ubi-AppId` and the locale, region and country headers.
+- **Fields per game:** `name`, `description`, `releaseDate`, `lowBoxArtUrl`, `backgroundUrl`, `logoColorUrl`, `logoFlatUrl`, `lowThumbnailUrl`, `avatarUrl`.
+  - The images are public files on `https://ubiservices.cdn.ubi.com/<spaceId>/…`, but their names vary per game (hashes, `boxArt_mobile.jpg`, `lowBoxArt.jpg`), so they can't be guessed from the space id.
+  - `backgroundUrl` can be null.
+  - Older titles use the title as their description.
+
+Options for Platypus, none of which uses the session itself:
+1. Platypus's own online art lookup by title.
+2. Reading the stock shell's own `GetOwnedGames` response passively over CDP before the stage-1 swap. It only works if the shell makes that call in `-uplay_silent` mode, which isn't verified yet.
+
 ## 5. Stage 1 recipe (build this now)
 
 Keep Ubisoft's shell for the ~10–15 s login, hidden, then swap ConnectView to a 2 KB bridge page.
