@@ -112,7 +112,7 @@ func canonicalJSON(raw json.RawMessage) (json.RawMessage, bool) {
 // uninstall runs stage 1 when it can: the hidden isolated upc.exe, whose
 // run's driver (stage1.go) walks the client's own flow and ends the job.
 // An update keeps the visible uplay:// command (no bridge flow for it is
-// verified yet).
+// verified yet), but not beside a live hidden run.
 func startClientCommand(p params, action string) (any, error) {
 	if !negotiated123() {
 		return nil, errorf(-32601, "method not found: game."+action)
@@ -136,7 +136,11 @@ func startClientCommand(p params, action string) (any, error) {
 	if action == "uninstall" && installDir(prefix, app) == "" {
 		return nil, errorf(-32000, app+" is not installed in Ubisoft Connect")
 	}
-	if action != "update" {
+	if action == "update" {
+		if err := s1Refuse(-32000, action+" of "+app); err != nil {
+			return nil, err
+		}
+	} else {
 		stage1, err := stage1Start(prefix, action+" of "+app)
 		if err != nil {
 			return nil, err

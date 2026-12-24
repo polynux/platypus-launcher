@@ -631,7 +631,9 @@ like a `clientRun` exe); a missing executable inside the prefix reads as
 the client's own arguments, `cwd` (default the executable's folder) its
 working directory, resolved the same way, and `redact` hides argument
 values from the session log, like a `clientRun`. Answer `-32601` when the
-store has no standalone client to open. Platypus sends `client.openSpec`
+store has no standalone client to open, and `-32002` with a message when it
+can't open right now (an isolated run of it isn't over): the card still
+offers Open, and opening shows the message. Platypus sends `client.openSpec`
 only to a plugin that settled on 1.25 or later, and a plugin never relies
 on a version it didn't negotiate. The card needs 1.25: a wine-client store
 that settled on 1.20–1.24 keeps the game-page setup path only, with no Set

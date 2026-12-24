@@ -148,9 +148,8 @@ func stage1Why(prefix string) string {
 // with no DevTools flag, and one log line says why. A client that still
 // runs refuses the start instead (busy): the user has to quit it, or wait.
 func stage1Start(prefix, what string) (bool, error) {
-	if busy := s1Busy(); busy != "" {
-		logf("info", "stage 1: the "+what+" waits for the last hidden run ("+busy+")")
-		return false, errorf(-32000, tr(busy))
+	if err := s1Refuse(-32000, what); err != nil {
+		return false, err
 	}
 	why := stage1Why(prefix)
 	if why == "" {

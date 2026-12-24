@@ -335,3 +335,16 @@ func TestClientOpenMissingMethod(t *testing.T) {
 		t.Fatalf("OpenClient with -32601: %v, want the no-standalone-client refusal", err)
 	}
 }
+
+// A client that can't open right now (-32002, a hidden run of it isn't over)
+// is still set up: the card keeps Open, and opening says why.
+func TestClientThatCantOpenRightNow(t *testing.T) {
+	e := clientOpenEnv(t, map[string]string{"ECHO_OPEN_BUSY": "1"})
+	setupEchoClient(t, e)
+	if st, err := e.a.ClientState("echo"); err != nil || !st.SetUp || st.Running {
+		t.Fatalf("ClientState = %+v, %v; want set up, not running", st, err)
+	}
+	if _, err := e.a.OpenClient("echo"); err == nil || !strings.Contains(err.Error(), "still finishing") {
+		t.Fatalf("OpenClient: %v, want the plugin's reason", err)
+	}
+}

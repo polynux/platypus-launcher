@@ -114,6 +114,7 @@ type s1Run struct {
 
 	mu     sync.Mutex
 	queue  []s1Item
+	done   bool // the driver returned: nothing reads the queue any more
 	signal chan struct{}
 
 	// finishing: the client exited by itself, and what it left still runs.
@@ -312,6 +313,17 @@ func s1Busy() string {
 	return msg
 }
 
+// s1Refuse is the error, with that code, that refuses what while a hidden
+// run is up, or nil.
+func s1Refuse(code int, what string) error {
+	busy := s1Busy()
+	if busy == "" {
+		return nil
+	}
+	logf("info", "stage 1: the "+what+" waits for the last hidden run ("+busy+")")
+	return errorf(code, tr(busy))
+}
+
 func s1Find(id string) *s1Run {
 	s1.Lock()
 	defer s1.Unlock()
@@ -351,6 +363,10 @@ func s1Start(id, jobID string) {
 
 func (r *s1Run) push(it s1Item) {
 	r.mu.Lock()
+	if r.done {
+		r.mu.Unlock()
+		return
+	}
 	r.queue = append(r.queue, it)
 	r.mu.Unlock()
 	select {
@@ -563,7 +579,11 @@ func gameNumber(app string) any {
 
 func (r *s1Run) drive() {
 	defer func() {
-		// The run itself is dropped once it closed (stage1Notify).
+		r.mu.Lock()
+		r.done, r.queue = true, nil
+		r.mu.Unlock()
+		// The run itself is dropped once it closed (stage1Notify): until
+		// then it still holds every start (s1Busy).
 		s1.Lock()
 		if r.job != nil && s1.jobs[r.job.key] == r.job {
 			delete(s1.jobs, r.job.key)
@@ -773,9 +793,24 @@ func (r *s1Run) shutdown() s1Quit {
 	return quitStuck
 }
 
-// done ends the job once the run is closed and the client's on-disk state
-// agrees (the install registry is flushed when its wineserver stops).
-func (r *s1Run) done(onDisk func() bool, missing string) {
+// finish ends the job once the run is closed and the client's on-disk state
+// agrees (the install registry is flushed when its wineserver stops). A
+// client that refuses to quit because a game runs is asked again after it,
+// the job waiting (its cancel still ends the run). One nothing could stop
+// fails the job: it holds every start until the core exits.
+func (r *s1Run) finish(onDisk func() bool, missing string) {
+	end := r.shutdown()
+	for end == quitRefused {
+		_, err := r.wait(s1Timeout("GAME"), "MessagePlayEnd", func(it s1Item) bool { return it.ev.Name == "MessagePlayEnd" }, nil)
+		if errKind(err) == "canceled" {
+			return
+		}
+		end = r.shutdown()
+	}
+	if end != quitDone {
+		r.fail(tr("client_stuck"))
+		return
+	}
 	deadline := time.Now().Add(s1Timeout("DISK"))
 	for !onDisk() {
 		if time.Now().After(deadline) {
@@ -887,8 +922,7 @@ func (r *s1Run) install() error {
 		}
 	}
 	logf("info", "stage 1 run "+r.id+": install completed")
-	r.shutdown()
-	r.done(func() bool { return installDir(r.prefix, app) != "" }, fmt.Sprintf(tr("not_on_disk"), app))
+	r.finish(func() bool { return installDir(r.prefix, app) != "" }, fmt.Sprintf(tr("not_on_disk"), app))
 	return nil
 }
 
@@ -915,8 +949,7 @@ func (r *s1Run) uninstall() error {
 		return err
 	}
 	logf("info", "stage 1 run "+r.id+": uninstall completed")
-	r.shutdown()
-	r.done(func() bool { return installDir(r.prefix, app) == "" }, fmt.Sprintf(tr("still_on_disk"), app))
+	r.finish(func() bool { return installDir(r.prefix, app) == "" }, fmt.Sprintf(tr("still_on_disk"), app))
 	return nil
 }
 

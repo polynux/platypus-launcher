@@ -165,9 +165,13 @@ func launchSpec(p params) (any, error) {
 // with no game args, so the card can open the client for sign-in. Answered
 // from Windows paths without preflighting the client, like launchSpec. It
 // stays visible and unisolated over 1.26: it is where the user signs in
-// when stage 1 reports the session expired.
+// when stage 1 reports the session expired. A live hidden run refuses it as
+// "unavailable right now": the card still reads the client as set up.
 func openSpec(p params) (any, error) {
 	if _, err := specPrefix(p); err != nil {
+		return nil, err
+	}
+	if err := s1Refuse(codeUnavailable, "client's opening"); err != nil {
 		return nil, err
 	}
 	return map[string]string{"exe": upcExeWindows}, nil

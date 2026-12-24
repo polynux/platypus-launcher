@@ -8,6 +8,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"platypus/internal/jsonrpc"
 	"platypus/internal/plugins"
 	"platypus/internal/plugtest"
 	"platypus/internal/testenv"
@@ -57,6 +59,7 @@ type fakeCore struct {
 	swaps  int
 	stops  int
 	silent map[string]bool // __pbSend names the core never answers
+	leaves string          // the __pbSend name the client exits on, into its updater
 	stuck  bool            // a stop doesn't end the run
 	runs   map[string]bool // runs closed by a stop
 }
@@ -116,6 +119,12 @@ func (fc *fakeCore) onNotify(method string, params json.RawMessage) {
 			_ = json.Unmarshal(req.Args[1], &msg.Payload)
 			fc.sends = append(fc.sends, msg)
 			if fc.silent[msg.Name] {
+				return
+			}
+			if msg.Name == fc.leaves {
+				fc.send("client.bridgeState", map[string]any{"run": req.Run, "state": "finishing"})
+				fc.send("client.bridgeResult", map[string]any{"callId": req.CallID,
+					"error": map[string]any{"code": -32002, "message": "the client exited"}})
 				return
 			}
 		}
@@ -846,6 +855,26 @@ func startsRefused(t *testing.T, sess *plugtest.Session, want string) {
 	}
 }
 
+// visibleRefused checks what starts the visible client is refused too, with
+// want in the message: an update, and the card's Open as "unavailable right
+// now" (the client still reads as set up).
+func visibleRefused(t *testing.T, sess *plugtest.Session, prefix, want string) {
+	t.Helper()
+	for method, tc := range map[string]struct {
+		code   int
+		params map[string]any
+	}{
+		"client.openSpec": {-32002, map[string]any{"prefix": prefix}},
+		"game.update":     {-32000, map[string]any{"id": "635", "jobId": "open-3"}},
+	} {
+		err := sess.Call(method, tc.params, nil)
+		var rpcErr *jsonrpc.Error
+		if !errors.As(err, &rpcErr) || rpcErr.Code != tc.code || !strings.Contains(rpcErr.Message, want) {
+			t.Errorf("%s: %v; want %d with %q", method, err, tc.code, want)
+		}
+	}
+}
+
 // A hidden run refuses every start until it closed, though no client
 // process shows (none does here), even while its updater has upc.exe out of
 // the way. The message says what to do: stop the game or the job the run is
@@ -865,10 +894,12 @@ func TestStage1HiddenRunHoldsStarts(t *testing.T) {
 	fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
 	waitFor(t, "clientStatus running", 5*time.Second, func() bool { state, _ := launchStatus(t, sess); return state == "running" })
 	startsRefused(t, sess, game)
+	visibleRefused(t, sess, prefix, game)
 	// The game is over, its saves sync: nothing to stop any more.
 	fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 635})
 	waitFor(t, "clientStatus idle", 5*time.Second, func() bool { state, _ := launchStatus(t, sess); return state == "idle" })
 	startsRefused(t, sess, finishing)
+	visibleRefused(t, sess, prefix, "jusqu'à quelques minutes")
 	fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 635})
 	fc.waitSend("MessageShutdown")
 	fc.state("r1", "finishing", "")
@@ -888,6 +919,7 @@ func TestStage1HiddenRunHoldsStarts(t *testing.T) {
 	fc.login("r2", "hold-1")
 	fc.waitSend("MessageUninstallGame")
 	startsRefused(t, sess, job)
+	visibleRefused(t, sess, prefix, job)
 	// Canceled: the core still stops the run.
 	call(t, sess, "job.cancel", map[string]any{"jobId": "hold-1"}, nil)
 	waitFor(t, "the canceled job to let go", 5*time.Second, func() bool {
@@ -896,7 +928,103 @@ func TestStage1HiddenRunHoldsStarts(t *testing.T) {
 	})
 	startsRefused(t, sess, finishing)
 	fc.state("r2", "closed", "hold-1")
+	call(t, sess, "client.openSpec", map[string]any{"prefix": prefix}, nil)
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, nil)
+}
+
+// A call the client left unanswered because it exited reads as the client
+// having closed, not as a client that doesn't answer, once the run closed.
+func TestStage1ClientLeavesDuringACall(t *testing.T) {
+	const want = "s'est fermé avant d'avoir terminé"
+	start := func(t *testing.T, on string) (*plugtest.Session, *fakeCore) {
+		sess, fc, prefix := stage1Start(t, nil)
+		if err := sess.Notify("locale.changed", map[string]string{"locale": "fr-FR"}); err != nil {
+			t.Fatal(err)
+		}
+		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+		fc.mu.Lock()
+		fc.leaves = on
+		fc.mu.Unlock()
+		return sess, fc
+	}
+	t.Run("job", func(t *testing.T) {
+		sess, fc := start(t, "MessageUninstallGame")
+		call(t, sess, "game.uninstall", map[string]any{"id": "635", "jobId": "left-1"}, nil)
+		fc.login("r1", "left-1")
+		fc.waitSend("MessageUninstallGame")
+		time.Sleep(300 * time.Millisecond)
+		if n := len(fc.jobNotes("job.failed", "left-1")); n != 0 {
+			t.Fatal("the job ended before the run did")
+		}
+		fc.state("r1", "closed", "left-1")
+		if msg := fc.jobError("left-1"); !strings.Contains(msg, want) {
+			t.Fatalf("job error = %q, want %q", msg, want)
+		}
+	})
+	for _, on := range []string{"MessagePlayGame", ""} {
+		t.Run("launch, exits on "+on, func(t *testing.T) {
+			sess, fc := start(t, on)
+			call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, nil)
+			fc.login("r1", "")
+			fc.waitSend("MessagePlayGame")
+			if on == "" {
+				fc.state("r1", "finishing", "") // while it waits for the game
+			}
+			fc.state("r1", "closed", "")
+			waitFor(t, "why the launch ended", 5*time.Second, func() bool {
+				state, label := launchStatus(t, sess)
+				return state == "idle" && strings.Contains(label, want)
+			})
+			if n := fc.sendCount("MessageShutdown"); n != 0 {
+				t.Errorf("MessageShutdown sent %d times to a client that was gone", n)
+			}
+		})
+	}
+}
+
+// An uninstall the client finished is done only once the client quit: with
+// a game running it waits for the game, and a client nothing stops fails it.
+func TestStage1JobWaitsForTheClientToQuit(t *testing.T) {
+	uninstalled := func(t *testing.T) *fakeCore {
+		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_SHUTDOWN": "0.5"})
+		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+		call(t, sess, "game.uninstall", map[string]any{"id": "635", "jobId": "quit-1"}, nil)
+		fc.login("r1", "quit-1")
+		fc.waitSend("MessageUninstallGame")
+		fc.event("r1", "MessageConfirmUninstallGame", map[string]any{"myGameId": 635, "myUplayId": 46})
+		fc.waitSend("MessageUninstallGameConfirmed")
+		plantInstalls(t, prefix, map[string]string{})
+		fc.mu.Lock()
+		fc.stuck = true
+		fc.mu.Unlock()
+		fc.event("r1", "MessageGameUninstalled", map[string]any{"myGameId": 635, "myUplayId": 46})
+		fc.waitSend("MessageShutdown")
+		return fc
+	}
+	t.Run("nothing stops it", func(t *testing.T) {
+		fc := uninstalled(t)
+		if msg := fc.jobError("quit-1"); !strings.Contains(msg, "hidden client doesn't stop") {
+			t.Errorf("job error = %q, want the client that doesn't stop", msg)
+		}
+		if n := len(fc.jobNotes("job.done", "quit-1")); n != 0 {
+			t.Error("the job is done with its client still up")
+		}
+	})
+	t.Run("a game runs", func(t *testing.T) {
+		fc := uninstalled(t)
+		fc.event("r1", "MessageShutdownFailedGameRunning", nil)
+		time.Sleep(time.Second) // past the shutdown timeout
+		if n := len(fc.jobNotes("job.done", "quit-1")) + len(fc.jobNotes("job.failed", "quit-1")); n != 0 {
+			t.Fatal("the job ended with its client still up")
+		}
+		fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 111})
+		fc.waitSend("MessageShutdown")
+		fc.state("r1", "closed", "quit-1")
+		fc.waitJobNote("job.done", "quit-1")
+		if _, stops := fc.counts(); stops != 0 {
+			t.Error("the run was stopped while the client says a game runs")
+		}
+	})
 }
 
 // While the client still runs, a start is refused with what to do about it:

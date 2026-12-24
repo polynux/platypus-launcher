@@ -129,6 +129,12 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 				st.SetUp = true
 			}
 		}
+		// "Unavailable right now" is a client that can't open at the moment
+		// (a hidden run of it isn't over), not one to set up again.
+		var rpcErr *jsonrpc.Error
+		if errors.As(err, &rpcErr) && rpcErr.Code == codeUnavailable {
+			st.SetUp = true
+		}
 	}
 	st.Running = a.wineClientRunning(source)
 	if j, ok := a.jobs.Holding(stores.ClientGameID(source), jobs.KindClientSetup); ok {

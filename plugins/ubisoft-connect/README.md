@@ -81,13 +81,17 @@ registry selects.** Each run:
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
    quits nor refuses is stopped through the core (`client.bridgeStop`), never
-   while a game's session runs. An install or uninstall is done only once the client's
-   on-disk install registry agrees.
+   while a game's session runs. An install or uninstall is done only once the client
+   quit and its on-disk install registry agrees: when the client refuses to
+   quit because a game runs, the job waits for that game's end; when nothing
+   stops the client, the job fails and says so.
 
 A client that exits by itself, at any step, may have handed over to its
 updater (the run's state is then `finishing`): the timeouts above stop
 counting, nothing is stopped, and the job or launch ends once the run closed
-(5 minutes at most, the core's bound).
+(5 minutes at most, the core's bound). Until then every start is refused, and
+once a launch's game session ended no Stop button ends the run: the message
+says it can take a few minutes.
 
 Every run also asks the client's backend for the library once signed in
 (`QueryGetConnectGameStateInfo`, after the swap): it answers every owned
@@ -145,8 +149,9 @@ ask the core, and the core's own check stays authoritative); `upc.exe` or
 `user.reg` is missing; or the registry can't be written. A hidden run that
 hasn't closed, or a client that still runs, refuses the start instead, with a
 message: stop the game or the install it is at, wait for it (or a lingering
-wineserver) to finish, or quit the visible client. `game.update` always takes the visible path
-(no bridge flow for it is verified yet).
+wineserver) to finish, or quit the visible client. `game.update` always takes
+the visible path (no bridge flow for it is verified yet); like the card's
+"Open Ubisoft Connect", it is refused while a hidden run is live.
 
 Bridge payloads carry tickets, session ids and emails: the observer passes
 only the fields the plugin reads, and the plugin logs message names only.

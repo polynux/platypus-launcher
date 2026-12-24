@@ -65,6 +65,7 @@
 //	ECHO_CLIENT_RUN_SIZE bytes: the answer's size for the free-space check (default 0, skipped)
 //	ECHO_CLIENT_RUN_DONE_MS milliseconds before echo ends the clientRun job itself (default 200)
 //	ECHO_CLIENT_RUN_HOLD set: echo never ends the clientRun job (a hold for cancel/launch tests)
+//	ECHO_OPEN_BUSY     client.openSpec answers -32002: the client can't open right now
 //	ECHO_ISOLATION     JSON isolation (protocol 1.26) added to the wine-client launch, clientRun and client.openSpec answers, whatever was negotiated (so a 1.25 core run proves the refusal)
 //	ECHO_NO_FIND       when set, the wine-client launch spec has no find (an isolated client with a bridge, protocol 1.26)
 //	ECHO_CLIENT_STATUS_FILE  game.clientStatus answers the state written in this file (default "updating")
@@ -1375,6 +1376,9 @@ func clientOpenSpec(p params) (any, error) {
 	}
 	if prefix == "" {
 		return nil, &rpcError{Code: -32602, Message: "invalid params: prefix is required"}
+	}
+	if os.Getenv("ECHO_OPEN_BUSY") != "" {
+		return nil, &rpcError{Code: -32002, Message: "the client is still finishing"}
 	}
 	return withIsolation(map[string]any{"exe": filepath.Join(prefix, wineClientExe)}), nil
 }
