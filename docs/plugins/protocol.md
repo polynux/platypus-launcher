@@ -1936,7 +1936,8 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   started (the start timeout, or an idle client), and of one whose plugin
   exited before its game ran, unless it is `finishing`; the user's stop, and
   a `job.cancel`, end a `finishing` run too. A run left with a running game by its plugin
-  counts as that game until it ends or the user stops it.
+  counts as that game until its client exits or the user stops it: nothing
+  reports the game's own end any more, and the session's message says so.
 - **Exit.** Every call admitted before the client exited is answered before
   `closed`; calls after it get `-32002`.
 - **Logs.** Bridge payloads (events, call arguments and values, the page)

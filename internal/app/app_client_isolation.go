@@ -291,19 +291,21 @@ func (r *bridgeRun) giveUp() {
 }
 
 // orphan is a launch's run losing the plugin that drove it: nothing would
-// ask its client to quit, so the run ends, except under a running game,
-// which only its own end or the user stops.
-func (r *bridgeRun) orphan() {
+// ask its client to quit, so the run ends, except under a running game.
+// That one is returned: nothing reports its end any more, only the user can.
+func (r *bridgeRun) orphan() (unfollowed string) {
 	r.mu.Lock()
 	game := r.game
 	r.mu.Unlock()
 	if game == "" {
-		return
+		return ""
 	}
 	r.orphaned.Store(true)
-	if !r.playing.Load() {
-		go r.giveUp()
+	if r.playing.Load() {
+		return game
 	}
+	go r.giveUp()
+	return ""
 }
 
 // setBox gives the run its box and runs what waited for it. Those run
@@ -389,15 +391,19 @@ func (t *bridgeTracker) remove(r *bridgeRun) {
 }
 
 // orphan ends the launches of a source whose plugin exited (see
-// bridgeRun.orphan).
-func (t *bridgeTracker) orphan(source string) {
+// bridgeRun.orphan) and returns the games left running.
+func (t *bridgeTracker) orphan(source string) (unfollowed []string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, r := range t.runs {
-		if r.source == source {
-			r.orphan()
+		if r.source != source {
+			continue
+		}
+		if game := r.orphan(); game != "" {
+			unfollowed = append(unfollowed, game)
 		}
 	}
+	return unfollowed
 }
 
 // find returns the source's run with that id, or its newest run when id is

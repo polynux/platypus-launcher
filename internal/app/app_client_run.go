@@ -228,9 +228,16 @@ func clientRunNoun(kind string) (en, fr string) {
 // failClientRuns fails every running clientRun job of a plugin that exited,
 // and stops the core-run commands (issue #212): the dead plugin's watch can
 // never end them, so requeueing would leave the jobs in limbo. The isolated
-// launches it drove end too (protocol 1.26).
+// launches it drove end too (protocol 1.26); a game still running under one
+// says the user has to stop it.
 func (a *App) failClientRuns(source string) {
-	a.bridges.orphan(source)
+	for _, game := range a.bridges.orphan(source) {
+		name := source
+		if p, ok := a.plugins.Plugin(source); ok {
+			name = p.Manifest.Name
+		}
+		a.sessions.Note(game, name+"'s plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it.")
+	}
 	live := a.clientRunJobs(source)
 	for _, j := range live {
 		a.clientRuns.stop(a.ctx, j.ID)

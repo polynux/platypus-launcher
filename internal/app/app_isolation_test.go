@@ -270,6 +270,9 @@ func TestIsolatedLaunchWhosePluginDies(t *testing.T) {
 	if syscall.Kill(run.Process.Pid, 0) != nil || !e.a.isRunning(game.ID) {
 		t.Fatal("the plugin's death ended a running game")
 	}
+	if live := e.a.sessions.Snapshot(); len(live) != 1 || !strings.Contains(live[0].Message, "Echo's plugin stopped") || !strings.Contains(live[0].Message, "Press Stop") {
+		t.Fatalf("sessions = %+v, want the running game to say only Stop ends it now", live)
+	}
 	if err := e.a.StopGame(game.ID); err != nil {
 		t.Fatalf("StopGame: %v", err)
 	}

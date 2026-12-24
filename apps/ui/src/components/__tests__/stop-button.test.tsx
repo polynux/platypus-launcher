@@ -57,6 +57,17 @@ describe('PlayButton', () => {
     }
   });
 
+  it('says in French that only Stop ends a game its plugin no longer follows', async () => {
+    await i18n.changeLanguage('fr');
+    try {
+      setup({ game_id: 'g', state: 'running', message: "Ubisoft Connect's plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it." });
+      expect(screen.getByRole('status').textContent).toMatch(/L’extension Ubisoft Connect s’est arrêtée.*cliquez sur Arrêter/);
+      expect(screen.getByRole('button', { name: /arrêter/i })).toBeTruthy();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('running: Playing indicator and a Stop button that stops', () => {
     const { onStop, onPlay } = setup(ev('running'));
     expect(screen.getByText(/playing/i)).toBeTruthy();

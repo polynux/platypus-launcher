@@ -223,6 +223,11 @@ func (t *Tracker) setMessage(gameID, message string) {
 	}
 }
 
+// Note leaves message on a tracked game for Snapshot, which the UI reads
+// again when its window gets the focus. No event: a second "running" would
+// read as another start.
+func (t *Tracker) Note(gameID, message string) { t.setMessage(gameID, message) }
+
 // WithClientStatus polls a store-neutral status source while a client launch is pending.
 func WithClientStatus(status func(time.Time) (*types.ClientStatus, error)) StartOption {
 	return func(e *entry) { e.clientStatusFn = status }
