@@ -843,11 +843,14 @@ func TestStage1LaunchWithoutExeName(t *testing.T) {
 	plantCaches(t, prefix, [][]byte{configRecord(635, 0, gameYAML("Game", ""))}, 635)
 	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
 	var spec struct {
-		Exe string `json:"exe"`
+		Exe  string   `json:"exe"`
+		Args []string `json:"args"`
 	}
+	// The preview can be copied into a terminal: it never opens the
+	// client's DevTools port there.
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": true}, &spec)
-	if spec.Exe != upcExe {
-		t.Fatalf("launch spec = %+v, want the isolated upc.exe", spec)
+	if spec.Exe != upcExe || !slices.Equal(spec.Args, stage1Args[:1]) {
+		t.Fatalf("launch spec = %+v, want upc.exe with no DevTools flag", spec)
 	}
 }
 

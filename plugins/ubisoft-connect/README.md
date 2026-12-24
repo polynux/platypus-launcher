@@ -109,6 +109,10 @@ kept library fills only on a stage-1 install, uninstall or launch, so a
 prefix whose caches are all `.vdat` and that has no kept library lists no
 games (the -32002 status below) and has nothing to start one from.
 
+The launch preview leaves `-upc_enable_dev_ui_tools` out: copied into a
+terminal, the command would open the signed-in client's DevTools port on the
+host.
+
 A stage-1 launch answers no `find`: the core follows the isolated run and
 the plugin's `game.clientStatus` (the game counts as running while the
 status says `running`), and "Arrêter" ends the run, the client and the game

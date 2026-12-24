@@ -120,7 +120,8 @@ type launchAnswer struct {
 // client.notSetUp, not a plugin error. Over 1.26, when stage 1 can run, it
 // is the hidden isolated upc.exe instead, with no find: the run's driver
 // sends MessagePlayGame and reports the game through game.clientStatus
-// (stage1.go); a preview only shows that spec.
+// (stage1.go). A preview shows that command without its DevTools flag: the
+// user may copy it into a terminal, outside any isolation.
 func launchSpec(p params) (any, error) {
 	app, err := p.required("id")
 	if err != nil {
@@ -136,7 +137,7 @@ func launchSpec(p params) (any, error) {
 	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect", Prefix: "client", StartTimeout: startTimeout}
 	if p.truthy("preview") {
 		if stage1Why(prefix) == "" {
-			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
+			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args[:1], stage1Isolation()
 			return ans, nil
 		}
 	} else {
