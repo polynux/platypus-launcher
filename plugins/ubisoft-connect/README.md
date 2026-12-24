@@ -53,15 +53,18 @@ registry selects.** Each run:
    deleted (`QueryResultDeleteSecureStorageItem`) before any refreshed one
    was written back (`QueryResultSetSecureStorageItem`; a heuristic: the
    result doesn't name the item, and live the only delete before sign-in was
-   the expired `RememberMeTicket`), a failed result, or
-   no refreshed session written back within 30 s means the session expired
-   (the observer only sees the client's native → page messages: the shell
-   calls the native `umpUiMessage` directly): the run stops and the job fails with "Ubisoft Connect
-   needs you to sign in again. Open it with "Open Ubisoft Connect" on its card
-   in Plugins…" (the card's open stays the visible, unisolated client). Once
-   the shell wrote the session back, the client gets 4 minutes to answer (its
-   product and ownership step took ~2 minutes in some live runs); a client
-   that still doesn't answer fails as a timeout, not as a sign-in;
+   the expired `RememberMeTicket`), a failed result, or Ubisoft's password form
+   staying on the page (the observer reports its presence as
+   `PlatypusSignInForm`, nothing else: with no saved session left, the shell
+   shows it and sends the client nothing) means the session expired: the run
+   stops and the job fails with "Ubisoft Connect needs you to sign in again.
+   Open it with "Open Ubisoft Connect" on its card in Plugins…" (the card's
+   open stays the visible, unisolated client). Anything else is a client that
+   stalled, and the job says to try again, with the step: no refreshed session
+   within 90 s; no sign-in result 4 minutes after the shell wrote it back (its
+   product and ownership step took ~2 minutes in some live runs); or, sooner,
+   a page that answered none of the driver's pings (`__pbAlive`) for 45 s,
+   whose client is stopped at once;
 3. plays the job through the client's own messages: install
    (`MessageDownloadGame`, language, folder, the licence shown in Platypus as
    `job.terms` and accepted only after the user agreed, then

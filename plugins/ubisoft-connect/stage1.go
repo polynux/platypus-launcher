@@ -22,9 +22,11 @@ import (
 //   - login: Ubisoft's hidden shell signs in from the saved session.
 //     QueryResultPassAuthenticate {myIsSuccess: true} is the success;
 //     a stored item deleted (QueryResultDeleteSecureStorageItem) before any
-//     refreshed one was written back, a failed result, or no result within
-//     the login timeout means the user has to sign in again: the run stops
-//     and the job (or launch) says so;
+//     refreshed one was written back, a failed result, or Ubisoft's
+//     password form (signInForm, the observer's) means the user has to sign
+//     in again: the run stops and the job (or launch) says so. No result in
+//     time, or a page that answers no ping any more, only means the client
+//     stalled: the message says to try again;
 //   - ~1.5 s later, swap ConnectView to the 2 KB bridge page, and ask the
 //     client's library (QueryGetConnectGameStateInfo), kept when it comes;
 //   - the job: install (MessageDownloadGame ... LicensesAccepted, the
@@ -46,7 +48,9 @@ import (
 // Timeouts, in seconds (hooks for tests: PLATYPUS_UBISOFT_T_<NAME>).
 var s1Defaults = map[string]float64{
 	"ATTACH":   180,  // the client's DevTools come up
-	"LOGIN":    30,   // the shell refreshing the saved session after attach
+	"LOGIN":    90,   // the shell refreshing the saved session after attach
+	"PING":     10,   // one ping of the page during the login, and the pause after it
+	"FROZEN":   45,   // no ping answered for this long: the page is stuck
 	"PASSAUTH": 240,  // QueryResultPassAuthenticate once it did (seen live: ~2 min)
 	"SWAP":     1.5,  // delay between the login and the swap
 	"STEP":     60,   // the client's reply to one install/uninstall/launch step
@@ -91,7 +95,7 @@ func (e s1Event) game() string {
 }
 
 type s1Item struct {
-	kind string // "event", "attached", "finishing", "closed", "terms", "cancel"
+	kind string // "event", "attached", "finishing", "closed", "terms", "cancel", "frozen"
 	ev   s1Event
 }
 
@@ -128,6 +132,10 @@ type s1Run struct {
 	refused bool
 
 	closed bool
+	// frozen: the page answered no ping any more. It can't be asked to quit.
+	frozen bool
+	// started: the client said it starts the launched game.
+	started bool
 	// playing holds the games between MessagePlayStart and MessagePlayEnd
 	// (a key is enough: none left means every game ended), true while their
 	// session runs.
@@ -414,7 +422,7 @@ func (r *s1Run) next(deadline time.Time) (s1Item, bool) {
 
 // s1Error is why a run's script stopped.
 type s1Error struct {
-	kind string // "closed", "canceled", "timeout", "login", "call", "user"
+	kind string // "closed", "canceled", "timeout", "frozen", "login", "call", "user"
 	msg  string // a localized message for "user"; the step otherwise
 }
 
@@ -439,6 +447,7 @@ func (r *s1Run) observe(ev s1Event) {
 			r.playing[g] = false
 		}
 		if g == r.launch {
+			r.started = true
 			setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), g))
 		}
 	case "MessagePlaySessionStarted":
@@ -463,8 +472,10 @@ func (r *s1Run) observe(ev s1Event) {
 			}
 			r.refused = r.refused && !was
 		}
+		// The label is for a core that never saw the game run: it tells
+		// the user why the launch failed.
 		if g == r.launch {
-			setLaunchStatus(r.launch, "idle", "")
+			setLaunchStatus(r.launch, "idle", tr("game_closed"))
 		}
 	case "MessagePlayEnd":
 		delete(r.playing, g)
@@ -472,7 +483,7 @@ func (r *s1Run) observe(ev s1Event) {
 			r.refused = false
 		}
 		if g == r.launch {
-			setLaunchStatus(r.launch, "idle", "")
+			setLaunchStatus(r.launch, "idle", tr("game_closed"))
 		}
 	case "QueryResultGetConnectGameStateInfo":
 		if n, err := keepGameStates(r.prefix, ev.field("myGamesMap")); err != nil {
@@ -518,6 +529,11 @@ func (r *s1Run) wait(timeout time.Duration, what string, done func(s1Item) bool,
 			return it, s1Fail("closed", what)
 		case "cancel":
 			return it, s1Fail("canceled", what)
+		case "frozen":
+			// A client that exited by itself has no page left to answer.
+			if !r.finishing.Load() {
+				return it, s1Fail("frozen", what)
+			}
 		case "event":
 			if side != nil {
 				side(it.ev)
@@ -550,13 +566,16 @@ func (r *s1Run) waitFor(timeout time.Duration, side func(s1Event), names ...stri
 // call sends one bridge request and waits for its result: the core answers
 // every call, within timeoutMs plus its own grace.
 func (r *s1Run) call(method string, params map[string]any) (json.RawMessage, error) {
+	return r.callFor(s1Timeout("CALL"), method, params)
+}
+
+func (r *s1Run) callFor(timeout time.Duration, method string, params map[string]any) (json.RawMessage, error) {
 	s1.Lock()
 	s1.seq++
 	id := "c" + strconv.Itoa(s1.seq)
 	ch := make(chan bridgeResult, 1)
 	s1.calls[id] = ch
 	s1.Unlock()
-	timeout := s1Timeout("CALL")
 	params["callId"], params["run"], params["timeoutMs"] = id, r.id, timeout.Milliseconds()
 	notify(method, params)
 	select {
@@ -596,6 +615,34 @@ func gameNumber(app string) any {
 		return n
 	}
 	return app
+}
+
+// signInForm is the observer's own event: Ubisoft's password form has been
+// on the page for a few seconds. The shell shows it when no saved session is
+// left, and then sends nothing the driver could read that from.
+const signInForm = "PlatypusSignInForm"
+
+// watchPage pings the page until stop closes, and says so once it froze: a
+// stuck renderer runs no script, while a page that waits for a slow client
+// still answers (even with an error). Only no answer at all counts.
+func (r *s1Run) watchPage(stop <-chan struct{}) {
+	ping := s1Timeout("PING")
+	last := time.Now()
+	for {
+		asked := time.Now()
+		_, err := r.callFor(ping, "client.bridgeCall", map[string]any{"function": "__pbAlive", "args": []any{}})
+		if err == nil || time.Since(asked) < ping {
+			last = time.Now()
+		} else if time.Since(last) >= s1Timeout("FROZEN") {
+			r.push(s1Item{kind: "frozen"})
+			return
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(max(0, ping-time.Since(asked))):
+		}
+	}
 }
 
 func (r *s1Run) drive() {
@@ -647,33 +694,32 @@ func (r *s1Run) login() error {
 	if r.launch != "" {
 		setLaunchStatus(r.launch, "updating", tr("status_signing_in"))
 	}
+	signedIn := make(chan struct{})
+	defer close(signedIn)
+	go r.watchPage(signedIn)
 	// The shell writes the refreshed session back
 	// (QueryResultSetSecureStorageItem) before the client's own product and
 	// ownership step, which took ~2 min in some live runs: past that write
-	// the session is good, so the result gets the longer PASSAUTH wait, and
-	// a client that still doesn't answer is a timeout, not "sign in again".
+	// the session is good, so the result gets the longer PASSAUTH wait.
 	// A stored item deleted before any was written back
-	// (QueryResultDeleteSecureStorageItem) is the expired session dropped.
+	// (QueryResultDeleteSecureStorageItem) is the expired session dropped,
+	// and the password form says there was none. A client that sends none of
+	// these stalled (a timeout, or frozen, sooner): that is no reason to
+	// send the user signing in again.
 	refreshed := false
-	timeout := s1Timeout("LOGIN")
+	timeout, step := s1Timeout("LOGIN"), stepSession
 	var it s1Item
 	for {
 		var err error
-		it, err = r.wait(timeout, "login", func(it s1Item) bool {
+		it, err = r.wait(timeout, step, func(it s1Item) bool {
 			switch it.ev.Name {
 			case "QueryResultPassAuthenticate":
 				return true
-			case "QueryResultSetSecureStorageItem", "QueryResultDeleteSecureStorageItem":
+			case "QueryResultSetSecureStorageItem", "QueryResultDeleteSecureStorageItem", signInForm:
 				return !refreshed
 			}
 			return false
 		}, nil)
-		if errKind(err) == "timeout" {
-			if refreshed {
-				return s1Fail("timeout", "QueryResultPassAuthenticate")
-			}
-			return s1Fail("login", "no sign-in result")
-		}
 		if err != nil {
 			return err
 		}
@@ -681,7 +727,7 @@ func (r *s1Run) login() error {
 			break
 		}
 		refreshed = true
-		timeout = s1Timeout("PASSAUTH")
+		timeout, step = s1Timeout("PASSAUTH"), stepPassAuth
 	}
 	if it.ev.Name != "QueryResultPassAuthenticate" || string(it.ev.field("myIsSuccess")) != "true" {
 		return s1Fail("login", it.ev.Name)
@@ -714,7 +760,21 @@ func (r *s1Run) refresh() error {
 	return nil
 }
 
-func noAnswer(what string) string { return fmt.Sprintf(tr("no_answer"), what) }
+// The two steps of the login, as the log names them: before and after the
+// shell wrote the session back.
+const (
+	stepSession  = "session refresh"
+	stepPassAuth = "QueryResultPassAuthenticate"
+)
+
+// noAnswer names the step the client stalled at: the message it never sent,
+// or the sign-in in plain words.
+func noAnswer(what string) string {
+	if what == stepSession || what == stepPassAuth {
+		what = tr("step_sign_in")
+	}
+	return fmt.Sprintf(tr("no_answer"), what)
+}
 
 // end turns a stopped script into the job's (or launch's) outcome.
 func (r *s1Run) end(err error) {
@@ -724,7 +784,11 @@ func (r *s1Run) end(err error) {
 	if kind == "call" && r.finishing.Load() {
 		kind = "closed" // no answer: the client was gone
 	}
-	logf("info", "stage 1 run "+r.id+": stopped ("+kind+")")
+	if kind == "timeout" || kind == "frozen" {
+		logf("info", "stage 1 run "+r.id+": stopped ("+kind+" at "+e.msg+")")
+	} else {
+		logf("info", "stage 1 run "+r.id+": stopped ("+kind+")")
+	}
 	if kind == "canceled" {
 		return // the core stopped the run and canceled the job
 	}
@@ -734,6 +798,12 @@ func (r *s1Run) end(err error) {
 		msg = tr("needs_login")
 	case "closed":
 		msg = tr("client_closed")
+		if r.started {
+			msg = tr("game_closed") // the client went with the game it was starting
+		}
+	case "frozen":
+		r.frozen = true
+		msg = noAnswer(e.msg)
 	case "user":
 		msg = e.msg
 	default:
@@ -780,6 +850,9 @@ func (r *s1Run) shutdown() s1Quit {
 	if r.closed {
 		return quitDone
 	}
+	if r.frozen && !r.finishing.Load() {
+		return r.stop() // the page would pass no MessageShutdown on
+	}
 	if !r.finishing.Load() {
 		if err := r.send("MessageShutdown", nil); err != nil {
 			logf("warning", "stage 1 run "+r.id+": MessageShutdown wasn't delivered")
@@ -809,9 +882,14 @@ func (r *s1Run) shutdown() s1Quit {
 			return quitRefused
 		}
 	}
+	return r.stop()
+}
+
+// stop ends a client that didn't quit through the core.
+func (r *s1Run) stop() s1Quit {
 	logf("warning", "stage 1 run "+r.id+": the client didn't quit; stopping it")
 	_, _ = r.call("client.bridgeStop", map[string]any{})
-	_, err = r.wait(s1Timeout("SHUTDOWN"), "stop", func(it s1Item) bool { return it.kind == "closed" }, nil)
+	_, err := r.wait(s1Timeout("SHUTDOWN"), "stop", func(it s1Item) bool { return it.kind == "closed" }, nil)
 	if r.closed = err == nil; r.closed {
 		return quitDone
 	}
@@ -1034,7 +1112,7 @@ func (r *s1Run) play() error {
 			if !ran {
 				return err
 			}
-			setLaunchStatus(app, "idle", "")
+			setLaunchStatus(app, "idle", tr("game_closed"))
 			return nil
 		}
 		bound, what = s1Timeout("GAME"), "MessagePlayEnd"

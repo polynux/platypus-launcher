@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -61,6 +62,7 @@ type fakeCore struct {
 	silent map[string]bool // __pbSend names the core never answers
 	leaves string          // the __pbSend name the client exits on, into its updater
 	stuck  bool            // a stop doesn't end the run
+	frozen bool            // the page answers nothing at all
 	runs   map[string]bool // runs closed by a stop
 }
 
@@ -113,6 +115,9 @@ func (fc *fakeCore) onNotify(method string, params json.RawMessage) {
 	_ = json.Unmarshal(params, &req)
 	switch method {
 	case "client.bridgeCall":
+		if fc.frozen {
+			return
+		}
 		if req.Function == "__pbSend" && len(req.Args) >= 2 {
 			var msg sentMsg
 			_ = json.Unmarshal(req.Args[0], &msg.Name)
@@ -290,6 +295,8 @@ func stage1Env(t *testing.T, extra map[string]string) (map[string]string, map[st
 		"PLATYPUS_UBISOFT_T_ATTACH":         "10",
 		"PLATYPUS_UBISOFT_T_LOGIN":          "3",
 		"PLATYPUS_UBISOFT_T_SWAP":           "0.05",
+		"PLATYPUS_UBISOFT_T_PING":           "0.2",
+		"PLATYPUS_UBISOFT_T_FROZEN":         "30",
 		"PLATYPUS_UBISOFT_T_STEP":           "4",
 		"PLATYPUS_UBISOFT_T_CALL":           "2",
 		"PLATYPUS_UBISOFT_T_GRACE":          "1",
@@ -509,7 +516,9 @@ func TestStage1NeedsLogin(t *testing.T) {
 		{"failed sign-in", "1", func(fc *fakeCore) {
 			fc.event("r1", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": false})
 		}},
-		{"no sign-in result", "1", func(fc *fakeCore) {}},
+		{"password form", "60", func(fc *fakeCore) {
+			fc.event("r1", "PlatypusSignInForm", nil)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": tc.login})
@@ -537,11 +546,12 @@ func TestStage1NeedsLogin(t *testing.T) {
 // Once the hidden shell wrote the refreshed session back
 // (QueryResultSetSecureStorageItem), the session is good: the client's own
 // product and ownership step after it took ~2 min in live runs (#217
-// slice D). The run waits for the sign-in result past the login timeout,
-// and a client that still never answers is a timeout, not "sign in again".
+// slice D). The run waits for the sign-in result past the login timeout, as
+// long as the page answers pings. A client that still never answers, or
+// whose page froze, stalled: that is never "sign in again".
 func TestStage1SlowSignIn(t *testing.T) {
 	t.Run("answers late", func(t *testing.T) {
-		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5", "PLATYPUS_UBISOFT_T_PASSAUTH": "10"})
+		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5", "PLATYPUS_UBISOFT_T_PASSAUTH": "10", "PLATYPUS_UBISOFT_T_FROZEN": "0.6"})
 		var ans plugins.InstallAnswer
 		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-slow"}, &ans)
 		fc.state("r1", "started", "install-slow")
@@ -575,15 +585,51 @@ func TestStage1SlowSignIn(t *testing.T) {
 		fc.waitSend("MessageShutdown")
 		fc.state("r1", "closed", "install-stuck")
 		msg := fc.jobError("install-stuck")
-		if strings.Contains(msg, "sign in again") || !strings.Contains(msg, "didn't answer") {
-			t.Fatalf("job error = %q, want the no-answer message, not the sign-in one", msg)
-		}
+		wantStalled(t, msg)
 	})
+	t.Run("never writes the session back", func(t *testing.T) {
+		sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5"})
+		var ans plugins.InstallAnswer
+		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-mute"}, &ans)
+		fc.state("r1", "started", "install-mute")
+		fc.state("r1", "attached", "install-mute")
+		fc.waitSend("MessageShutdown")
+		fc.state("r1", "closed", "install-mute")
+		wantStalled(t, fc.jobError("install-mute"))
+	})
+	for _, wrote := range []bool{false, true} {
+		t.Run("page freezes, session written back: "+strconv.FormatBool(wrote), func(t *testing.T) {
+			sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "60", "PLATYPUS_UBISOFT_T_PASSAUTH": "60",
+				"PLATYPUS_UBISOFT_T_FROZEN": "0.6", "PLATYPUS_UBISOFT_T_GRACE": "0.1"})
+			var ans plugins.InstallAnswer
+			call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-frozen"}, &ans)
+			fc.state("r1", "started", "install-frozen")
+			fc.state("r1", "attached", "install-frozen")
+			if wrote {
+				fc.event("r1", "QueryResultSetSecureStorageItem", nil)
+			}
+			fc.mu.Lock()
+			fc.frozen = true
+			fc.mu.Unlock()
+			wantStalled(t, fc.jobError("install-frozen")) // within 10 s, far under the timeouts
+			if _, stops := fc.counts(); stops != 1 || fc.sendCount("MessageShutdown") != 0 {
+				t.Errorf("stops = %d, sends = %v; want the frozen client stopped at once", stops, fc.sendNames())
+			}
+		})
+	}
+}
+
+// wantStalled wants the message of a client that stalled while signing in.
+func wantStalled(t *testing.T, msg string) {
+	t.Helper()
+	if strings.Contains(msg, "sign in again") || !strings.Contains(msg, "isn't answering: try again") || !strings.Contains(msg, "signing in") {
+		t.Fatalf("job error = %q, want the client that isn't answering, at the sign-in", msg)
+	}
 }
 
 // The French message names the card's action as the French UI does.
 func TestStage1NeedsLoginFrench(t *testing.T) {
-	sess, fc, _ := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5"})
+	sess, fc, _ := stage1Start(t, nil)
 	if err := sess.Notify("locale.changed", map[string]string{"locale": "fr-FR"}); err != nil {
 		t.Fatal(err)
 	}
@@ -591,6 +637,7 @@ func TestStage1NeedsLoginFrench(t *testing.T) {
 	call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-fr"}, &ans)
 	fc.state("r1", "started", "install-fr")
 	fc.state("r1", "attached", "install-fr")
+	fc.event("r1", "QueryResultDeleteSecureStorageItem", nil)
 	fc.waitSend("MessageShutdown")
 	fc.state("r1", "closed", "install-fr")
 	if msg := fc.jobError("install-fr"); !strings.Contains(msg, "« Ouvrir Ubisoft Connect »") || !strings.Contains(msg, "Extensions") {
@@ -741,6 +788,22 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 			t.Errorf("a client that quit was stopped")
 		}
 	})
+	// The game went before it had a session, with or without its client:
+	// the launch says so, not that the client closed.
+	for _, end := range []string{"the client says so", "the client goes too"} {
+		t.Run("game closed at startup, "+end, func(t *testing.T) {
+			sess, fc := start(t)
+			if end == "the client says so" {
+				fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 635})
+				fc.waitSend("MessageShutdown")
+			}
+			fc.state("r1", "closed", "")
+			waitFor(t, "why the launch failed", 5*time.Second, func() bool {
+				state, label := launchStatus(t, sess)
+				return state == "idle" && strings.Contains(label, "game closed or crashed")
+			})
+		})
+	}
 	t.Run("client says nothing", func(t *testing.T) {
 		_, fc := start(t)
 		fc.waitSend("MessageShutdown")
@@ -1189,7 +1252,7 @@ func TestStage1Timeouts(t *testing.T) {
 		var ans plugins.InstallAnswer
 		call(t, sess, "game.install", map[string]any{"id": "635", "jobId": "install-5"}, &ans)
 		fc.login("r1", "install-5")
-		if msg := fc.jobError("install-5"); !strings.Contains(msg, "didn't answer in time (MessageDownloadGame)") {
+		if msg := fc.jobError("install-5"); !strings.Contains(msg, "isn't answering: try again (it stalled at: MessageDownloadGame)") {
 			t.Fatalf("job error = %q, want the call timeout", msg)
 		}
 		if fc.sendCount("MessageShutdown") != 1 {
@@ -1204,7 +1267,7 @@ func TestStage1Timeouts(t *testing.T) {
 		fc.waitSend("MessageDownloadGame")
 		fc.waitSend("MessageShutdown")
 		fc.state("r1", "closed", "install-6")
-		if msg := fc.jobError("install-6"); !strings.Contains(msg, "(MessageDownloadSetupLanguageRequired)") {
+		if msg := fc.jobError("install-6"); !strings.Contains(msg, "(it stalled at: MessageDownloadSetupLanguageRequired)") {
 			t.Fatalf("job error = %q, want the step timeout", msg)
 		}
 	})

@@ -96,6 +96,25 @@ if (!window.__platypusUbi) {
     });
   }, 250);
   setTimeout(function () { clearInterval(poll); }, 120000);
+  // The driver's ping: a page that is stuck never answers it.
+  window.__pbAlive = function () { return 1; };
+  // Ubisoft's password form: the shell shows it (inside shadow roots) when
+  // no saved session is left, and tells the client nothing. Once it stayed
+  // for three looks, the plugin hears its name, and nothing of the form.
+  var hasPassword = function (root) {
+    if (root.querySelector('input[type=password]')) return true;
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) if (all[i].shadowRoot && hasPassword(all[i].shadowRoot)) return true;
+    return false;
+  };
+  var looks = 0;
+  var formPoll = setInterval(function () {
+    looks = hasPassword(document) ? looks + 1 : 0;
+    if (looks < 3) return;
+    clearInterval(formPoll);
+    emit('n', 'PlatypusSignInForm', null);
+  }, 1000);
+  setTimeout(function () { clearInterval(formPoll); }, 300000);
   // The plugin's own sends: queries get myQueryName and a dispatch id and
   // go with context 1, messages get myMessageName and context -1.
   window.__pbSend = function (name, obj, ctx) {

@@ -96,7 +96,9 @@ var locales = map[string]map[string]string{
 		"client_stuck": "Ubisoft Connect finished, but its hidden client " +
 			"doesn't stop: restart Platypus before you try anything else with it",
 		"client_closed":     "Ubisoft Connect closed before it finished",
-		"no_answer":         "Ubisoft Connect didn't answer in time (%s)",
+		"no_answer":         "Ubisoft Connect isn't answering: try again (it stalled at: %s)",
+		"step_sign_in":      "signing in",
+		"game_closed":       "The game closed or crashed while it was starting",
 		"no_space":          "Not enough disk space: the game needs %s, %s free",
 		"terms_timeout":     "The licence wasn't accepted in time",
 		"not_on_disk":       "Ubisoft Connect finished, but %s isn't installed on disk",
@@ -124,7 +126,9 @@ var locales = map[string]map[string]string{
 		"client_stuck": "Ubisoft Connect a terminé, mais son client caché " +
 			"ne s'arrête pas : redémarrez Platypus avant de vous en resservir",
 		"client_closed":     "Ubisoft Connect s'est fermé avant d'avoir terminé",
-		"no_answer":         "Ubisoft Connect n'a pas répondu à temps (%s)",
+		"no_answer":         "Ubisoft Connect ne répond pas : réessayez (étape bloquée : %s)",
+		"step_sign_in":      "connexion",
+		"game_closed":       "Le jeu s'est fermé ou a planté au démarrage",
 		"no_space":          "Pas assez d'espace disque : le jeu demande %s, %s libres",
 		"terms_timeout":     "La licence n'a pas été acceptée à temps",
 		"not_on_disk":       "Ubisoft Connect a terminé, mais %s n'est pas installé sur le disque",
