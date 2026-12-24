@@ -236,9 +236,11 @@ an existing method":
   a shader-cache toggle (§3), per-game flags. Core renders the form; the
   plugin persists under `PLATYPUS_PLUGIN_DATA`. No account writes. **S**.
 - `redeem.submit` (1.7, open via issue #11): key redemption at CM level is
-  the `ClientRegisterKey` path (SteamKit EMsg family) [inferred — verify
-  against SteamKit2 before building, **[LIVE]**]. Writes to the account:
-  needs explicit approval to live-test. **S**.
+  `Store.RegisterCDKey#1`, the service form of `ClientRegisterKey` (EMsg 743)
+  [src: SteamDatabase/Protobufs `steammessages_store.steamclient.proto`;
+  ArchiSteamFarm uses the same call]. Built in issue #202 against the fake CM
+  only, **[LIVE]** still open. Writes to the account: needs explicit approval
+  to live-test. **S**.
 
 Value: **medium** (settings is an enabler; redeem unblocks key buyers).
 

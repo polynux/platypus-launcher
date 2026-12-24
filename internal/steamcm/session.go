@@ -422,7 +422,7 @@ func (s *Session) Call(service string, body []byte, timeout time.Duration) ([]by
 				}
 				return nil, &CMError{
 					Msg:     "Steam rejected the request with " + EResultName(eresult) + errMsg,
-					EResult: eresult, Auth: tokenRejected(eresult),
+					EResult: eresult, Auth: tokenRejected(eresult), Body: msgBody,
 				}
 			}
 			return msgBody, nil

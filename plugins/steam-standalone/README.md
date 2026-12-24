@@ -113,6 +113,15 @@ docs are listed. The game page shows the placement with each listing.
 
 Subscribing and unsubscribing are account writes and aren't offered yet.
 
+## Redeem a code
+
+**Redeem a code** registers a Steam product code on your account
+(`Store.RegisterCDKey` over the CM). A refusal shows the reason: already owned,
+already used, not valid in your country, too many attempts. If Steam doesn't
+confirm, the message says to check your library before trying again, because
+the code may have been used. Wallet and gift card codes are refused here;
+redeem those on the Steam website. The code is never logged or stored.
+
 ## Steam Families
 
 Borrowed games list who they are shared by, and when several members lend

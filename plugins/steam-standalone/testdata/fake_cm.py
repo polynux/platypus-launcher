@@ -103,6 +103,12 @@ re-read on every auth poll so tests can approve mid-login):
                     the fake CDN as depot == appid (see fakesteam
                     BuildShader); depot keys and request codes come from the
                     download knobs below.
+  Key redemption (issue #202): Store.RegisterCDKey#1 answers from
+    redeem_codes {"<code>": {"detail": n, "status": n, "items": [name, ...],
+                    "error": text, "eresult": n (reply header, default 1),
+                    "no_receipt": true, "drop": true (close, no answer)}};
+                    an unknown code answers 14 (BadActivationCode). The log
+                    never records the code.
 # Downloads ride plain HTTP on localhost: the fake prints "http <port>" as
 # its second stdout line and serves /cloud/<appid>/<name>; url_host in the
 # ClientFileDownload reply points at it. Uploaded blocks ride the same
@@ -620,6 +626,11 @@ def serve_logged_in(conn, hdr, body, st):
         if target == "Shader.GetBucketManifest#1":
             serve_shader_bucket(conn, hdr, body, st, steamid, sessionid)
             continue
+        if target == "Store.RegisterCDKey#1":
+            if serve_register_cd_key(conn, hdr, body, st, steamid, sessionid):
+                continue
+            conn.close_frame()
+            return
         # Pushes scheduled for this call go out BEFORE the reply, so
         # they land between the client's request and the reply it waits
         # for (jobid_target matching must not lose them).
@@ -1267,6 +1278,33 @@ def serve_shader_bucket(conn, hdr, body, st, steamid, sessionid):
             + pb_int(3, entry.get("bucket", 7)))
     conn.send_frame(2, pack(EMSG_SERVICE_METHOD_RESPONSE,
                             content_hdr(steamid, sessionid, jobid), resp))
+
+
+def serve_register_cd_key(conn, hdr, body, st, steamid, sessionid):
+    """CStore_RegisterCDKey: request activation_code = 1,
+    is_request_from_client = 3; reply purchase_result_details = 1,
+    purchase_receipt_info = 2 {purchase_status = 3, error_string = 14,
+    line_items = 18 {line_item_description = 3}}. False = drop the
+    connection without answering."""
+    req = pb_parse(body)
+    code = req.get(1, [b""])[0].decode("utf-8", "replace")
+    entry = (st.get("redeem_codes") or {}).get(code)
+    record("redeem known=%d client=%d" % (entry is not None, req.get(3, [0])[0]))
+    entry = entry or {"detail": 14, "status": 2}
+    if entry.get("drop"):
+        return False
+    resp = pb_int(1, entry.get("detail", 0))
+    if not entry.get("no_receipt"):
+        receipt = pb_int(3, entry.get("status", 1))
+        if entry.get("error"):
+            receipt += pb_str(14, entry["error"])
+        for name in entry.get("items") or []:
+            receipt += pb_msg(18, pb_int(1, 77) + pb_str(3, name))
+        resp += pb_msg(2, receipt)
+    conn.send_frame(2, pack(EMSG_SERVICE_METHOD_RESPONSE,
+                            content_hdr(steamid, sessionid, hdr.get(10, [0])[0],
+                                        entry.get("eresult", 1)), resp))
+    return True
 
 
 # --- Cloud saves (Auto-Cloud listings + downloads, issue #6) -----------------
