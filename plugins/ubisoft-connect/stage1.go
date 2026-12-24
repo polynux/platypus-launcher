@@ -119,6 +119,12 @@ type s1Run struct {
 
 	// finishing: the client exited by itself, and what it left still runs.
 	finishing atomic.Bool
+	// stuck: nothing ended the run, not even the core's stop.
+	stuck atomic.Bool
+	// refused: the client refused to quit because a game runs, until every
+	// game it tracks ended (MessagePlayEnd). No stop goes through then,
+	// whether or not a game session was seen.
+	refused bool
 
 	closed bool
 	// playing holds the games between MessagePlayStart and MessagePlayEnd
@@ -302,6 +308,8 @@ func s1Busy() string {
 	for _, r := range s1.runs {
 		st, launch := s1.status[r.launch]
 		switch {
+		case r.stuck.Load():
+			return "client_stuck"
 		case r.finishing.Load():
 		case r.job != nil && s1.jobs[r.job.key] == r.job:
 			return "client_job"
@@ -450,6 +458,9 @@ func (r *s1Run) observe(ev s1Event) {
 		}
 	case "MessagePlayEnd":
 		delete(r.playing, g)
+		if len(r.playing) == 0 {
+			r.refused = false
+		}
 		if g == r.launch {
 			setLaunchStatus(r.launch, "idle", "")
 		}
@@ -773,10 +784,14 @@ func (r *s1Run) shutdown() s1Quit {
 	}
 	if err == nil {
 		logf("info", "stage 1 run "+r.id+": the client stays up while a game runs")
+		r.refused = true
 		return quitRefused
 	}
 	if errKind(err) == "canceled" {
 		return quitStuck // the core is stopping the run
+	}
+	if r.refused {
+		return quitRefused // its last word: a game runs
 	}
 	for _, session := range r.playing {
 		if session {
@@ -790,6 +805,7 @@ func (r *s1Run) shutdown() s1Quit {
 		return quitDone
 	}
 	logf("warning", "stage 1 run "+r.id+": the client is still up")
+	r.stuck.Store(true)
 	return quitStuck
 }
 

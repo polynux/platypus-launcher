@@ -985,8 +985,12 @@ func TestStage1ClientLeavesDuringACall(t *testing.T) {
 // An uninstall the client finished is done only once the client quit: with
 // a game running it waits for the game, and a client nothing stops fails it.
 func TestStage1JobWaitsForTheClientToQuit(t *testing.T) {
-	uninstalled := func(t *testing.T) *fakeCore {
-		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_SHUTDOWN": "0.5"})
+	uninstalled := func(t *testing.T, extra ...string) *fakeCore {
+		env := map[string]string{"PLATYPUS_UBISOFT_T_SHUTDOWN": "0.5"}
+		for i := 0; i+1 < len(extra); i += 2 {
+			env[extra[i]] = extra[i+1]
+		}
+		sess, fc, prefix := stage1Start(t, env)
 		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
 		call(t, sess, "game.uninstall", map[string]any{"id": "635", "jobId": "quit-1"}, nil)
 		fc.login("r1", "quit-1")
@@ -1024,6 +1028,23 @@ func TestStage1JobWaitsForTheClientToQuit(t *testing.T) {
 		if _, stops := fc.counts(); stops != 0 {
 			t.Error("the run was stopped while the client says a game runs")
 		}
+	})
+	// The client said a game runs, with no session seen: asked again once
+	// the game bound passed, its silence never turns into a stop.
+	t.Run("a game runs past the game bound", func(t *testing.T) {
+		fc := uninstalled(t, "PLATYPUS_UBISOFT_T_GAME", "1")
+		fc.event("r1", "MessageShutdownFailedGameRunning", nil)
+		waitFor(t, "the second MessageShutdown", 10*time.Second, func() bool { return fc.sendCount("MessageShutdown") >= 2 })
+		time.Sleep(time.Second) // past its shutdown timeout
+		if _, stops := fc.counts(); stops != 0 {
+			t.Fatal("the run was stopped while the client says a game runs")
+		}
+		if n := len(fc.jobNotes("job.done", "quit-1")) + len(fc.jobNotes("job.failed", "quit-1")); n != 0 {
+			t.Fatal("the job ended with its client still up")
+		}
+		fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 111})
+		fc.state("r1", "closed", "quit-1")
+		fc.waitJobNote("job.done", "quit-1")
 	})
 }
 
