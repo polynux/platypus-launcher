@@ -877,9 +877,10 @@ func (r *s1Run) uninstall() error {
 // sync) shuts the client down, unless it refuses because another game
 // still runs. So does a game that never gets a session, or a session's end
 // with no MessagePlayEnd, after a while (GAME): no idle client. The client
-// refuses then too if a game runs after all. myExeIndex is the first executable the client lists for the
-// game (kept with its library; 0 without it): the protocol has no per-game
-// launch choice to offer the others.
+// refuses then too if a game runs after all. myExeIndex is the first
+// executable the client lists for the game (kept with its library; 0
+// without it): the protocol has no per-game launch choice to offer the
+// others.
 func (r *s1Run) play() error {
 	app := r.launch
 	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": exeIndex(r.prefix, app),

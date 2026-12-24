@@ -85,8 +85,8 @@ func probeUserns(unshare string) error {
 // child, the helper, is PID 1 of fresh user, network, PID and mount
 // namespaces (see unshareFlags); pasta gives the network namespace
 // outbound network with no inbound forwards and only DNS to the host's
-// loopback (see dnsForward). Start returns once the client runs inside, or an error with
-// nothing left running.
+// loopback (see dnsForward). Start returns once the client runs inside, or
+// an error with nothing left running.
 func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
