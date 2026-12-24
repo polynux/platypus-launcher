@@ -179,6 +179,9 @@ func (a *App) backupCtx(game types.Game, steamID, gogID string, prefix savebacku
 	}
 	ctx := savebackup.NewContextFor(game, a.homeDir(), prefix)
 	ctx.SteamID, ctx.GogID = steamID, gogID
+	if a.settings != nil {
+		ctx.AddUserRoots(a.settings.GameSavePaths(game.ID))
+	}
 	return ctx
 }
 
@@ -230,12 +233,16 @@ func (a *App) backupGate(ctx context.Context, game types.Game, trigger string, a
 	}
 	// The backup takes every known save of the game, a superset of what the
 	// action deletes: simpler, and never less safe.
-	b, warned, skippedOut, unresolvedOut, err := svc.Backup(game, trigger, savebackup.BackupOptions{
+	b, warned, skipped, _, err := svc.Backup(game, trigger, savebackup.BackupOptions{
 		Prefix:    prefix,
 		UserPaths: userPaths, SteamID: steamID, GogID: gogID,
 	})
-	_ = skippedOut
-	_ = unresolvedOut
+	if skipped > 0 && a.jobs != nil {
+		// The uninstall or removal goes on: its job says what the backup lacks.
+		if j, ok := a.jobs.Holding(game.ID, jobs.KindUninstall, jobs.KindRemove); ok {
+			a.jobs.SetLeftover(j.ID, backupSkippedNote(skipped))
+		}
+	}
 	if errors.Is(err, savebackup.ErrNothingFound) {
 		// Known paths, nothing on disk: nothing to protect.
 		return types.SaveGate{}, nil
@@ -649,15 +656,19 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 	if a.settings != nil {
 		userPaths = a.settings.GameSavePaths(game.ID)
 	}
+	skipped := 0
 	prefix, err := a.gamePrefix(game)
 	if err == nil {
-		_, _, _, _, err = a.saveService().Backup(game, trigger, savebackup.BackupOptions{
+		_, _, skipped, _, err = a.saveService().Backup(game, trigger, savebackup.BackupOptions{
 			Prefix:    prefix,
 			UserPaths: userPaths, SteamID: steamID, GogID: gogID,
 		})
 	}
 	if errors.Is(err, savebackup.ErrNothingFound) {
 		err = fmt.Errorf("no save files of %s were found on disk; nothing was backed up", game.Title)
+		if skipped > 0 {
+			err = allSkippedError(skipped)
+		}
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -666,7 +677,28 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
 		return
 	}
+	if skipped > 0 {
+		a.jobs.SetLeftover(j.ID, backupSkippedNote(skipped))
+	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
+}
+
+// The wording below is matched by the UI to translate it (friendlyCoreError in
+// apps/ui/src/lib/plainError.ts).
+
+// backupSkippedNote is the job note about save files a backup left out.
+func backupSkippedNote(n int) string {
+	return fmt.Sprintf("the backup left out %d of the save files it found (links, or files Platypus can't read)", n)
+}
+
+// restoreSkippedNote is the job note about files a restore left out.
+func restoreSkippedNote(n int) string {
+	return fmt.Sprintf("the restore left out %d of the backup's files (outside the game's current save folders, or behind a link)", n)
+}
+
+// allSkippedError is a backup that found save files but could take none.
+func allSkippedError(n int) error {
+	return fmt.Errorf("nothing was backed up: all %d save files found are links or can't be read", n)
 }
 
 // startCoreRestore runs a restore job in its own goroutine.
@@ -721,12 +753,16 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		}
 		return err
 	}
-	if _, _, err := svc.Restore(game, j.Destination, rctx, safety); err != nil {
+	_, _, skipped, err := svc.Restore(game, j.Destination, rctx, safety)
+	if err != nil {
 		if ctx.Err() != nil {
 			return
 		}
 		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
 		return
+	}
+	if skipped > 0 {
+		a.jobs.SetLeftover(j.ID, restoreSkippedNote(skipped))
 	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
 }
@@ -769,13 +805,17 @@ func (a *App) backupAfterSession(game types.Game) {
 	if a.settings != nil {
 		userPaths = a.settings.GameSavePaths(game.ID)
 	}
+	skipped := 0
 	prefix, err := a.gamePrefix(game)
 	if err == nil {
-		_, _, _, _, err = a.saveService().Backup(game, triggerAfterSession, savebackup.BackupOptions{
+		_, _, skipped, _, err = a.saveService().Backup(game, triggerAfterSession, savebackup.BackupOptions{
 			Prefix:    prefix,
 			UserPaths: userPaths, SteamID: steamID, GogID: gogID,
 			Restoring: a.restoringBackup(game.ID),
 		})
+	}
+	if errors.Is(err, savebackup.ErrNothingFound) && skipped > 0 {
+		err = allSkippedError(skipped)
 	}
 	if err != nil && !errors.Is(err, savebackup.ErrNothingFound) {
 		a.host.Emit("backups", savebackup.Event{Kind: savebackup.EvFailed, GameID: game.ID, Trigger: triggerAfterSession, Message: err.Error()})

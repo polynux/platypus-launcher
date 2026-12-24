@@ -414,3 +414,164 @@ func TestAfterSessionBackupSparesQueuedRestore(t *testing.T) {
 		t.Errorf("backups = %+v, want the after-session one and %s", list, oldest)
 	}
 }
+
+// customSaves makes a save folder outside home, the prefix and the game
+// folder, holding slot.sav, and adds it to the game's save paths.
+func (e *versionsEnv) customSaves(t *testing.T, game types.Game, name string) (dir, save string) {
+	t.Helper()
+	dir = filepath.Join(t.TempDir(), name)
+	save = filepath.Join(dir, "deep", "slot.sav")
+	if err := os.MkdirAll(filepath.Dir(save), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(save, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(game.ID, []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	return dir, save
+}
+
+func (e *versionsEnv) backupNow(t *testing.T, game types.Game) (types.Job, types.SaveBackup) {
+	t.Helper()
+	j, err := e.a.CreateSaveBackup(game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j = e.waitJob(t, j.ID, jobs.StateDone)
+	return j, e.a.savebk.List(game.ID)[0]
+}
+
+// A save folder the user added anywhere on disk is backed up and restored to
+// the same place, also when its name holds glob characters.
+func TestCustomSaveFolderOutsideEveryRoot(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Saves", "Saves [old]"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := backupsEnv(t)
+			installed := e.installedTiny(t)
+			dir, save := e.customSaves(t, installed, name)
+			j, b := e.backupNow(t, installed)
+			if b.Files != 1 || b.Skipped != 0 || j.Leftover != "" {
+				t.Fatalf("backup = %+v, note %q; want 1 file and no note", b, j.Leftover)
+			}
+			// The whole folder is gone, as on a new disk.
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			pv, err := e.a.PreviewRestoreSaveBackup(installed, b.ID)
+			if err != nil || pv.Added != 1 || pv.Skipped != 0 {
+				t.Errorf("preview = %+v, %v; want 1 added", pv, err)
+			}
+			r, err := e.a.RestoreSaveBackup(installed, b.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if done := e.waitJob(t, r.ID, jobs.StateDone); done.Leftover != "" {
+				t.Errorf("restore note = %q, want none", done.Leftover)
+			}
+			if data, err := os.ReadFile(save); err != nil || string(data) != "v1" {
+				t.Errorf("restored = %q, %v; want v1", data, err)
+			}
+		})
+	}
+}
+
+// The archive's own roots never open a folder: once the user removes the
+// path, its files stay out, and a restore that placed nothing fails.
+func TestRestoreOutsideCurrentSettingsFails(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Saves")
+	_, b := e.backupNow(t, installed)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(installed.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	pv, err := e.a.PreviewRestoreSaveBackup(installed, b.ID)
+	if err != nil || pv.Files != 0 || pv.Skipped != 1 {
+		t.Errorf("preview = %+v, %v; want 1 skipped", pv, err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end := e.waitJobEnd(t, r.ID); end.State != jobs.StateFailed || !strings.Contains(end.Error, "nothing was restored") {
+		t.Errorf("job = %s %q, want failed: nothing was restored", end.State, end.Error)
+	}
+	if _, err := os.Stat(save); !os.IsNotExist(err) {
+		t.Errorf("the restore wrote outside the game's settings: %v", err)
+	}
+}
+
+// Files left out of a backup or a restore are counted on the job and the
+// backup version, never dropped silently.
+func TestSkippedSaveFilesAreReported(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Saves")
+	second := filepath.Join(dir, "second.sav")
+	if err := os.WriteFile(second, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(save, filepath.Join(dir, "link.sav")); err != nil {
+		t.Fatal(err)
+	}
+	// The same folder found twice still counts its link once.
+	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{dir, filepath.Join(dir, "*")}); err != nil {
+		t.Fatal(err)
+	}
+	j, b := e.backupNow(t, installed)
+	if b.Files != 2 || b.Skipped != 1 || !strings.Contains(j.Leftover, "left out 1 ") {
+		t.Fatalf("backup = %+v, note %q; want 2 files and 1 left out", b, j.Leftover)
+	}
+	// One destination is a link now: refused and reported, the other restored.
+	if err := os.Remove(second); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(save, second); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := e.waitJob(t, r.ID, jobs.StateDone); !strings.Contains(done.Leftover, "left out 1 ") {
+		t.Errorf("restore note = %q, want 1 left out", done.Leftover)
+	}
+}
+
+// Save files that are all links: the backup fails and says so, and an
+// uninstall carries the note.
+func TestOnlySkippedSaveFiles(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Saves")
+	if err := os.Rename(save, filepath.Join(filepath.Dir(dir), "slot.sav")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(filepath.Dir(dir), "slot.sav"), save); err != nil {
+		t.Fatal(err)
+	}
+	j, err := e.a.CreateSaveBackup(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end := e.waitJobEnd(t, j.ID); end.State != jobs.StateFailed || !strings.Contains(end.Error, "all 1 save files") {
+		t.Errorf("job = %s %q, want failed naming the skipped file", end.State, end.Error)
+	}
+	u, err := e.a.UninstallGame(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := e.waitJob(t, u.ID, jobs.StateDone); !strings.Contains(done.Leftover, "left out 1 ") {
+		t.Errorf("uninstall note = %q, want 1 left out", done.Leftover)
+	}
+}

@@ -200,7 +200,7 @@ export function SaveBackupsSection({ game, onNotify }: {
               <li key={b.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-white/[0.03] px-3 py-2">
                 <div className="min-w-0">
                   <div className="text-[12.5px] text-white/85">{formatTime(b.created_at)} · {b.trigger} · {formatBytes(b.size)}</div>
-                  <div className="font-mono text-[11.5px] text-white/50">{b.files} {t('gameSettings:maintenance.saveBackups.files')}</div>
+                  <div className="font-mono text-[11.5px] text-white/50">{b.files} {t('gameSettings:maintenance.saveBackups.files')}{b.skipped ? ` · ${t('gameSettings:maintenance.saveBackups.leftOut', { count: b.skipped })}` : ''}</div>
                 </div>
                 <div className="flex flex-none gap-2">
                   {confirmRestore === b.id ? (
@@ -213,6 +213,7 @@ export function SaveBackupsSection({ game, onNotify }: {
                             kept: restorePreview.kept,
                           })
                           : t('gameSettings:maintenance.saveBackups.restoreConfirm')}
+                        {restorePreview?.skipped ? ` ${t('gameSettings:maintenance.saveBackups.restoreLeftOut', { count: restorePreview.skipped })}` : ''}
                       </span>
                       <Button variant="ghost" size="sm" onClick={() => { setConfirmRestore(null); setRestorePreview(null); }}>{t('common:cancel')}</Button>
                       <Button variant="danger" size="sm" onClick={() => restore(b.id)}>{t('gameSettings:maintenance.saveBackups.restore')}</Button>

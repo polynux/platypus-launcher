@@ -357,7 +357,7 @@ func TestRoundTripDedupeRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := NewContextFor(game, home, Prefix{})
-	if _, _, err := svc.Restore(game, b3.ID, ctx, nil); err != nil {
+	if _, _, _, err := svc.Restore(game, b3.ID, ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(saves, "slot.sav"))
@@ -433,7 +433,7 @@ func TestZipSlipRefused(t *testing.T) {
 	// restore outright: rewrite the zip's metadata in place.
 	poison(t, filepath.Join(svc.backupsRoot(), "g", b.ID+".zip"))
 	ctx := NewContextFor(game, home, Prefix{})
-	if _, _, err := Restore(svc.backupsRoot(), "g", b.ID, ctx); err == nil {
+	if _, _, _, err := Restore(svc.backupsRoot(), "g", b.ID, ctx); err == nil {
 		t.Fatal("restore of a zip-slip backup succeeded, want refusal")
 	}
 	if _, err := os.Stat(filepath.Join(home, "evil.sav")); !os.IsNotExist(err) {
@@ -461,7 +461,7 @@ func TestBeforeRestoreBackupBlocks(t *testing.T) {
 	}
 	ctx := NewContextFor(game, home, Prefix{})
 	before, _ := os.ReadFile(filepath.Join(saves, "a.sav"))
-	if _, _, err := svc.Restore(game, b.ID, ctx, func() error {
+	if _, _, _, err := svc.Restore(game, b.ID, ctx, func() error {
 		return errTestSafety
 	}); err == nil || !strings.Contains(err.Error(), "before-restore") {
 		t.Fatalf("restore err = %v, want the before-restore block", err)
@@ -477,7 +477,7 @@ func TestBeforeRestoreBackupBlocks(t *testing.T) {
 	}
 	names := func() int { return len(ListBackups(svc.backupsRoot(), "g")) }
 	n0 := names()
-	if _, _, err := svc.Restore(game, b.ID, ctx, func() error {
+	if _, _, _, err := svc.Restore(game, b.ID, ctx, func() error {
 		_, _, _, _, err := svc.Backup(game, "before-restore", BackupOptions{UserPaths: []string{saves}})
 		return err
 	}); err != nil {
@@ -674,7 +674,7 @@ func TestRestoreFollowsAMovedInstallFolder(t *testing.T) {
 	}
 	game.InstallDir = newDir
 	ctx := NewContextFor(game, home, Prefix{})
-	if _, added, err := svc.Restore(game, b.ID, ctx, nil); err != nil || added != 1 {
+	if _, added, _, err := svc.Restore(game, b.ID, ctx, nil); err != nil || added != 1 {
 		t.Fatalf("restore added %d, %v; want 1 file", added, err)
 	}
 	if data, err := os.ReadFile(filepath.Join(newDir, "saves", "slot.sav")); err != nil || string(data) != "v1" {
