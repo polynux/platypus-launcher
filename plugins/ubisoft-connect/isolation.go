@@ -171,19 +171,29 @@ var dxvkDLLs = []string{"d3d9", "d3d10core", "d3d11", "dxgi"}
 
 // The Wine settings (§5 steps 2 and 2b, "Environment split"), prefix-wide
 // since the client's backend names no game executables: every process on
-// the DXVK DLLs Proton copied into the prefix, except the client itself,
-// the CEF subprocess without D3D and upc.exe on Wine's own d3d9/dxgi with
-// the GDI renderer. native,builtin rather than native alone: a prefix
+// the DXVK DLLs Proton copied into the prefix, except the client itself:
+// the CEF subprocess without D3D, and upc.exe on Wine's own d3d9/dxgi, both
+// with the GDI renderer. native,builtin rather than native alone: a prefix
 // without DXVK falls back to Wine's own d3d instead of failing to load it.
+//
+// The CEF subprocess keeps Wine's own dxgi: Chromium delay-loads it and
+// crashes on purpose when it's missing (HandleDelayLoadFailureCommon), so
+// disabling it killed each GPU process, six times over ~20 s, until
+// Chromium's last software fallback. A renderer that asked for its GPU
+// channel meanwhile retries without a pause, which starves its other tasks:
+// the page froze at 100% CPU and the sign-in never came (#217).
 func stage1Settings() []regSetting {
 	const app = `Software\Wine\AppDefaults\`
 	out := []regSetting{}
 	for _, dll := range dxvkDLLs {
 		out = append(out, regSetting{`Software\Wine\DllOverrides`, dll, "native,builtin"})
 	}
-	for _, dll := range []string{"d3d11", "dxgi", "d3d9", "d3d10core", "d3d12"} {
+	for _, dll := range []string{"d3d11", "d3d9", "d3d10core", "d3d12"} {
 		out = append(out, regSetting{app + `UplayWebCore.exe\DllOverrides`, dll, ""})
 	}
+	out = append(out,
+		regSetting{app + `UplayWebCore.exe\DllOverrides`, "dxgi", "builtin"},
+		regSetting{app + `UplayWebCore.exe\Direct3D`, "renderer", "gdi"})
 	for _, dll := range []string{"d3d9", "dxgi"} {
 		out = append(out, regSetting{app + `upc.exe\DllOverrides`, dll, "builtin"})
 	}

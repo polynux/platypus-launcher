@@ -105,8 +105,9 @@ func TestRegSetOverrides(t *testing.T) {
 }
 
 // The stage-1 settings, prefix-wide (no game names them): every process
-// on DXVK, the CEF subprocess without D3D, upc.exe on Wine's own d3d9/dxgi
-// and the GDI renderer. Golden: the file as Wine would read it back, and a
+// on DXVK, the CEF subprocess without D3D but with Wine's own dxgi (it was
+// disabled before, and an older prefix gets it back), upc.exe on Wine's own
+// d3d9/dxgi, both on the GDI renderer. Golden: the file as Wine would read it back, and a
 // second pass changes nothing.
 func TestStage1SettingsRoundTrip(t *testing.T) {
 	f, err := parseReg(sampleUserReg)
@@ -124,7 +125,7 @@ func TestStage1SettingsRoundTrip(t *testing.T) {
 `, `"d3d11"=""
 "Blob"=hex:01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,\
   16,17,18
-"dxgi"=""
+"dxgi"="builtin"
 "d3d9"=""
 "d3d10core"=""
 "d3d12"=""
@@ -135,6 +136,10 @@ func TestStage1SettingsRoundTrip(t *testing.T) {
 "d3d10core"="native,builtin"
 "d3d11"="native,builtin"
 "dxgi"="native,builtin"
+
+[Software\\Wine\\AppDefaults\\UplayWebCore.exe\\Direct3D] 1734100000
+#time=1db4d6b064b5000
+"renderer"="gdi"
 
 [Software\\Wine\\AppDefaults\\upc.exe\\DllOverrides] 1734100000
 #time=1db4d6b064b5000
@@ -157,6 +162,25 @@ func TestStage1SettingsRoundTrip(t *testing.T) {
 		if back.set(s, now) {
 			t.Errorf("second pass changed %+v", s)
 		}
+	}
+}
+
+// Chromium delay-loads dxgi.dll and crashes on purpose when it can't: the
+// CEF subprocess must never have it disabled (#217, the hidden client that
+// never signed in).
+func TestStage1NeverDisablesTheClientsDXGI(t *testing.T) {
+	found := false
+	for _, s := range stage1Settings() {
+		if s.name != "dxgi" || !strings.HasSuffix(s.key, `UplayWebCore.exe\DllOverrides`) {
+			continue
+		}
+		found = true
+		if s.value != "builtin" {
+			t.Errorf("UplayWebCore.exe dxgi = %q, want Wine's builtin", s.value)
+		}
+	}
+	if !found {
+		t.Error("UplayWebCore.exe has no dxgi setting: the prefix-wide DXVK one applies")
 	}
 }
 

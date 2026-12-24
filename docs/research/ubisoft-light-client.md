@@ -344,12 +344,21 @@ Keep Ubisoft's shell for the ~10–15 s login, hidden, then swap ConnectView to 
 
    Wine then maps libcef file-backed and shared across all CEF processes. upc.exe and `UplayWebCore.exe` run it unchanged.
 2. **Disable D3D for `UplayWebCore.exe` only**: under `HKCU\Software\Wine\AppDefaults\UplayWebCore.exe\DllOverrides`, set
-   `d3d11`, `dxgi`, `d3d9`, `d3d10core` and `d3d12` to `""` (disabled). The GPU process falls back to a software path.
+   `d3d11`, `d3d9`, `d3d10core` and `d3d12` to `""` (disabled), **`dxgi` to `builtin`**, and
+   `...\UplayWebCore.exe\Direct3D` `renderer` = `gdi`. The GPU process falls back to a software path.
+   - Never disable `dxgi` (this recipe did until 2026-12-24). Chromium delay-loads it and crashes on purpose when it can't
+     (`chrome::HandleDelayLoadFailureCommon`, exit code `0x80000003`). Each GPU process died that way, six times over ~20 s,
+     until Chromium's last software fallback.
+   - A renderer that asks for its GPU channel in that window gets none and asks again without a pause
+     (`blink::WidgetBase::RequestNewLayerTreeFrameSink` / `FinishRequestNewLayerTreeFrameSink`), which starves the main thread's
+     other tasks: the page stops answering DevTools, the "compositing is software now" notice never lands, and the login never
+     finishes. Whether a run hit it was a race. Found with the public symbols of this stock CEF build (135.0.20).
 2b. **Hide the GPU from upc.exe** whenever a real GPU is visible (always, when games run on the GPU):
     `HKCU\Software\Wine\AppDefaults\upc.exe\Direct3D`, value `renderer` = `gdi`.
     - Why: with NVIDIA OpenGL or Vulkan visible, upc.exe detects a hardware GPU and leaves the CEF GPU on. The D3D-off GPU
       process then falls back to software (`--use-gl=disabled`). The renderers started before the fallback loop at 100% CPU
-      (in libcef native code, not JS), before or during login. Login may never finish.
+      (in libcef native code, not JS), before or during login. Login may never finish. The loop's cause is the disabled
+      `dxgi` of step 2: hiding the GPU here only made it rarer.
     - With llvmpipe (the Xvfb runs), upc.exe turns the CEF GPU off itself, which is why earlier runs never hit this.
     - With `renderer=gdi`, upc.exe reports "WineD3D DirectDraw Emulation". Login, swap and idle are normal under the full
       GPU environment.
@@ -385,7 +394,7 @@ keep D3D DLLs out of the client's `WINEDLLOVERRIDES` and put each game's DXVK ov
 **Environment split (tested live).** Games inherit upc.exe's environment, so the client cannot keep a no-GPU environment.
 Give the whole tree GPU access and keep the client off the GPU per exe:
 - upc.exe: `Direct3D renderer=gdi`.
-- UplayWebCore.exe: D3D DLLs disabled.
+- UplayWebCore.exe: D3D DLLs disabled, Wine's builtin dxgi, `renderer=gdi`.
 - Each game exe: DXVK under `AppDefaults\<exe>\DllOverrides` (`d3d9`/`dxgi` = `native`; the prefix's DXVK DLLs are in
   `syswow64`). This worked under plain `wine`: POP.EXE loaded the syswow64 DXVK d3d9 on NVIDIA Vulkan.
   Override both the wrapper and the real exe.
@@ -645,7 +654,7 @@ UCDIR="$HOME/.cache/platypus-ubi-spike/prefix/drive_c/Program Files (x86)/Ubisof
 [ -f "$UCDIR/libcef.dll.orig-bypass" ] || cp -p "$UCDIR/libcef.dll" "$UCDIR/libcef.dll.orig-bypass"
 if [ "$PROXY" = 1 ]; then cp "$UCDIR/libcef.realigned.dll" "$UCDIR/libcef_orig.dll"; cp /tmp/ubi-bypass-opus/shim/libcef.dll "$UCDIR/libcef.dll"
 else cp "$UCDIR/libcef.realigned.dll" "$UCDIR/libcef.dll"; fi
-/tmp/ubi-bypass-opus/tools/nsx.sh bash -c 'K="HKCU\\Software\\Wine\\AppDefaults\\UplayWebCore.exe\\DllOverrides"; for d in d3d11 dxgi d3d9 d3d10core d3d12; do "$WINE" reg add "$K" /v $d /t REG_SZ /d "" /f >/dev/null; done; "$WINESERVER" -w'
+/tmp/ubi-bypass-opus/tools/nsx.sh bash -c 'K="HKCU\\Software\\Wine\\AppDefaults\\UplayWebCore.exe\\DllOverrides"; for d in d3d11 d3d9 d3d10core d3d12; do "$WINE" reg add "$K" /v $d /t REG_SZ /d "" /f >/dev/null; done; "$WINE" reg add "$K" /v dxgi /t REG_SZ /d builtin /f >/dev/null; "$WINESERVER" -w'
 echo applied
 ```
 

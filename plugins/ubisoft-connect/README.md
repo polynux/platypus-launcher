@@ -135,8 +135,10 @@ write, and the file as it was before the first edit kept as
 d3d9, d3d10core, d3d11 and dxgi on the DXVK DLLs Proton copied into
 `system32`/`syswow64` (`native,builtin`: no game exe names are known, and a
 prefix without DXVK falls back to Wine's d3d), with the client's own
-exceptions under `AppDefaults`: `UplayWebCore.exe` without D3D, `upc.exe` on
-Wine's builtin d3d9/dxgi and the GDI renderer; a log line names any DXVK
+exceptions under `AppDefaults`: `UplayWebCore.exe` without D3D but with Wine's
+builtin dxgi (Chromium crashes its GPU process when that DLL is missing, and
+the renderers then spin instead of signing in), `upc.exe` on Wine's builtin
+d3d9/dxgi, both on the GDI renderer; a log line names any DXVK
 DLL missing from the prefix — and `libcef.dll` realigned so Wine maps it instead of
 copying it (the stock DLL kept as `libcef.dll.platypus-stock`, re-realigned
 when the client replaced it, the stock one restored when realigning fails).
