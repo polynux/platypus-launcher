@@ -139,7 +139,7 @@ func TestManualUpdateIgnoresWindow(t *testing.T) {
 func TestWindowWakeRearms(t *testing.T) {
 	old := windowCheck
 	windowCheck = 15 * time.Millisecond
-	defer func() { windowCheck = old }()
+	t.Cleanup(func() { windowCheck = old }) // after the queue has stopped
 	b := &fakeBackend{size: plugins.InstallSize{DownloadBytes: 100, DiskBytes: 200}}
 	q, _ := newQueue(t, b)
 	// A one-minute window half an hour from now: the real clock is always
