@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,15 +40,23 @@ func (f *fakeBackend) cancels() int {
 	return len(f.canceled)
 }
 
-// waitIdle lets the queue finish the pass it is in: a second job only starts
+// waitIdle lets the queue finish the pass it is in: another job only starts
 // once the first one's pass is over.
 func waitIdle(t *testing.T, q *Queue, b *gatedBackend) {
 	t.Helper()
-	before := b.starts()
-	if _, err := q.Add(KindInstall, "echo", "p.echo.next", "next", "Next", t.TempDir()); err != nil {
+	next, err := q.Add(KindInstall, "echo", "p.echo.next", "next", "Next", t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
-	b.waitStarts(before+1, 5*time.Second)
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		b.mu.Lock()
+		started := slices.Contains(b.started, next.ID)
+		b.mu.Unlock()
+		if started {
+			return
+		}
+	}
+	t.Fatal("the next job never started")
 }
 
 // A job canceled or paused during its size check never starts.
