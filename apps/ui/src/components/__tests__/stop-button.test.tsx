@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PlayButton, FORCE_STOP_AFTER_MS } from '../PlayButton';
 import type { SessionEvent } from '../../types';
+import i18n from '../../lib/i18n';
 
 const ev = (state: SessionEvent['state']): SessionEvent => ({ game_id: 'g', state });
 
@@ -44,6 +45,16 @@ describe('PlayButton', () => {
     setup({ game_id: 'g', state: 'failed', message: "Steam finished its work but didn't start the game. Press Play again." });
     expect(screen.getByRole('status').textContent).toMatch(/press play again/i);
     expect(screen.getByRole('button', { name: /^play$/i })).toBeTruthy();
+  });
+
+  it('says in French that the client closed before the game', async () => {
+    await i18n.changeLanguage('fr');
+    try {
+      setup({ game_id: 'g', state: 'failed', message: 'Ubisoft Connect exited before it started the game.' });
+      expect(screen.getByRole('status').textContent).toMatch(/Ubisoft Connect s’est fermé avant de démarrer le jeu/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('running: Playing indicator and a Stop button that stops', () => {

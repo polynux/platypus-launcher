@@ -40,7 +40,9 @@ export function PlayButton(p: PlayButtonProps) {
   const clientProgress = clientStatus?.progress == null ? '' : ` ${Math.round(clientStatus.progress * 100)}%`;
   const failedMessage = p.session?.message?.includes("finished its work but didn't start the game")
     ? t('game:play.clientFinished', { client: p.session.message.split(' finished its work')[0] })
-    : p.session?.message;
+    : p.session?.message?.includes('exited before it started the game')
+      ? t('game:play.clientExited', { client: p.session.message.split(' exited before')[0] })
+      : p.session?.message;
   const [canForce, setCanForce] = useState(false);
   useEffect(() => {
     setCanForce(false);
