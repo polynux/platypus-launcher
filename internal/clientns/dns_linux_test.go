@@ -6,10 +6,21 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
+
+// noTmpfsEnv has the helper fail to cover the resolver's folder.
+const noTmpfsEnv = "PLATYPUS_TEST_NO_TMPFS"
+
+func init() {
+	if os.Getenv(noTmpfsEnv) != "" {
+		mountTmpfs = func(string) error { return syscall.EPERM }
+	}
+}
 
 func TestStubResolvConf(t *testing.T) {
 	for _, tc := range []struct {
@@ -40,6 +51,15 @@ func TestStubResolvConf(t *testing.T) {
 // a sandbox where the stub's port and the resolver's folder are the test's
 // (docs/testing.md).
 func TestIsolatedClientReachesAStubResolver(t *testing.T) {
+	t.Run("folder covered", func(t *testing.T) { testStubResolver(t, true) })
+	// The folder can't be covered: the file is, until the host replaces it.
+	t.Run("file covered", func(t *testing.T) {
+		t.Setenv(noTmpfsEnv, "1")
+		testStubResolver(t, false)
+	})
+}
+
+func testStubResolver(t *testing.T, covered bool) {
 	requireIsolation(t)
 	raw, _ := os.ReadFile(hostResolvConf)
 	if _, ok := stubResolvConf(string(raw)); !ok {
@@ -114,7 +134,7 @@ func TestIsolatedClientReachesAStubResolver(t *testing.T) {
 	if err := os.Rename(next, target); err != nil {
 		t.Fatal(err)
 	}
-	if strings.HasPrefix(target, "/run/") {
+	if covered && slices.Contains(resolverDirs, filepath.Dir(target)) {
 		if again := ask(); again.Answer != "answer to q" {
 			t.Errorf("once the host replaced its resolv.conf: %q, want the resolver's answer still", again.Answer)
 		}

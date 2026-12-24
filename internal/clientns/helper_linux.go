@@ -51,7 +51,7 @@ func HelperMain(args []string) int {
 		logf: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "isolation: "+format+"\n", args...) },
 	}
 	if len(args) == 2 && args[0] == resolvConfArg {
-		h.logf("the client's DNS: %v", mountResolvConf(args[1]))
+		h.logf("the client's DNS: %v", mountResolvConf(args[1], h.logf))
 		return 1
 	}
 	return h.run(os.Stdin)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -80,6 +81,14 @@ func writeStubResolvConf() (string, error) {
 	return f.Name(), nil
 }
 
+// resolverDirs are the folders a resolver keeps for its own files.
+var resolverDirs = []string{"/run/systemd/resolve", "/run/NetworkManager", "/run/resolvconf"}
+
+// mountTmpfs covers dir with an empty private folder (a variable for tests).
+var mountTmpfs = func(dir string) error {
+	return syscall.Mount("platypus", dir, "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, "mode=755,size=1m")
+}
+
 // mountResolvConf puts file in place of /etc/resolv.conf in the helper's
 // mount namespace, then runs the helper again without the capabilities
 // unshare kept for this (--keep-caps): neither it nor the client has any
@@ -87,30 +96,36 @@ func writeStubResolvConf() (string, error) {
 //
 // The host may replace its file by rename at any time (a VPN, a new Wi-Fi),
 // which takes a mount on that file away in every namespace. So when it is a
-// link into a resolver's own folder (/run/systemd/resolve,
-// /run/NetworkManager), a private folder holding file covers that one:
-// renames under it change nothing here. A plain file in /etc has no folder
-// to cover; watchDNS then says when the mount is gone.
-func mountResolvConf(file string) error {
+// link into a resolver's own folder (resolverDirs), a private folder holding
+// file covers that one: renames under it change nothing here. Any other
+// folder (/etc, say) holds more than that, and stays: the mount is then on
+// the file, like when the folder can't be covered, and watchDNS says when it
+// is gone.
+func mountResolvConf(file string, logf func(string, ...any)) error {
 	// The capabilities a new program gets are the calling thread's.
 	runtime.LockOSThread()
 	target, err := filepath.EvalSymlinks(hostResolvConf)
 	if err != nil {
 		return err
 	}
-	if dir := filepath.Dir(target); strings.HasPrefix(dir, "/run/") {
+	dir, covered := filepath.Dir(target), false
+	if slices.Contains(resolverDirs, dir) {
 		conf, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}
-		if err := syscall.Mount("platypus", dir, "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, "mode=755,size=1m"); err != nil {
-			return fmt.Errorf("mount %s: %w", dir, err)
-		}
-		if err := os.WriteFile(target, conf, 0o644); err != nil {
+		if err := mountTmpfs(dir); err != nil {
+			logf("can't cover %s (%v): the client loses its DNS if the host replaces %s", dir, err, target)
+		} else if err := os.WriteFile(target, conf, 0o644); err != nil {
 			return err
+		} else {
+			covered = true
 		}
-	} else if err := syscall.Mount(file, target, "", syscall.MS_BIND, ""); err != nil {
-		return fmt.Errorf("mount %s: %w", target, err)
+	}
+	if !covered {
+		if err := syscall.Mount(file, target, "", syscall.MS_BIND, ""); err != nil {
+			return fmt.Errorf("mount %s: %w", target, err)
+		}
 	}
 	const prCapAmbient, prCapAmbientClearAll = 47, 4
 	if _, _, errno := syscall.RawSyscall6(syscall.SYS_PRCTL, prCapAmbient, prCapAmbientClearAll, 0, 0, 0, 0); errno != 0 {
