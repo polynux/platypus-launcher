@@ -1,5 +1,7 @@
 // Minimize to tray while a game runs (issue #49): the pure logic behind the
 // shell's tray icon, kept free of Electron imports so node:test can drive it.
+// Closing the window while a game runs hides it the same way, whatever the
+// switch says: quitting would stop the game.
 //
 // Lifecycle decision: the tray icon exists only while the window is hidden
 // for a running game — not permanently while the switch is on. A permanent
@@ -105,11 +107,31 @@ export class TrayState {
     return this.running.size;
   }
 
+  /** A session event arrived: count the game at once, before any slow lookup. */
+  track(gameId: string, state: string): void {
+    if (gameId && isRunningState(state) && !this.running.has(gameId)) this.running.set(gameId, gameId);
+  }
+
+  /** Whether the game still runs, for a caller back from a slow lookup. */
+  isTracked(gameId: string): boolean {
+    return this.running.has(gameId);
+  }
+
+  /**
+   * The user closes the window: with a game running it hides (or minimizes
+   * without a tray) instead, whatever the switch says. 'none' lets it close,
+   * which quits; so does quitting on purpose.
+   */
+  onWindowClose(quitting: boolean): TrayWindowAction {
+    if (quitting || this.running.size === 0) return 'none';
+    return this.trayAvailable ? 'hide' : 'minimize';
+  }
+
   /** A session event arrived: remember the game, decide what the window does. */
   onSessionEvent(gameId: string, title: string, state: string): TrayWindowAction {
     if (!gameId) return 'none';
     if (isRunningState(state)) {
-      if (!this.running.has(gameId)) this.running.set(gameId, title || gameId);
+      this.running.set(gameId, title || gameId);
       // Only the transition from "nothing runs" to "a game runs" hides: a
       // second game's start while hidden must not re-hide (flicker) or
       // re-minimize (taskbar flash) the window.

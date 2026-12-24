@@ -212,8 +212,16 @@ change applies from the next launch.
   lock) shows a hidden window too (`restoreWindow` in
   `apps/desktop/src/tray.ts`: show, then restore, then focus — `restore()`
   alone never unhides a hidden window).
-- Closing the window (X) still quits, stopping games through the core's
-  shutdown; only session starts hide.
+- Closing the window (X) while a game runs hides it the same way, whatever
+  the switch says: same icon and menu, minimized where there is no tray, back
+  when the last game ends (`onWindowClose` in `apps/desktop/src/tray.ts`). A
+  game counts from its first session event, store-client launches included.
+  With no game running, closing quits.
+- Quitting on purpose (the tray's Quit, SIGTERM, SIGINT) always quits. The core
+  then stops the games it started like Stop does, all at once: SIGTERM, up to
+  6 s to save and exit, then SIGKILL. Games a store client owns keep running.
+  The shell waits up to 30 s for the core to finish (`CLOSE_GRACE_MS` in
+  `apps/desktop/src/core.ts`), more than the core's own limits together.
 
 ## Use less while hidden or unfocused (issue #49)
 
