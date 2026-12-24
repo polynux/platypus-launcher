@@ -76,6 +76,9 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 		if _, err := b.a.backupBeforeDelete(ctx, game, triggerUninstall, j.AllowNoSaves); err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err // canceled during the backup: delete nothing
+		}
 		return b.a.startInstallLike(ctx, j, installParams(j, nil))
 	case jobs.KindRemove:
 		return b.a.startCoreRemove(j) // core deletes; reports through the queue

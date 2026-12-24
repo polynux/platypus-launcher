@@ -160,6 +160,10 @@ type Queue struct {
 	cleanupAfter time.Duration
 	discarding   map[string]bool
 	cleanupWake  chan struct{}
+	// stopStart ends the context of the pass that is starting job starting,
+	// from its size check to the backend's answer.
+	starting  string
+	stopStart context.CancelFunc
 	// updateWindow holds queued updates until it opens (issue #207);
 	// windowTimer is the single wake-up scheduled for the next opening.
 	updateWindow settings.UpdateWindow
@@ -342,16 +346,40 @@ func (q *Queue) next(ctx context.Context) {
 	}
 	job.UpdatedAt = time.Now().UnixMilli()
 	snapshot := *job
+	passCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	q.starting, q.stopStart = snapshot.ID, stop
 	q.changed(true)
 	q.mu.Unlock()
 
-	if err := q.prepare(ctx, snapshot); err != nil {
+	if err := q.prepare(passCtx, snapshot); err != nil {
 		q.finish(snapshot.ID, StateFailed, err.Error())
 		return
 	}
-	startCtx, cancel := context.WithTimeout(ctx, startTimeoutFor(snapshot.Kind))
+	// Only this loop sets a job running, so a job that isn't running anymore
+	// was canceled, paused or ended meanwhile (and maybe queued again).
+	q.mu.Lock()
+	j := q.find(snapshot.ID)
+	running := j != nil && j.State == StateRunning
+	q.mu.Unlock()
+	if !running {
+		q.signal()
+		return
+	}
+	startCtx, cancel := context.WithTimeout(passCtx, startTimeoutFor(snapshot.Kind))
 	defer cancel()
-	if err := q.b.Start(startCtx, snapshot); err != nil {
+	err := q.b.Start(startCtx, snapshot)
+	q.mu.Lock()
+	q.starting, q.stopStart = "", nil
+	q.mu.Unlock()
+	if passCtx.Err() != nil && ctx.Err() == nil {
+		// Canceled or paused while starting: the backend may have been told
+		// to stop before it knew the job.
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_ = q.b.Cancel(cctx, snapshot)
+	}
+	if err != nil {
 		if errors.Is(err, plugins.ErrExited) {
 			q.PluginExited(snapshot.Source, err)
 			return
@@ -693,6 +721,7 @@ func (q *Queue) Cancel(ctx context.Context, id string) error {
 	j.CanceledAt, j.CleanedAt, j.Leftover = q.now().UnixMilli(), 0, ""
 	j.UpdatedAt = j.CanceledAt
 	ended := *j
+	q.abortStart(id)
 	q.changed(true)
 	onEnded := q.onEnded
 	q.mu.Unlock()
@@ -709,6 +738,14 @@ func (q *Queue) Cancel(ctx context.Context, id string) error {
 	q.signal()
 	q.wakeCleanup() // threshold 0 deletes right away
 	return nil
+}
+
+// abortStart ends the pass that is still starting job id, if there is one.
+// Callers hold q.mu.
+func (q *Queue) abortStart(id string) {
+	if q.stopStart != nil && q.starting == id {
+		q.stopStart()
+	}
 }
 
 // Pause stops a queued or running job and keeps all its data. The plugin is
@@ -728,6 +765,7 @@ func (q *Queue) Pause(ctx context.Context, id string) error {
 	}
 	j.State, j.Phase, j.Speed = StatePaused, "", 0
 	j.UpdatedAt = q.now().UnixMilli()
+	q.abortStart(id)
 	q.changed(true)
 	q.mu.Unlock()
 	if state == StateRunning {
