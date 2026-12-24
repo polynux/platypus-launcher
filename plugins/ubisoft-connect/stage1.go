@@ -134,6 +134,8 @@ type s1Run struct {
 	closed bool
 	// frozen: the page answered no ping any more. It can't be asked to quit.
 	frozen bool
+	// signedIn: the sign-in succeeded, so the page wasn't stuck after all.
+	signedIn bool
 	// started: the client said it starts the launched game.
 	started bool
 	// playing holds the games between MessagePlayStart and MessagePlayEnd
@@ -531,7 +533,7 @@ func (r *s1Run) wait(timeout time.Duration, what string, done func(s1Item) bool,
 			return it, s1Fail("canceled", what)
 		case "frozen":
 			// A client that exited by itself has no page left to answer.
-			if !r.finishing.Load() {
+			if !r.finishing.Load() && !r.signedIn {
 				return it, s1Fail("frozen", what)
 			}
 		case "event":
@@ -732,6 +734,7 @@ func (r *s1Run) login() error {
 	if it.ev.Name != "QueryResultPassAuthenticate" || string(it.ev.field("myIsSuccess")) != "true" {
 		return s1Fail("login", it.ev.Name)
 	}
+	r.signedIn = true
 	logf("info", "stage 1 run "+r.id+": signed in")
 	if _, err := r.wait(s1Timeout("SWAP"), "swap delay", func(s1Item) bool { return false }, nil); errKind(err) != "timeout" {
 		return err
