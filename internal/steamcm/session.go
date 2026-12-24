@@ -217,9 +217,12 @@ func (s *Session) logon(ctx context.Context, refreshToken string) error {
 		return &CMError{Msg: fmt.Sprintf("Steam CM connection dropped: %v", err)}
 	}
 	deadline := time.Now().Add(30 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
 	for {
 		if time.Now().After(deadline) {
-			return &CMError{Msg: "Steam didn't answer the CM logon within 30 seconds"}
+			return &CMError{Msg: "Steam didn't answer the CM logon in time"}
 		}
 		emsg, hdr, body, err := s.readOne(deadline)
 		if err != nil {

@@ -21,11 +21,13 @@ const (
 
 	// EResults, also used by the receipt's purchase_status.
 	eresultOK        = 1
+	eresultTimeout   = 16
 	eresultPending   = 22
 	eresultRateLimit = 84
-	// EPurchaseResultDetails that leave the outcome open.
+	// EPurchaseResultDetails; the first two leave the outcome open.
 	detailTimeout           = 4
 	detailDelayedCompletion = 66
+	detailRateLimited       = 53
 
 	redeemMinCall = 5 * time.Second
 )
@@ -72,7 +74,7 @@ func runRedeem(ctx context.Context, req request) error {
 // redeemVerdict reads the reply: "granted" with the titles, "refused" with
 // Steam's EPurchaseResultDetail (and its own message, when it sends one), or
 // "unconfirmed" when the code may have been used up: no clear refusal, or a
-// receipt that says pending or bought next to one. Steam can send the refusal
+// receipt that says pending, timed out or bought next to one. Steam can send the refusal
 // under a failed reply header, so the body counts first.
 func redeemVerdict(body []byte, callError error) (map[string]any, error) {
 	eresult := eresultOK
@@ -87,14 +89,21 @@ func redeemVerdict(body []byte, callError error) (map[string]any, error) {
 	m, _ := depot.Decode(body)
 	receipt, _ := depot.Decode(m.Bytes(2))
 	detail, status := int32(m.Int(1)), receipt.Int(3)
-	if detail != 0 && detail != detailTimeout && detail != detailDelayedCompletion &&
-		status != eresultOK && status != eresultPending {
+	granted := detail == 0 && eresult == eresultOK && status == eresultOK
+	open := detail == detailTimeout || detail == detailDelayedCompletion || eresult == eresultTimeout ||
+		status == eresultOK || status == eresultPending || status == eresultTimeout
+	switch {
+	case granted:
+	case open:
+		return map[string]any{"outcome": "unconfirmed"}, nil
+	case detail != 0:
 		return map[string]any{"outcome": "refused", "detail": detail, "message": string(receipt.Bytes(14))}, nil
-	}
-	if ce, ok := callErr("Steam store", callError).(cmErr); ok && (ce.auth || eresult == eresultRateLimit) {
-		return nil, ce // turned away at the door: login or rate limit
-	}
-	if detail != 0 || eresult != eresultOK || status != eresultOK {
+	case eresult == eresultRateLimit:
+		return map[string]any{"outcome": "refused", "detail": detailRateLimited}, nil
+	default:
+		if ce, ok := callErr("Steam store", callError).(cmErr); ok && ce.auth {
+			return nil, ce
+		}
 		return map[string]any{"outcome": "unconfirmed"}, nil
 	}
 	titles := []string{}

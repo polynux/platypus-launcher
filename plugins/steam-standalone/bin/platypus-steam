@@ -113,7 +113,7 @@ LOCALES = {
         "redeem_bad": "Steam ne reconnaît pas ce code. Vérifiez la saisie.",
         "redeem_used": "Ce code a déjà été utilisé.",
         "redeem_base": "Ce code nécessite le jeu de base, absent de votre bibliothèque Steam.",
-        "redeem_wallet": "Ce code semble être un code Porte-monnaie Steam ou de carte cadeau : utilisez-le sur le site de Steam.",
+        "redeem_wallet": "Ce code semble être un code de porte-monnaie ou de carte-cadeau Steam : utilisez-le sur le site de Steam.",
         "redeem_limit": "Trop de tentatives. Patientez avant de réessayer.",
         "redeem_other": "Steam a refusé le code (motif {detail}).",
     },

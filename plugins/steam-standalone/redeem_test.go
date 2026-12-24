@@ -88,8 +88,9 @@ func TestSteamRedeemRefusals(t *testing.T) {
 		{"EXPIRED", map[string]any{"detail": 14, "status": 2, "eresult": 27}, "doesn't recognise"},
 		// A reason the plugin has no text for: the store's own message, else the number.
 		{"STORE-TEXT", map[string]any{"detail": 44, "status": 2, "error": "Your account is locked."}, "Your account is locked."},
+		{"NEGATIVE", map[string]any{"detail": -1, "status": 2}, "reason -1"},
 		{"NUMBER", map[string]any{"detail": 44, "status": 2}, "44"},
-		{"HEADER-ONLY", map[string]any{"no_receipt": true, "eresult": 84}, "RateLimitExceeded"},
+		{"HEADER-ONLY", map[string]any{"no_receipt": true, "eresult": 84}, "Too many"},
 		{secretCode, map[string]any{"detail": 14, "status": 2}, "doesn't recognise"},
 	}
 	codes := map[string]any{}
@@ -153,6 +154,10 @@ func TestSteamRedeemOffline(t *testing.T) {
 	err := e.call("redeem.submit", map[string]any{"code": secretCode}, nil)
 	if err == nil || e.rpcCode(err) != -32000 || !strings.Contains(err.Error(), "wasn't sent") {
 		t.Fatalf("err = %v, want -32000 saying the code wasn't sent", err)
+	}
+	e.setCMState("logon_eresult", 27) // Expired
+	if got := e.rpcCode(e.call("redeem.submit", map[string]any{"code": secretCode}, nil)); got != -32001 {
+		t.Errorf("login refused at logon: code %d, want -32001", got)
 	}
 	e.noCodeOnDisk(secretCode)
 }
