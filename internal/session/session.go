@@ -74,8 +74,8 @@ type entry struct {
 	cmd            *exec.Cmd
 	state          string
 	pid            int
-	message        string
-	note           string // see Note
+	message        types.Notice
+	note           types.Notice // see Note
 	noteTold       bool
 	clientStatus   *types.ClientStatus
 	clientStatusFn func(time.Time) (*types.ClientStatus, error)
@@ -156,7 +156,9 @@ func (t *Tracker) Snapshot() []types.SessionEvent {
 			GameID:       gameID,
 			State:        e.state,
 			PID:          e.pid,
-			Message:      e.message,
+			Message:      e.message.Message,
+			Code:         e.message.Code,
+			Params:       e.message.Params,
 			ClientStatus: status,
 		})
 	}
@@ -217,7 +219,7 @@ func (t *Tracker) setRunning(gameID string, pid int) (stopping bool) {
 }
 
 // setMessage updates the stored message for a tracked game.
-func (t *Tracker) setMessage(gameID, message string) {
+func (t *Tracker) setMessage(gameID string, message types.Notice) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if e, ok := t.active[gameID]; ok {
@@ -228,7 +230,7 @@ func (t *Tracker) setMessage(gameID, message string) {
 // Note leaves message on a game a store client runs, or is about to, for as
 // long as it runs. WatchClient tells it with a second "running" event: the
 // message it carries, which a start never does, says it is no other start.
-func (t *Tracker) Note(gameID, message string) {
+func (t *Tracker) Note(gameID string, message types.Notice) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if e, ok := t.active[gameID]; ok {
@@ -239,12 +241,12 @@ func (t *Tracker) Note(gameID, message string) {
 	}
 }
 
-// takeNote is a running game's note, once, or "".
-func (t *Tracker) takeNote(e *entry) string {
+// takeNote is a running game's note, once, or an empty one.
+func (t *Tracker) takeNote(e *entry) types.Notice {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if e.note == "" || e.noteTold || e.stopping {
-		return ""
+	if e.note.Message == "" || e.noteTold || e.stopping {
+		return types.Notice{}
 	}
 	e.noteTold = true
 	return e.note
@@ -298,9 +300,9 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 	}
 	delete(t.clientCrashed, gameID)
 	t.mu.Unlock()
-	msg := "Waiting for " + client + " to start the game"
-	t.setMessage(gameID, msg)
-	t.emit(types.SessionEvent{GameID: gameID, State: "starting", Message: msg})
+	waiting := clientNotice("session.clientWaiting", client, "Waiting for "+client+" to start the game")
+	t.setMessage(gameID, waiting)
+	t.emit(noticeEvent(gameID, "starting", 0, waiting))
 	go func() {
 		defer t.clearEntry(gameID, e)
 		deadline := time.Now().Add(startTimeout)
@@ -312,7 +314,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 		// giveUp ends a launch whose game never appeared. A client run tied
 		// to it ends too (nothing else would stop it), and its last status
 		// says why better than message. A stop already ended the run.
-		giveUp := func(message string) {
+		giveUp := func(message types.Notice) {
 			if t.userStopped(e) {
 				t.emit(types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
 				return
@@ -320,12 +322,12 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			if e.runGiveUp != nil {
 				if e.clientStatusFn != nil {
 					if st, err := e.clientStatusFn(asked); err == nil && st != nil && st.State == "idle" && st.Label != "" {
-						message = st.Label
+						message = types.Notice{Message: st.Label}
 					}
 				}
 				go e.runGiveUp()
 			}
-			t.emit(types.SessionEvent{GameID: gameID, State: "failed", Message: message})
+			t.emit(noticeEvent(gameID, "failed", 0, message))
 		}
 		for pid == 0 {
 			if pid = find(); pid != 0 {
@@ -335,7 +337,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			case <-e.runExited:
 				// The client run ended before the game appeared: nothing
 				// will start it now.
-				giveUp(client + " exited before it started the game.")
+				giveUp(clientNotice("session.clientExited", client, client+" exited before it started the game."))
 				return
 			default:
 			}
@@ -385,11 +387,11 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 				}
 			}
 			if worked && !idleSince.IsZero() && time.Since(idleSince) >= t.idleGrace {
-				giveUp(client + " finished its work but didn't start the game. Press Play again.")
+				giveUp(clientNotice("session.clientFinished", client, client+" finished its work but didn't start the game. Press Play again."))
 				return
 			}
 			if time.Now().After(deadline) {
-				giveUp(client + " never started the game. Check the " + client + " window for an update, a prompt or an error.")
+				giveUp(clientNotice("session.clientNeverStarted", client, client+" never started the game. Check the "+client+" window for an update, a prompt or an error."))
 				return
 			}
 			time.Sleep(t.pollEvery)
@@ -403,8 +405,8 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			t.emit(types.SessionEvent{GameID: gameID, State: "running", PID: pid})
 		}
 		for find() != 0 {
-			if note := t.takeNote(e); note != "" {
-				t.emit(types.SessionEvent{GameID: gameID, State: "running", PID: pid, Message: note})
+			if note := t.takeNote(e); note.Message != "" {
+				t.emit(noticeEvent(gameID, "running", pid, note))
 			}
 			time.Sleep(pollEvery)
 		}
@@ -425,6 +427,15 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 		}
 	}()
 	return true
+}
+
+// clientNotice is a coded sentence about a store client.
+func clientNotice(code, client, message string) types.Notice {
+	return types.Notice{Message: message, Code: code, Params: map[string]string{"client": client}}
+}
+
+func noticeEvent(gameID, state string, pid int, n types.Notice) types.SessionEvent {
+	return types.SessionEvent{GameID: gameID, State: state, PID: pid, Message: n.Message, Code: n.Code, Params: n.Params}
 }
 
 func clientStatusChanged(previous, current *types.ClientStatus) bool {

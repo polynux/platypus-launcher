@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/platform"
 	"platypus/internal/plugins"
@@ -340,7 +341,7 @@ func (q *Queue) next(ctx context.Context) {
 	job.State = StateRunning
 	job.Attempts++
 	job.Starts++
-	job.Error = ""
+	job.Error, job.ErrorCode, job.ErrorParams = "", "", nil
 	if job.Phase == "" {
 		job.Phase = "starting"
 	}
@@ -350,7 +351,7 @@ func (q *Queue) next(ctx context.Context) {
 	q.mu.Unlock()
 
 	if err := q.prepare(ctx, snapshot); err != nil {
-		q.finish(snapshot.ID, StateFailed, err.Error())
+		q.fail(snapshot.ID, err)
 		return
 	}
 	startCtx, cancel := context.WithTimeout(ctx, startTimeoutFor(snapshot.Kind))
@@ -360,7 +361,7 @@ func (q *Queue) next(ctx context.Context) {
 			q.PluginExited(snapshot.Source, err)
 			return
 		}
-		q.finish(snapshot.ID, StateFailed, err.Error())
+		q.fail(snapshot.ID, err)
 	}
 }
 
@@ -1084,7 +1085,15 @@ func (q *Queue) finishFrom(source, id, state, msg string) (types.Job, bool) {
 	return snapshot, ok
 }
 
-func (q *Queue) finish(id, state, msg string) {
+// fail ends a running job with err; a coded error keeps its code and
+// params, so the UI can translate it.
+func (q *Queue) fail(id string, err error) {
+	q.finishCoded(id, StateFailed, err.Error(), apperr.CodeOf(err), apperr.ParamsOf(err))
+}
+
+func (q *Queue) finish(id, state, msg string) { q.finishCoded(id, state, msg, "", nil) }
+
+func (q *Queue) finishCoded(id, state, msg, code string, params map[string]string) {
 	if state == StateFailed {
 		// A failed install leaves no empty folder behind. The job still
 		// holds the game here: no other start can be using it.
@@ -1095,6 +1104,7 @@ func (q *Queue) finish(id, state, msg string) {
 	var ended *types.Job
 	if j := q.find(id); j != nil && j.State == StateRunning {
 		end(j, state, msg)
+		j.ErrorCode, j.ErrorParams = code, params
 		snapshot := *j
 		ended = &snapshot
 	}

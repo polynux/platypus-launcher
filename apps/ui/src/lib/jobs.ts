@@ -1,4 +1,5 @@
 import type { Game, Job } from '../types';
+import { codedText } from './coreError';
 
 /** Optimistic library update applied the moment a job reaches `done`,
  *  before the slower rescan reconciles (FE-4). Install/update mark the
@@ -25,6 +26,23 @@ export function optimisticGamesAfterJob(games: Game[], job: Job): Game[] {
     return touched ? next : games;
   }
   return games;
+}
+
+/** A job whose core error reads in the UI's language (plugins send their own
+ *  text, which stays as it is). */
+export function localizedJob(job: Job): Job {
+  return job.error && job.error_code ? { ...job, error: codedText(job.error, job.error_code, job.error_params) } : job;
+}
+
+/** The job a game shows: the active one, else its last failure, until a later
+ *  job for the game succeeds (a save backup or restore says nothing about it). */
+export function gameJob(jobs: Job[], gameId: string): Job | undefined {
+  const own = jobs.filter((j) => j.game_id === gameId);
+  const active = own.find((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused');
+  if (active) return active;
+  const ended = own.filter((j) => j.state === 'failed' || (j.state === 'done' && j.kind !== 'backup' && j.kind !== 'restore')).sort((a, b) => a.updated_at - b.updated_at);
+  const last = ended[ended.length - 1];
+  return last?.state === 'failed' ? last : undefined;
 }
 
 /** Jobs that count as "finished" for Clear finished (FE-9). */

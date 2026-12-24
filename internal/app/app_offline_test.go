@@ -142,7 +142,7 @@ func TestLaunchEchoGameWhileOffline(t *testing.T) {
 		t.Fatalf("echo launch while offline: %v", err)
 	}
 	t.Cleanup(func() { _ = a.sessions.Stop(g.ID, true) })
-	if !strings.Contains(msg, "cloud saves not checked: offline") {
+	if !strings.Contains(msg.Message, "cloud saves not checked: offline") {
 		t.Fatalf("launch note = %q, want the offline note", msg)
 	}
 	if n := hits.Load(); n != 0 {

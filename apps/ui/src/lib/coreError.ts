@@ -32,13 +32,16 @@ export function coreErrorDataOf(e: unknown): CoreErrorData | null {
   return params === undefined ? { code } : { code, params };
 }
 
+/** A sentence the core wrote, as display text: the catalog entry for its code
+ *  (session events, launch notices, job errors), its own text otherwise. */
+export function codedText(message: string, code?: string, params?: Record<string, string>): string {
+  return code && i18n.exists(`errors:${code}`) ? i18n.t(`errors:${code}`, params ?? {}) : message;
+}
+
 /** A core error as display text: the catalog entry for a coded error, the
  *  English message for anything else (plain errors, unknown codes). */
 export function coreErrMsg(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e);
   const data = coreErrorDataOf(e);
-  if (data && i18n.exists(`errors:${data.code}`)) {
-    return i18n.t(`errors:${data.code}`, data.params ?? {});
-  }
-  return message;
+  return codedText(message, data?.code, data?.params);
 }

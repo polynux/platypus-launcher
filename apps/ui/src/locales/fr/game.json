@@ -51,9 +51,6 @@
       "launching": "démarrage du jeu",
       "signin": "En attente de vous dans {{client}}"
     },
-    "clientFinished": "{{client}} a terminé son travail sans démarrer le jeu. Relancez-le avec Jouer.",
-    "clientUnfollowed": "L’extension {{client}} s’est arrêtée : Platypus ne peut plus savoir quand le jeu se termine. Une fois le jeu quitté, cliquez sur Arrêter.",
-    "clientExited": "{{client}} s’est fermé avant de démarrer le jeu. Relancez-le avec Jouer.",
     "clientSetup": {
       "setUp": "Configurer {{client}}",
       "settingUp": "Configuration de {{client}} en cours…",

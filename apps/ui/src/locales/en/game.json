@@ -51,9 +51,6 @@
       "launching": "starting the game",
       "signin": "Waiting for you in {{client}}"
     },
-    "clientFinished": "{{client}} finished its work but didn’t start the game. Press Play again.",
-    "clientUnfollowed": "The {{client}} plugin stopped, so Platypus can’t tell when the game ends. Press Stop once you’ve quit it.",
-    "clientExited": "{{client}} closed before it started the game. Press Play again.",
     "clientSetup": {
       "setUp": "Set up {{client}}",
       "settingUp": "Setting up {{client}}…",

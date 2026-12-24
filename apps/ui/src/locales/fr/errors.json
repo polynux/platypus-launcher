@@ -335,5 +335,17 @@
   "theme": {
     "unknown": "Aucun thème ne s'appelle {{theme}}.",
     "unusable": "Le thème {{theme}} n'est pas utilisable. Consultez ses avertissements dans les paramètres."
+  },
+  "session": {
+    "clientWaiting": "En attente de {{client}} pour démarrer le jeu",
+    "clientExited": "{{client}} s’est fermé avant de démarrer le jeu. Relancez-le avec Jouer.",
+    "clientFinished": "{{client}} a terminé son travail sans démarrer le jeu. Relancez-le avec Jouer.",
+    "clientNeverStarted": "{{client}} n’a jamais démarré le jeu. Regardez dans sa fenêtre s’il y a une mise à jour, une demande ou une erreur.",
+    "unfollowed": "L’extension {{client}} s’est arrêtée : Platypus ne peut plus savoir quand le jeu se termine. Une fois le jeu quitté, cliquez sur Arrêter."
+  },
+  "launch": {
+    "asked": "{{client}} démarre {{title}}",
+    "started": "{{title}} démarré (PID {{pid}})",
+    "startedNote": "{{title}} démarré (PID {{pid}}) · {{note}}"
   }
 }

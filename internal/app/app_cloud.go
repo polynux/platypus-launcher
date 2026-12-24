@@ -330,7 +330,7 @@ func (a *App) CancelCloudSync(gameID string) bool {
 // after a conflict the user will settle later, an unreachable store, or the
 // store client running. prompt is the prompt being answered; confirming an
 // unreachable store lets `auto` mode stop asking.
-func (a *App) LaunchGameAnyway(game types.Game, prompt string) (string, error) {
+func (a *App) LaunchGameAnyway(game types.Game, prompt string) (types.Notice, error) {
 	if g, ok := a.cloudGame(game); ok && prompt == types.CloudPromptOffline {
 		a.cloud.Confirm(g.ID)
 	}
@@ -339,28 +339,28 @@ func (a *App) LaunchGameAnyway(game types.Game, prompt string) (string, error) {
 
 // LaunchGameViaClient starts the game through the store's own client, which
 // then syncs its saves itself ("Launch through Steam").
-func (a *App) LaunchGameViaClient(game types.Game) (string, error) {
+func (a *App) LaunchGameViaClient(game types.Game) (types.Notice, error) {
 	unlock := a.lockGame(game.ID)
 	defer unlock()
 	if a.isRunning(game.ID) {
-		return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
 	}
 	if err := a.heldByJob(game); err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	s, ok := a.stores.Get(sourceOf(game))
 	cl, isCl := s.(stores.ClientLauncher)
 	if !ok || !isCl {
-		return "", apperr.New("game.noClientLaunch", fmt.Sprintf("%s can't be started through a store client", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.noClientLaunch", fmt.Sprintf("%s can't be started through a store client", game.Title), map[string]string{"title": game.Title})
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, launchTimeout)
 	defer cancel()
 	launch, err := cl.LaunchViaClient(ctx, game)
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	if len(launch.Command) == 0 {
-		return "", apperr.New("game.noCommand", fmt.Sprintf("%s returned no command", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.noCommand", fmt.Sprintf("%s returned no command", game.Title), map[string]string{"title": game.Title})
 	}
 	cmd := exec.Command(launch.Command[0], launch.Command[1:]...)
 	cmd.Env = os.Environ()

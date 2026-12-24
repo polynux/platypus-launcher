@@ -335,5 +335,17 @@
   "theme": {
     "unknown": "There's no theme called {{theme}}.",
     "unusable": "The theme {{theme}} can't be used. Check its warnings in Settings."
+  },
+  "session": {
+    "clientWaiting": "Waiting for {{client}} to start the game",
+    "clientExited": "{{client}} closed before it started the game. Press Play again.",
+    "clientFinished": "{{client}} finished its work but didn’t start the game. Press Play again.",
+    "clientNeverStarted": "{{client}} never started the game. Check its window for an update, a prompt or an error.",
+    "unfollowed": "The {{client}} plugin stopped, so Platypus can’t tell when the game ends. Press Stop once you’ve quit it."
+  },
+  "launch": {
+    "asked": "Asked {{client}} to start {{title}}",
+    "started": "Started {{title}} (PID {{pid}})",
+    "startedNote": "Started {{title}} (PID {{pid}}) · {{note}}"
   }
 }

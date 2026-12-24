@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"platypus/internal/apperr"
 	"platypus/internal/types"
 )
 
@@ -54,11 +55,39 @@ func TestFailedInstallDropsItsEmptyFolder(t *testing.T) {
 	}
 }
 
+// A coded core error keeps its code and params on the job, so the UI can
+// translate it; a retry drops them with the text.
+func TestFailedJobKeepsTheErrorCode(t *testing.T) {
+	b := &landingBackend{err: apperr.New("savebackup.noPaths", "Platypus knows no save paths for Game", map[string]string{"title": "Game"})}
+	q, _ := newQueue(t, b)
+	j, err := q.Add(KindUninstall, "p", "p.p.1", "1", "Game", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := waitState(t, q, j.ID, StateFailed)
+	if got.Error == "" || got.ErrorCode != "savebackup.noPaths" || got.ErrorParams["title"] != "Game" {
+		t.Fatalf("job = %q %q %v, want the coded error", got.Error, got.ErrorCode, got.ErrorParams)
+	}
+	b.setErr(nil)
+	if err := q.Retry(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitState(t, q, j.ID, StateRunning); got.ErrorCode != "" || got.ErrorParams != nil {
+		t.Errorf("a retried job keeps %q %v", got.ErrorCode, got.ErrorParams)
+	}
+}
+
 // landingBackend's Start puts something in the install folder, then fails.
 type landingBackend struct {
 	fakeBackend
 	land func(dir string) error
 	err  error
+}
+
+func (b *landingBackend) setErr(err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.err = err
 }
 
 func (b *landingBackend) Start(ctx context.Context, j types.Job) error {

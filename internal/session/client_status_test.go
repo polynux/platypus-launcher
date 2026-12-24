@@ -198,14 +198,14 @@ func TestNoteReachesTheRunningGame(t *testing.T) {
 			t.Fatal("WatchClient refused launch")
 		}
 		if early {
-			tr.Note("noted", "press Stop")
+			tr.Note("noted", types.Notice{Message: "press Stop", Code: "session.unfollowed"})
 		}
 		pid.Store(322170)
 		if ev := rec.waitState(t, "running", 5*time.Second); ev.Message != "" {
 			t.Fatalf("early %v: the start says %q", early, ev.Message)
 		}
 		if !early {
-			tr.Note("noted", "press Stop")
+			tr.Note("noted", types.Notice{Message: "press Stop", Code: "session.unfollowed"})
 		}
 		if ev := rec.waitState(t, "running", 5*time.Second); ev.Message != "press Stop" || ev.PID != 322170 {
 			t.Fatalf("early %v: running = %+v, want the note", early, ev)

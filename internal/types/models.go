@@ -726,6 +726,20 @@ type SessionEvent struct {
 	PID          int           `json:"pid,omitempty"`
 	Message      string        `json:"message,omitempty"`
 	ClientStatus *ClientStatus `json:"client_status,omitempty"`
+	// Code and Params translate a Message the core wrote (see Notice);
+	// empty for a plugin's or client's own words.
+	Code   string            `json:"code,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
+// Notice is a sentence the core tells the user that isn't an error, in a
+// translatable form like internal/apperr's errors: Message is the English
+// text (logs, older shells), Code names it in the UI's errors catalog and
+// Params carries its values.
+type Notice struct {
+	Message string            `json:"message"`
+	Code    string            `json:"code,omitempty"`
+	Params  map[string]string `json:"params,omitempty"`
 }
 
 // ClientStatus describes work performed by a store client before the game starts.
@@ -784,6 +798,10 @@ type Job struct {
 	Attempts    int     `json:"attempts"`
 	CreatedAt   int64   `json:"created_at"` // unix ms
 	UpdatedAt   int64   `json:"updated_at"`
+	// ErrorCode and ErrorParams translate an Error the core wrote
+	// (internal/apperr); empty for a plugin's own message.
+	ErrorCode   string            `json:"error_code,omitempty"`
+	ErrorParams map[string]string `json:"error_params,omitempty"`
 	// Starts counts the job's starts since Platypus started. Unlike
 	// Attempts, a Retry or Resume never resets it: it tells one start of
 	// the job from a later one.

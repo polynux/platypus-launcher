@@ -65,6 +65,7 @@ export type Tweak = gen.Tweak;
 
 export type SessionState = 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
 export type SessionEvent = gen.SessionEvent;
+export type Notice = gen.Notice;
 
 /** A game as the UI holds it: the bridge's game, with the UI's settings. `features`
  *  stays nullable here though the bridge types it as a list: Go sends null for

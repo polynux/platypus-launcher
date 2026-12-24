@@ -38,6 +38,7 @@ import type {
   GameTerm,
   InstallChoices,
   Job,
+  Notice,
   LauncherSettings,
   Library,
   MigrationNotice,
@@ -145,12 +146,12 @@ export const LauncherApi = {
   // fetches while offline, and the library shows its last known listing.
   getNetState: () => call<gen.NetState>('GetNetState', async () => (await App.GetNetState()) ?? { online: true, since: 0 }),
 
-  launchGame: (game: Game) => call<string>('LaunchGame', () => App.LaunchGame(backend(game))),
+  launchGame: (game: Game) => call<Notice>('LaunchGame', () => App.LaunchGame(backend(game))),
 
   // A game invite's Join: the same launch with the raw join fragment, which
   // the core parses against the allowlist before anything runs (1.24).
   launchWithArgs: (game: Game, kind: string, connect: string, lobbyId: string) =>
-    call<string>('LaunchWithArgs', () => App.LaunchWithArgs(backend(game), kind, connect, lobbyId)),
+    call<Notice>('LaunchWithArgs', () => App.LaunchWithArgs(backend(game), kind, connect, lobbyId)),
 
   // Installs or repairs a store client's own prefix (protocol 1.20): queues
   // the client.setup job. Without confirmed, a client that asks for download
@@ -345,8 +346,8 @@ export const LauncherApi = {
   resolveCloudSaves: (game: Game, choices: Record<string, 'local' | 'remote'>) =>
     call<CloudInfo>('ResolveCloudSaves', () => App.ResolveCloudSaves(backend(game), choices)),
   cancelCloudSync: (gameId: string) => call<boolean>('CancelCloudSync', () => App.CancelCloudSync(gameId)),
-  launchGameAnyway: (game: Game, prompt: CloudPrompt) => call<string>('LaunchGameAnyway', () => App.LaunchGameAnyway(backend(game), prompt)),
-  launchGameViaClient: (game: Game) => call<string>('LaunchGameViaClient', () => App.LaunchGameViaClient(backend(game))),
+  launchGameAnyway: (game: Game, prompt: CloudPrompt) => call<Notice>('LaunchGameAnyway', () => App.LaunchGameAnyway(backend(game), prompt)),
+  launchGameViaClient: (game: Game) => call<Notice>('LaunchGameViaClient', () => App.LaunchGameViaClient(backend(game))),
   getCloudSettings: () => call<CloudSettings>('GetCloudSettings', async () => {
     const s = await App.GetCloudSettings();
     return { plugins: s.plugins ?? {}, games: s.games ?? {} };

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1380,7 +1381,7 @@ func (a *App) PreviewLaunchCommand(game types.Game) (string, error) {
 // conflict, an unreachable store, the store's client running) nothing is
 // launched, the "cloud" event carries the prompt, and the answer is another
 // launch (LaunchGameAnyway, LaunchGameViaClient) or a resolve and a retry.
-func (a *App) LaunchGame(game types.Game) (string, error) {
+func (a *App) LaunchGame(game types.Game) (types.Notice, error) {
 	return a.launchGame(game, false)
 }
 
@@ -1391,10 +1392,10 @@ func (a *App) LaunchGame(game types.Game) (string, error) {
 // friend controls launch argv, so nothing pre-split ever reaches an exec.
 // Direct launches run the args as argv; store-client launches pass them
 // after the app id, which is what the client's own run URL does.
-func (a *App) LaunchWithArgs(game types.Game, kind, connect, lobbyID string) (string, error) {
+func (a *App) LaunchWithArgs(game types.Game, kind, connect, lobbyID string) (types.Notice, error) {
 	args, ok := social.ParseJoinArgs(kind, connect, lobbyID)
 	if !ok {
-		return "", apperr.New("game.badJoinArg",
+		return types.Notice{}, apperr.New("game.badJoinArg",
 			fmt.Sprintf("the invite for %s doesn't name a usable join", game.Title),
 			map[string]string{"title": game.Title})
 	}
@@ -1403,33 +1404,33 @@ func (a *App) LaunchWithArgs(game types.Game, kind, connect, lobbyID string) (st
 
 // launchGame starts a game. anyway is the user's "launch anyway" for this one
 // launch: it skips the cloud step and nothing after it.
-func (a *App) launchGame(game types.Game, anyway bool) (string, error) {
+func (a *App) launchGame(game types.Game, anyway bool) (types.Notice, error) {
 	return a.launchGameArgs(game, anyway, nil)
 }
 
 // launchGameArgs starts a game with extra arguments appended to its launch
 // spec (nil for a plain launch).
-func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (string, error) {
+func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (types.Notice, error) {
 	if _, ok := a.plugins.Plugin(game.Source); ok {
 		a.stats.noteSource(game.ID, game.Source)
 	}
 	unlock := a.lockGame(game.ID)
 	defer unlock()
 	if a.isRunning(game.ID) {
-		return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
 	}
 	if err := a.heldByJob(game); err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	p, err := a.prepareLaunchArgs(game, false, extra)
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	if p.client != nil && p.client.Wine != nil {
 		// The client starts the game: refuse while its setup holds it, even
 		// when the library didn't flag this game as client-launched (S4).
 		if _, ok := a.jobs.Holding(stores.ClientGameID(game.Source), jobs.KindClientSetup); ok {
-			return "", apperr.New("game.launchBusy",
+			return types.Notice{}, apperr.New("game.launchBusy",
 				fmt.Sprintf("%s is being set up; launch it once that finishes", game.Title),
 				map[string]string{"title": game.Title, "what": "set up"})
 		}
@@ -1440,7 +1441,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 			if ok {
 				client = plug.Manifest.Name
 			}
-			return "", apperr.New("game.clientRunBusy",
+			return types.Notice{}, apperr.New("game.clientRunBusy",
 				fmt.Sprintf("%s is %s in %s; launch it once that finishes", game.Title, enVerb, client),
 				map[string]string{"title": game.Title, "client": client, "action": enVerb, "actionFr": frVerb})
 		}
@@ -1452,7 +1453,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 		}
 	}
 	if len(filtered) == 0 {
-		return "", apperr.New("game.noLaunchTarget", fmt.Sprintf("game %q has no launch target", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.noLaunchTarget", fmt.Sprintf("game %q has no launch target", game.Title), map[string]string{"title": game.Title})
 	}
 
 	a.noteSocialGame(game)
@@ -1478,7 +1479,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 	opts := []session.StartOption{session.WithStopHook(p.stopHook())}
 	push, note, blocked := a.cloudBeforeLaunch(game, anyway)
 	if blocked {
-		return note, nil
+		return types.Notice{Message: note}, nil
 	}
 	opts = append(opts, push.options()...)
 	// The session hooks run in order: the cloud push first, the save backup
@@ -1488,15 +1489,18 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 	if err != nil {
 		if errors.Is(err, session.ErrAlreadyRunning) {
 			// Never abandon here: the record Launching wrote may belong to the game that runs.
-			return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+			return types.Notice{}, apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
 		}
 		push.abandon()
-		return "", err
+		return types.Notice{}, err
 	}
+	started := types.Notice{Message: fmt.Sprintf("Started %s (PID %d)", game.Title, pid), Code: "launch.started",
+		Params: map[string]string{"title": game.Title, "pid": strconv.Itoa(pid)}}
 	if note != "" {
-		return fmt.Sprintf("Started %s (PID %d) · %s", game.Title, pid, note), nil
+		started.Message += " · " + note
+		started.Code, started.Params["note"] = "launch.startedNote", note
 	}
-	return fmt.Sprintf("Started %s (PID %d)", game.Title, pid), nil
+	return started, nil
 }
 
 // startClient runs the command that asks the store's client to start the game
@@ -1506,7 +1510,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 // The after-session backup hook runs when the client-tracked session ends,
 // like for direct launches. A wine-client launch's client command is logged
 // to the game's session log (protocol 1.20, S6), like a direct launch.
-func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (string, error) {
+func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (types.Notice, error) {
 	var sessLog io.WriteCloser
 	if cl.Wine != nil {
 		extra = append(extra, session.WithOnExit(func(session.ExitInfo) { a.clearWineSession(game.ID) }))
@@ -1521,14 +1525,14 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		iso = cl.Wine.Isolation
 	}
 	// failed undoes what a start that didn't happen left behind.
-	failed := func(err error) (string, error) {
+	failed := func(err error) (types.Notice, error) {
 		if sessLog != nil {
 			_ = sessLog.Close()
 		}
 		if cl.Wine != nil {
 			a.clearWineSession(game.ID)
 		}
-		return "", err
+		return types.Notice{}, err
 	}
 	find := cl.Find
 	if find == nil && cl.ClientStatus == nil {
@@ -1573,7 +1577,8 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		go giveUp()
 		return failed(apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title}))
 	}
-	return "Asked " + cl.Client + " to start " + game.Title, nil
+	return types.Notice{Message: "Asked " + cl.Client + " to start " + game.Title, Code: "launch.asked",
+		Params: map[string]string{"client": cl.Client, "title": game.Title}}, nil
 }
 
 // clientRunFind follows a game an isolated client run reports over its

@@ -4,10 +4,18 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, Play, Square } from 'lucide-react';
 import type { SessionEvent } from '../types';
 import { Button } from '@/components/ds/button';
+import { codedText } from '../lib/coreError';
 import { cx } from './ui';
 
 /** A graceful stop that takes longer than this offers a forced one. */
 export const FORCE_STOP_AFTER_MS = 3000;
+
+/** What only the user can do about a running game: the plugin that followed it
+ *  is gone, so only Stop ends it (protocol 1.26). */
+export function sessionNote(session?: SessionEvent | null): string | undefined {
+  if (session?.state !== 'running' || session.code !== 'session.unfollowed') return undefined;
+  return codedText(session.message ?? '', session.code, session.params);
+}
 
 interface PlayButtonProps {
   session?: SessionEvent;
@@ -38,11 +46,7 @@ export function PlayButton(p: PlayButtonProps) {
   const waitingText = signinWaiting ?? clientAction;
   const waitingLabel = signinWaiting ? signinWaiting : clientAction ? `${clientName}: ${clientAction}` : undefined;
   const clientProgress = clientStatus?.progress == null ? '' : ` ${Math.round(clientStatus.progress * 100)}%`;
-  const failedMessage = p.session?.message?.includes("finished its work but didn't start the game")
-    ? t('game:play.clientFinished', { client: p.session.message.split(' finished its work')[0] })
-    : p.session?.message?.includes('exited before it started the game')
-      ? t('game:play.clientExited', { client: p.session.message.split(' exited before')[0] })
-      : p.session?.message;
+  const message = p.session?.message && codedText(p.session.message, p.session.code, p.session.params);
   const [canForce, setCanForce] = useState(false);
   useEffect(() => {
     setCanForce(false);
@@ -53,8 +57,7 @@ export function PlayButton(p: PlayButtonProps) {
 
   if (state === 'running' || state === 'starting') {
     const running = state === 'running';
-    // The plugin that followed the game is gone (protocol 1.26).
-    const unfollowed = running && p.session?.message?.includes("'s plugin stopped") ? p.session.message.split("'s plugin stopped")[0] : undefined;
+    const note = sessionNote(p.session);
     return (
       <div className="flex flex-col items-start gap-2">
         <div className="flex items-center gap-2.5">
@@ -64,7 +67,7 @@ export function PlayButton(p: PlayButtonProps) {
               {t('game:play.playing')}
             </span>
           ) : (
-            <Button variant="primary" size="none" disabled title={p.session?.message} className={cx(stopBtn, 'disabled:opacity-80')}>
+            <Button variant="primary" size="none" disabled title={message} className={cx(stopBtn, 'disabled:opacity-80')}>
               <Loader2 className="h-4 w-4 animate-spin" />
               {waitingText ? `${clientStatus?.label || waitingLabel}${clientProgress}` : t('game:play.starting')}
             </Button>
@@ -74,7 +77,7 @@ export function PlayButton(p: PlayButtonProps) {
             {t('game:play.stop')}
           </Button>
         </div>
-        {unfollowed && <p role="status" className="max-w-md text-sm text-text-muted">{t('game:play.clientUnfollowed', { client: unfollowed })}</p>}
+        {note && <p role="status" className="max-w-md text-sm text-text-muted">{note}</p>}
       </div>
     );
   }
@@ -108,7 +111,7 @@ export function PlayButton(p: PlayButtonProps) {
       {p.launching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
       {p.launching ? t('game:play.launching') : t('game:play.play')}
     </Button>
-    {state === 'failed' && failedMessage && <p role="status" className="max-w-md text-sm text-red-200">{failedMessage}</p>}
+    {state === 'failed' && message && <p role="status" className="max-w-md text-sm text-red-200">{message}</p>}
     </div>
   );
 }

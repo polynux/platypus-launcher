@@ -44,7 +44,7 @@ import { useInviteToasts } from './lib/useInvites';
 import { friendInvite, joinDecision } from './lib/invites';
 import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
-import { optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
+import { gameJob, localizedJob, optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
 import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames } from './lib/games';
 import type { ActivityEvent, Collection, Game, GameSettings, Job, MigrationNotice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +53,7 @@ import { loadTheme } from './lib/theme';
 import { LibrarySkeleton } from './components/LibrarySkeleton';
 import { useNetState } from './components/useNetState';
 import { errorToastParts } from './lib/plainError';
-import { coreErrMsg } from './lib/coreError';
+import { codedText, coreErrMsg } from './lib/coreError';
 import { Toaster } from './components/ds/sonner';
 import { Modal } from './components/Modal';
 import { useVariant } from './lib/theme';
@@ -130,7 +130,7 @@ export function AppContent() {
   const setView = useSetView();
   const router = useRouter();
   const viewKey = JSON.stringify(view);
-  const { t } = useTranslation(['nav', 'common', 'activity']);
+  const { t, i18n } = useTranslation(['nav', 'common', 'activity']);
   const [games, setGames] = useState<Game[]>([]);
   const [runners, setRunners] = useState<ProtonVersion[]>([]);
   const [plugins, setPlugins] = useState<StorePlugin[]>([]);
@@ -142,7 +142,8 @@ export function AppContent() {
   const [collectionsDialog, setCollectionsDialog] = useState<{ gameId?: string; mode?: 'new' } | null>(null);
   // Sources that failed to list (a logged-out plugin) on the last scan.
   const [warnings, setWarnings] = useState<SourceWarning[]>([]);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [coreJobs, setJobs] = useState<Job[]>([]);
+  const jobs = useMemo(() => coreJobs.map(localizedJob), [coreJobs, i18n.language]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastScan, setLastScan] = useState<number | null>(null);
@@ -522,7 +523,7 @@ export function AppContent() {
     if (launchingId || sessions[game.id]) return;
     setLaunchingId(game.id);
     Effect.runPromise(LauncherApi.launchGame(game))
-      .then((res) => notify(res || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => notify(codedText(res.message, res.code, res.params) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => notify(coreErrMsg(err), 'err'))
       .finally(() => setLaunchingId(null));
   };
@@ -534,7 +535,7 @@ export function AppContent() {
     if (launchingId || sessions[game.id]) return;
     setLaunchingId(game.id);
     Effect.runPromise(LauncherApi.launchWithArgs(game, kind, connect, lobbyId))
-      .then((res) => notify(res || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => notify(codedText(res.message, res.code, res.params) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => notify(coreErrMsg(err), 'err'))
       .finally(() => setLaunchingId(null));
   };
@@ -588,7 +589,7 @@ export function AppContent() {
         });
         if (e.state === 'failed') {
           setSessionFailures((prev) => ({ ...prev, [e.game_id]: e }));
-          notify(t('errors:gameFailed', { title, error: e.message ?? t('errors:launchFailedText') }), 'err');
+          notify(t('errors:gameFailed', { title, error: e.message ? codedText(e.message, e.code, e.params) : t('errors:launchFailedText') }), 'err');
           log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionFailed', { title }), meta: e.message?.slice(0, 80) });
         } else {
           const started = sessionStart.current[e.game_id];
@@ -692,7 +693,7 @@ export function AppContent() {
           const repeatAuto = auto && autoFailToasted.current.has(j.game_id);
           if (auto) autoFailToasted.current.add(j.game_id);
           if (!repeatAuto) {
-            notify(t('downloads:jobFailed', { title: j.title, error: j.error ?? t(`downloads:actionFailed.${j.kind}`) }), 'err');
+            notify(t('downloads:jobFailed', { title: j.title, error: localizedJob(j).error ?? t(`downloads:actionFailed.${j.kind}`) }), 'err');
           }
           log({ type: 'download', game: j.game_id, detail: t('activity:log.jobFailed', { kind: t(jobKindKey(j.kind)), title: j.title }), meta: j.error });
         }
@@ -886,7 +887,7 @@ export function AppContent() {
     () => jobs.filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused'),
     [jobs],
   );
-  const jobFor = (id: string) => activeJobs.find((j) => j.game_id === id) ?? [...jobs].reverse().find((j) => j.game_id === id && j.state === 'failed');
+  const jobFor = (id: string) => gameJob(jobs, id);
   // Sessions with their game titles (issue #156): one memoised map, so the
   // shell, footer, dashboard and palette don't each rebuild it per render.
   const sessionsWithTitles = useMemo(

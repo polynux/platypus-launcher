@@ -42,7 +42,7 @@ describe('PlayButton', () => {
   });
 
   it('shows the client failure reason and leaves Play available for retry', () => {
-    setup({ game_id: 'g', state: 'failed', message: "Steam finished its work but didn't start the game. Press Play again." });
+    setup({ game_id: 'g', state: 'failed', message: "Steam finished its work but didn't start the game. Press Play again.", code: 'session.clientFinished', params: { client: 'Steam' } });
     expect(screen.getByRole('status').textContent).toMatch(/press play again/i);
     expect(screen.getByRole('button', { name: /^play$/i })).toBeTruthy();
   });
@@ -50,7 +50,7 @@ describe('PlayButton', () => {
   it('says in French that the client closed before the game', async () => {
     await i18n.changeLanguage('fr');
     try {
-      setup({ game_id: 'g', state: 'failed', message: 'Ubisoft Connect exited before it started the game.' });
+      setup({ game_id: 'g', state: 'failed', message: 'Ubisoft Connect exited before it started the game.', code: 'session.clientExited', params: { client: 'Ubisoft Connect' } });
       expect(screen.getByRole('status').textContent).toMatch(/Ubisoft Connect s’est fermé avant de démarrer le jeu/);
     } finally {
       await i18n.changeLanguage('en');
@@ -60,7 +60,7 @@ describe('PlayButton', () => {
   it('says in French that only Stop ends a game its plugin no longer follows', async () => {
     await i18n.changeLanguage('fr');
     try {
-      setup({ game_id: 'g', state: 'running', message: "Ubisoft Connect's plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it." });
+      setup({ game_id: 'g', state: 'running', message: "Ubisoft Connect's plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it.", code: 'session.unfollowed', params: { client: 'Ubisoft Connect' } });
       expect(screen.getByRole('status').textContent).toMatch(/L’extension Ubisoft Connect s’est arrêtée.*cliquez sur Arrêter/);
       expect(screen.getByRole('button', { name: /arrêter/i })).toBeTruthy();
     } finally {

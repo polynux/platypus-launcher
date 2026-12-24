@@ -24,7 +24,7 @@ import { useNetState } from '../useNetState';
 import { formatHours } from '../../lib/format';
 import { recencyOf, renderRecency } from '../../lib/gameLocale';
 import { LauncherApi } from '../../effect/runtime';
-import { coreErrorDataOf, coreErrMsg } from '../../lib/coreError';
+import { codedText, coreErrorDataOf, coreErrMsg } from '../../lib/coreError';
 import { ClientSetupAction } from '../ClientSetupAction';
 import { useVariant, useThemeLayout } from '../../lib/theme';
 import { ThemeLayout } from '../../lib/layout';
@@ -278,7 +278,7 @@ export function GamePage(p: GamePageProps) {
     if (p.launching || sessionActive) return;
     setSetupNeeded(null);
     Effect.runPromise(LauncherApi.launchGame(game))
-      .then((res) => p.onNotify?.(res || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => p.onNotify?.(codedText(res.message, res.code, res.params) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => {
         const data = coreErrorDataOf(err);
         const client = data?.code === 'client.notSetUp' && typeof data.params?.client === 'string' && data.params.client
