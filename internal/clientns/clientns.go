@@ -57,6 +57,11 @@ type Options struct {
 	OnExited func()
 	// OnClosed runs once, after the helper exited and pasta stopped.
 	OnClosed func()
+	// Stop is a command the helper runs inside on a stop, right after it
+	// signaled the client, for what the client left to save and quit (Wine's
+	// "wineserver -k": a killed server loses the registry's last changes).
+	// Without one, that only gets the stop's grace to end by itself.
+	Stop []string
 
 	// helper overrides the helper executable (tests); the default is this
 	// binary. noNamespace runs the helper without unshare and pasta
@@ -83,6 +88,8 @@ type startParams struct {
 	Path   string   `json:"path"`
 	Args   []string `json:"args"`
 	Bridge *Bridge  `json:"bridge,omitempty"`
+	// Stop is Options.Stop.
+	Stop []string `json:"stop,omitempty"`
 	// NoNetworkWait skips waiting for pasta's route (tests that run the
 	// helper outside a namespace).
 	NoNetworkWait bool `json:"noNetworkWait,omitempty"`
