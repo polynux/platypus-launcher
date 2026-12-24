@@ -680,6 +680,85 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 	}
 }
 
+// launchStatus asks the plugin for game 635's launch.
+func launchStatus(t *testing.T, sess *plugtest.Session) (state, label string) {
+	t.Helper()
+	var st struct {
+		State string `json:"state"`
+		Label string `json:"label"`
+	}
+	call(t, sess, "game.clientStatus", map[string]any{"id": "635", "since": 0}, &st)
+	return st.State, st.Label
+}
+
+// A launch never leaves the client idle: a game that gets no session, or
+// whose session ends with no MessagePlayEnd, has the client asked to quit
+// after a while. The client's refusal keeps it (a game runs after all), and
+// one that says nothing is stopped.
+func TestStage1LaunchWithNoGameQuits(t *testing.T) {
+	start := func(t *testing.T) (*plugtest.Session, *fakeCore) {
+		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_T_GAME": "0.6", "PLATYPUS_UBISOFT_T_SHUTDOWN": "0.6"})
+		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+		call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, nil)
+		fc.login("r1", "")
+		fc.waitSend("MessagePlayGame")
+		fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
+		return sess, fc
+	}
+	t.Run("no session", func(t *testing.T) {
+		sess, fc := start(t)
+		fc.waitSend("MessageShutdown")
+		// Why is known before the run ends: the core reads it then.
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+			t.Errorf("status = %s %q, want idle with what never came", state, label)
+		}
+		fc.state("r1", "closed", "")
+		time.Sleep(200 * time.Millisecond)
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+			t.Errorf("status after the run = %s %q, want idle with what never came", state, label)
+		}
+		if _, stops := fc.counts(); stops != 0 {
+			t.Errorf("a client that quit was stopped")
+		}
+	})
+	t.Run("client says nothing", func(t *testing.T) {
+		_, fc := start(t)
+		fc.waitSend("MessageShutdown")
+		waitFor(t, "the core to stop the client", 5*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
+	})
+	t.Run("a game runs after all", func(t *testing.T) {
+		sess, fc := start(t)
+		fc.waitSend("MessageShutdown")
+		fc.event("r1", "MessageShutdownFailedGameRunning", nil)
+		waitFor(t, "clientStatus running", 5*time.Second, func() bool { state, _ := launchStatus(t, sess); return state == "running" })
+		// Asked again later, until the client agrees.
+		fc.waitSend("MessageShutdown")
+		if _, stops := fc.counts(); stops != 0 {
+			t.Fatal("the run was stopped while the client says a game runs")
+		}
+		fc.state("r1", "closed", "")
+		waitFor(t, "clientStatus idle", 5*time.Second, func() bool { state, _ := launchStatus(t, sess); return state == "idle" })
+	})
+	t.Run("session ended, no play end", func(t *testing.T) {
+		_, fc := start(t)
+		fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
+		time.Sleep(time.Second)
+		if n := fc.sendCount("MessageShutdown"); n != 0 {
+			t.Fatal("the client was asked to quit while the game runs")
+		}
+		// A launcher handing over to the game: a new session goes on.
+		fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 635})
+		fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
+		time.Sleep(time.Second)
+		if n := fc.sendCount("MessageShutdown"); n != 0 {
+			t.Fatal("the client was asked to quit during the game's second session")
+		}
+		fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 635})
+		fc.waitSend("MessageShutdown")
+		waitFor(t, "the core to stop the client", 5*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
+	})
+}
+
 // The core's launch time is taken once its run started, which can be well
 // after launchSpec (a slow wrap or namespace start): the launch's status
 // still answers, counted from the run that claimed it.

@@ -74,11 +74,14 @@ registry selects.** Each run:
    names: `game.clientStatus` says `launching` on `MessagePlayStart`,
    `running` on `MessagePlaySessionStarted`, `idle` on
    `MessagePlaySessionEnded`, and the client is kept up until
-   `MessagePlayEnd`, so its cloud-save sync finishes);
+   `MessagePlayEnd`, so its cloud-save sync finishes. With no session 10
+   minutes after `MessagePlayStart`, or no `MessagePlayEnd` 10 minutes after
+   the session ended, the client is asked to quit all the same: it refuses
+   if a game runs);
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
    quits nor refuses is stopped through the core (`client.bridgeStop`), never
-   while a game runs. An install or uninstall is done only once the client's
+   while a game's session runs. An install or uninstall is done only once the client's
    on-disk install registry agrees.
 
 Every run also asks the client's backend for the library once signed in

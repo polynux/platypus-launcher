@@ -53,6 +53,7 @@ var s1Defaults = map[string]float64{
 	"IDLE":     1800, // an install or uninstall with no news from the client
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
 	"DISK":     15,   // the install registry catching up after the run closed
+	"GAME":     600,  // a launch with no game session (starting, or saves syncing after it) and no news
 }
 
 func s1Timeout(name string) time.Duration {
@@ -111,7 +112,9 @@ type s1Run struct {
 	queue  []s1Item
 	signal chan struct{}
 
-	closed  bool
+	closed bool
+	// playing holds the games between MessagePlayStart and MessagePlayEnd,
+	// true while their session runs.
 	playing map[string]bool
 }
 
@@ -365,8 +368,8 @@ func (r *s1Run) observe(ev s1Event) {
 	g := ev.game()
 	switch ev.Name {
 	case "MessagePlayStart":
-		if g != "" {
-			r.playing[g] = true
+		if g != "" && !r.playing[g] {
+			r.playing[g] = false
 		}
 		if g == r.launch {
 			setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), g))
@@ -381,6 +384,9 @@ func (r *s1Run) observe(ev s1Event) {
 			setLaunchStatus(r.launch, "running", "")
 		}
 	case "MessagePlaySessionEnded":
+		if g != "" {
+			r.playing[g] = false
+		}
 		if g == r.launch {
 			setLaunchStatus(r.launch, "idle", "")
 		}
@@ -621,6 +627,8 @@ func (r *s1Run) refresh() error {
 	return nil
 }
 
+func noAnswer(what string) string { return fmt.Sprintf(tr("no_answer"), what) }
+
 // end turns a stopped script into the job's (or launch's) outcome.
 func (r *s1Run) end(err error) {
 	var e *s1Error
@@ -629,9 +637,6 @@ func (r *s1Run) end(err error) {
 	logf("info", "stage 1 run "+r.id+": stopped ("+kind+")")
 	if kind == "canceled" {
 		return // the core stopped the run and canceled the job
-	}
-	if kind != "closed" {
-		r.shutdown()
 	}
 	var msg string
 	switch kind {
@@ -642,16 +647,19 @@ func (r *s1Run) end(err error) {
 	case "user":
 		msg = e.msg
 	default:
-		msg = fmt.Sprintf(tr("no_answer"), e.msg)
+		msg = noAnswer(e.msg)
 	}
 	if r.launch != "" {
+		// Before the shutdown: the core reads why as soon as the run ends.
 		setLaunchStatus(r.launch, "idle", msg)
-		return
 	}
-	if r.job == nil {
-		return // a library refresh: the library keeps what it had
+	if kind != "closed" {
+		r.shutdown()
 	}
-	r.fail(msg)
+	if r.job != nil {
+		r.fail(msg)
+	}
+	// A library refresh fails nothing: the library keeps what it had.
 }
 
 func (r *s1Run) fail(msg string) {
@@ -671,7 +679,7 @@ func (r *s1Run) canceled() bool {
 // shutdown asks the client to quit and waits for the run to close. It
 // reports false when the client refused because a game runs. A client that
 // neither quits nor refuses is stopped through the core
-// (client.bridgeStop), never while a game runs.
+// (client.bridgeStop), never while a game's session runs.
 func (r *s1Run) shutdown() bool {
 	if r.closed {
 		return true
@@ -693,8 +701,10 @@ func (r *s1Run) shutdown() bool {
 	if errKind(err) == "closed" {
 		return true
 	}
-	if len(r.playing) > 0 {
-		return false
+	for _, session := range r.playing {
+		if session {
+			return false
+		}
 	}
 	logf("warning", "stage 1 run "+r.id+": the client didn't quit; stopping it")
 	_, _ = r.call("client.bridgeStop", map[string]any{})
@@ -858,7 +868,9 @@ func (r *s1Run) uninstall() error {
 // catalogue that names the exe is encrypted, and some games' processes
 // don't carry their name. MessagePlayEnd (after the client's cloud save
 // sync) shuts the client down, unless it refuses because another game
-// still runs. myExeIndex is the first executable the client lists for the
+// still runs. So does a game that never gets a session, or a session's end
+// with no MessagePlayEnd, after a while (GAME): no idle client. The client
+// refuses then too if a game runs after all. myExeIndex is the first executable the client lists for the
 // game (kept with its library; 0 without it): the protocol has no per-game
 // launch choice to offer the others.
 func (r *s1Run) play() error {
@@ -868,25 +880,46 @@ func (r *s1Run) play() error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.waitFor(s1Timeout("STEP"), nil, "MessagePlayStart"); err != nil {
-		return err
-	}
+	ran := false // the game had a session, or the client says it runs
+	bound, what := s1Timeout("STEP"), "MessagePlayStart"
 	for {
-		_, err := r.wait(0, "MessagePlayEnd", func(it s1Item) bool {
-			return it.kind == "event" && it.ev.Name == "MessagePlayEnd"
+		it, err := r.wait(bound, what, func(it s1Item) bool {
+			return it.kind == "event" && strings.HasPrefix(it.ev.Name, "MessagePlay")
 		}, nil)
+		quit := false
 		switch errKind(err) {
 		case "closed":
-			// The client quit, or the core stopped the run ("Arrêter"),
-			// the game with it.
-			setLaunchStatus(app, "idle", "")
-			return nil
+			quit = true // or the core stopped the run ("Arrêter"), the game with it
+		case "timeout":
+			logf("info", "stage 1 run "+r.id+": no "+what+"; asking the client to quit")
+			if !ran {
+				setLaunchStatus(app, "idle", noAnswer(what)) // before the run ends, see end
+			}
+			if quit = r.shutdown(); !quit && !ran {
+				// It refused: the game runs, though it never said so.
+				ran = true
+				setLaunchStatus(app, "running", "")
+			}
 		case "":
+			ran = ran || r.playing[app]
+			quit = it.ev.Name == "MessagePlayEnd" && len(r.playing) == 0 && r.shutdown()
+			err = nil
 		default:
 			return err
 		}
-		if len(r.playing) == 0 && r.shutdown() {
+		if quit {
+			if !ran {
+				return err
+			}
+			setLaunchStatus(app, "idle", "")
 			return nil
+		}
+		bound, what = s1Timeout("GAME"), "MessagePlayEnd"
+		switch {
+		case r.playing[app]:
+			bound = 0 // the game runs, as long as it likes
+		case !ran:
+			what = "MessagePlaySessionStarted"
 		}
 	}
 }
