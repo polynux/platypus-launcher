@@ -1118,7 +1118,12 @@ func startClientRun(p params, stop chan struct{}) (any, error) {
 	}
 	exe := filepath.Join(dir, "client-run.sh")
 	script := "#!/bin/sh\nsleep \"${ECHO_CLIENT_RUN_SLEEP:-30}\"\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+	// Renamed into place: a canceled run of the last job may still be
+	// executing the old one ("text file busy").
+	if err := os.WriteFile(exe+".new", []byte(script), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(exe+".new", exe); err != nil {
 		return nil, err
 	}
 	out := map[string]any{"clientRun": withIsolation(map[string]any{"exe": exe, "args": []string{p.ID}})}

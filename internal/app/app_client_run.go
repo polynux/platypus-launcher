@@ -133,6 +133,13 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 		cancel()
 		return err
 	}
+	if !a.jobStillRuns(j) {
+		// Canceled while the plugin prepared its answer: that cancel found
+		// no command to stop, so none starts.
+		a.clientRunEnd(j.ID, cr)
+		cancel()
+		return fmt.Errorf("%s was canceled", j.Title)
+	}
 	go func() {
 		stopped := func() bool {
 			defer a.clientRunEnd(j.ID, cr)
@@ -144,6 +151,14 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 		}
 	}()
 	return nil
+}
+
+// jobStillRuns says whether j, as it was started, is still running: not
+// canceled, paused, ended or started again since.
+func (a *App) jobStillRuns(j types.Job) bool {
+	return slices.ContainsFunc(a.jobs.List(), func(k types.Job) bool {
+		return k.ID == j.ID && k.State == jobs.StateRunning && k.Attempts == j.Attempts
+	})
 }
 
 // pluginEndWait is how long a plugin that stopped its client run itself
@@ -158,20 +173,18 @@ func (a *App) awaitPluginEnd(j types.Job) {
 		wait = pluginEndWait
 	}
 	deadline := time.Now().Add(wait)
-	for {
-		list := a.jobs.List()
-		i := slices.IndexFunc(list, func(k types.Job) bool { return k.ID == j.ID })
-		if i < 0 || list[i].State != jobs.StateRunning || list[i].Attempts != j.Attempts {
+	for time.Now().Before(deadline) {
+		if !a.jobStillRuns(j) {
 			return
-		}
-		if time.Now().After(deadline) {
-			break
 		}
 		select {
 		case <-a.ctx.Done():
 			return
 		case <-time.After(200 * time.Millisecond):
 		}
+	}
+	if !a.jobStillRuns(j) {
+		return
 	}
 	name := j.Source
 	if p, ok := a.plugins.Plugin(j.Source); ok {

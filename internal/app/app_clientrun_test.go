@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,9 @@ func waitRunning(t *testing.T, e *fixturesEnv, id string) types.Job {
 		for _, j := range e.a.jobs.List() {
 			if j.ID == id && j.State == jobs.StateRunning {
 				return j
+			}
+			if j.ID == id && j.State == jobs.StateFailed {
+				t.Fatalf("job %s failed instead of running: %s", id, j.Error)
 			}
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -137,6 +141,26 @@ func TestClientRunCancelKillsCommand(t *testing.T) {
 	if len(stops) == 0 {
 		t.Fatal("no runner stop action ran for the canceled client command")
 	}
+}
+
+// A cancel that lands while the plugin still prepares its clientRun answer
+// finds no command to stop: none may start afterwards.
+func TestClientRunCanceledBeforeItsAnswer(t *testing.T) {
+	e := clientRunEnv(t, map[string]string{"ECHO_CLIENT_RUN_HOLD": "1", "ECHO_CLIENT_RUN_SLEEP": "30"})
+	setupEchoClient(t, e)
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	started := waitRunning(t, e, j.ID)
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitClientRunOver(t, e)
+	// The answer to the canceled job's game.install comes now. (The queue's
+	// own start may still be on its way too: neither leaves a command.)
+	_ = e.a.startInstallLike(context.Background(), started, installParams(started, nil))
+	waitClientRunOver(t, e)
 }
 
 // clientOwnsLocation skips the job's installDir: the game lands in the

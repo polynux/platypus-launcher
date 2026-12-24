@@ -83,6 +83,19 @@ func waitJobTerms(t *testing.T, e *fixturesEnv, id string) types.Job {
 	}
 }
 
+// waitClientRunOver waits for a canceled job's client command to be gone:
+// until then the next one is refused.
+func waitClientRunOver(t *testing.T, e *fixturesEnv) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.a.clientRunHolding("echo") {
+		if time.Now().After(deadline) {
+			t.Fatal("the canceled client command never ended")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // A licence the client shows mid-install (job.terms, protocol 1.26) waits
 // on the user: the job carries it until AnswerJobTerms. Accepting records
 // it for the game and tells the plugin; the same version is then answered
@@ -123,6 +136,7 @@ func TestJobTermsAcceptAndRemember(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.waitJob(t, j.ID, jobs.StateCanceled)
+	waitClientRunOver(t, e)
 
 	// The same licence on the next install: answered without asking.
 	j2, err := e.a.InstallGame(game)
@@ -139,6 +153,7 @@ func TestJobTermsAcceptAndRemember(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.waitJob(t, j2.ID, jobs.StateCanceled)
+	waitClientRunOver(t, e)
 
 	// A new version asks again; refusing cancels the job.
 	j3, err := e.a.InstallGame(game)
