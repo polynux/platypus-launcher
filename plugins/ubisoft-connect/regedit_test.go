@@ -252,6 +252,14 @@ func TestApplyRegSettings(t *testing.T) {
 		t.Fatalf("second apply = %v, %v, want no change", changed, err)
 	}
 
+	// A later edit keeps the first backup: the file as the user had it.
+	if changed, err := applyRegSettings(prefix, []regSetting{{`Software\Wine\AppDefaults\upc.exe\Direct3D`, "renderer", "gl"}}); err != nil || !changed {
+		t.Fatalf("a later apply = %v, %v, want a change", changed, err)
+	}
+	if bak, _ := os.ReadFile(path + ".platypus-bak"); string(bak) != sampleUserReg {
+		t.Error("a later edit replaced the first backup")
+	}
+
 	// A file the parser refuses is left alone.
 	os.WriteFile(path, []byte("WINE REGISTRY Version 2\nnonsense\n"), 0o640)
 	if _, err := applyRegSettings(prefix, settings); err == nil {

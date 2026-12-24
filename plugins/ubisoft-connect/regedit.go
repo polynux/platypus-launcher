@@ -422,8 +422,9 @@ func (f *regFile) get(key, name string) string {
 
 // applyRegSettings makes user.reg hold every setting. It refuses while a
 // wineserver runs for the prefix, writes nothing when the file already
-// holds them, and otherwise keeps a backup (user.reg.platypus-bak) and
-// replaces the file atomically. It reports whether the file changed.
+// holds them, and otherwise replaces the file atomically. The file as it
+// was before the first edit stays as user.reg.platypus-bak, for the user:
+// nothing restores it. It reports whether the file changed.
 func applyRegSettings(winePrefix string, settings []regSetting) (bool, error) {
 	if running, err := wineserverRunning(winePrefix); err != nil || running {
 		if err == nil {
@@ -458,8 +459,10 @@ func applyRegSettings(winePrefix string, settings []regSetting) (bool, error) {
 	if _, err := parseReg(out); err != nil {
 		return false, fmt.Errorf("the edited registry doesn't parse back: %w", err)
 	}
-	if err := writeAtomic(path+".platypus-bak", data, fi.Mode().Perm()); err != nil {
-		return false, err
+	if _, err := os.Lstat(path + ".platypus-bak"); errors.Is(err, os.ErrNotExist) {
+		if err := writeAtomic(path+".platypus-bak", data, fi.Mode().Perm()); err != nil {
+			return false, err
+		}
 	}
 	if err := writeAtomic(path, []byte(out), fi.Mode().Perm()); err != nil {
 		return false, err

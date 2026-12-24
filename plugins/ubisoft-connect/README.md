@@ -113,8 +113,9 @@ with it, through the core.
 
 Before a start, while the client isn't running and no wineserver holds the
 prefix (5 s grace), the prefix is prepared: Wine settings in `user.reg`
-(edited directly, since the core has no registry step: strict parse, backup
-`user.reg.platypus-bak`, atomic write) — prefix-wide `DllOverrides` putting
+(edited directly, since the core has no registry step: strict parse, atomic
+write, and the file as it was before the first edit kept as
+`user.reg.platypus-bak`, which nothing restores by itself) — prefix-wide `DllOverrides` putting
 d3d9, d3d10core, d3d11 and dxgi on the DXVK DLLs Proton copied into
 `system32`/`syswow64` (`native,builtin`: no game exe names are known, and a
 prefix without DXVK falls back to Wine's d3d), with the client's own
