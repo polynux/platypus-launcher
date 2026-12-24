@@ -57,24 +57,24 @@ export function PlayButton(p: PlayButtonProps) {
     const unfollowed = running && p.session?.message?.includes("'s plugin stopped") ? p.session.message.split("'s plugin stopped")[0] : undefined;
     return (
       <div className="flex flex-col items-start gap-2">
-      <div className="flex items-center gap-2.5">
-        {running ? (
-          <span className="flex items-center gap-2 rounded-2xl bg-emerald-400 px-6 py-3.5 text-[15px] font-extrabold text-[#0b1a12] shadow-[0_12px_30px_rgba(52,211,153,.25)]">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#0b1a12]" />
-            {t('game:play.playing')}
-          </span>
-        ) : (
-          <Button variant="primary" size="none" disabled title={p.session?.message} className={cx(stopBtn, 'disabled:opacity-80')}>
-            <Loader2 className="h-4 w-4 animate-spin" />
-            {waitingText ? `${clientStatus?.label || waitingLabel}${clientProgress}` : t('game:play.starting')}
+        <div className="flex items-center gap-2.5">
+          {running ? (
+            <span className="flex items-center gap-2 rounded-2xl bg-emerald-400 px-6 py-3.5 text-[15px] font-extrabold text-[#0b1a12] shadow-[0_12px_30px_rgba(52,211,153,.25)]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#0b1a12]" />
+              {t('game:play.playing')}
+            </span>
+          ) : (
+            <Button variant="primary" size="none" disabled title={p.session?.message} className={cx(stopBtn, 'disabled:opacity-80')}>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {waitingText ? `${clientStatus?.label || waitingLabel}${clientProgress}` : t('game:play.starting')}
+            </Button>
+          )}
+          <Button variant="neutral" size="none" onClick={p.onStop} className={cx(stopBtn, 'bg-white/[0.08] text-white/85 ring-1 ring-white/[0.12] hover:bg-red-400/20 hover:text-red-100 hover:ring-red-300/40')}>
+            <Square className="h-3.5 w-3.5 fill-current" />
+            {t('game:play.stop')}
           </Button>
-        )}
-        <Button variant="neutral" size="none" onClick={p.onStop} className={cx(stopBtn, 'bg-white/[0.08] text-white/85 ring-1 ring-white/[0.12] hover:bg-red-400/20 hover:text-red-100 hover:ring-red-300/40')}>
-          <Square className="h-3.5 w-3.5 fill-current" />
-          {t('game:play.stop')}
-        </Button>
-      </div>
-      {unfollowed && <p role="status" className="max-w-md text-sm text-text-muted">{t('game:play.clientUnfollowed', { client: unfollowed })}</p>}
+        </div>
+        {unfollowed && <p role="status" className="max-w-md text-sm text-text-muted">{t('game:play.clientUnfollowed', { client: unfollowed })}</p>}
       </div>
     );
   }
