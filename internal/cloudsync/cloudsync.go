@@ -47,6 +47,10 @@ type Settings interface {
 // clean cases on its own, ask on a conflict.
 const DefaultMode = types.CloudAsk
 
+// DefaultLaunchTimeout is how long a launch waits for the check of the cloud
+// saves (issue #44). Longer, and an offline store would stall every Play.
+const DefaultLaunchTimeout = 5 * time.Second
+
 // Options configure an Orchestrator.
 type Options struct {
 	Backend  Backend
@@ -69,6 +73,15 @@ type Options struct {
 	// pull/push/resolve (defaults 1 min and 15 min).
 	StatusTimeout time.Duration
 	JobTimeout    time.Duration
+	// LaunchTimeout bounds the check before a launch (DefaultLaunchTimeout),
+	// not the pull it may lead to: that one has JobTimeout.
+	LaunchTimeout time.Duration
+	// StopGrace is how long a canceled pull or resolve waits for the plugin to
+	// stop before the user hears about it (default 10 s).
+	StopGrace time.Duration
+	// Online says whether there is a network; nil means yes. Without one a
+	// launch skips the check.
+	Online func() bool
 	// NewJobID makes job ids; the default is random.
 	NewJobID func() string
 }
@@ -90,6 +103,9 @@ type Decision struct {
 	// Sync: the launch is followed by a post-exit push. Call Launching before
 	// starting the game.
 	Sync bool
+	// Unchecked: the launch goes on although the store wasn't heard, because
+	// there is no network or the check took too long.
+	Unchecked bool
 }
 
 type job struct {
@@ -100,6 +116,7 @@ type job struct {
 	stop     func() bool // ends the watch on Shutdown; called when the job ends
 	canceled bool
 	done     chan struct{} // closed when the job has ended
+	running  chan error    // set when the plugin hasn't stopped yet: its answer
 }
 
 // Pending is a push owed for a game that was launched: it survives Platypus
@@ -113,6 +130,9 @@ type Pending struct {
 	Started  bool               `json:"started"` // the push with JobID was sent; it may have run
 	Ctx      types.CloudContext `json:"ctx"`
 	Since    int64              `json:"since"`
+	// Owed: an earlier session's push was still owed when this launch replaced
+	// its record, so a launch that never ran the game doesn't cancel the debt.
+	Owed bool `json:"owed,omitempty"`
 }
 
 type fileState struct {
@@ -151,6 +171,15 @@ func New(o Options) *Orchestrator {
 	}
 	if o.JobTimeout == 0 {
 		o.JobTimeout = 15 * time.Minute
+	}
+	if o.LaunchTimeout == 0 {
+		o.LaunchTimeout = DefaultLaunchTimeout
+	}
+	if o.StopGrace == 0 {
+		o.StopGrace = 10 * time.Second
+	}
+	if o.Online == nil {
+		o.Online = func() bool { return true }
 	}
 	if o.Sleep == nil {
 		o.Sleep = sleep
@@ -295,9 +324,21 @@ func (c *Orchestrator) begin(parent context.Context, g Game, kind, jobID string)
 	return ctx, j, nil
 }
 
+// end releases the game, at once or when a plugin that was told to stop has.
 func (c *Orchestrator) end(g Game, j *job) {
 	j.cancel()
 	j.stop()
+	if j.running != nil {
+		go func() {
+			<-j.running
+			c.release(g, j)
+		}()
+		return
+	}
+	c.release(g, j)
+}
+
+func (c *Orchestrator) release(g Game, j *job) {
 	c.mu.Lock()
 	if c.jobs[g.ID] == j {
 		delete(c.jobs, g.ID)
@@ -317,11 +358,13 @@ func (c *Orchestrator) call(ctx context.Context, j *job, g Game, cc types.CloudC
 	rctx, cancel := context.WithTimeout(ctx, c.o.JobTimeout)
 	defer cancel()
 	var st types.CloudStatus
-	err := c.o.Backend.Call(rctx, g.PluginID, method, params, &st)
-	c.mu.Lock()
-	canceled := j.canceled
-	c.mu.Unlock()
-	if canceled || ctx.Err() != nil {
+	var err error
+	if method == "cloud.push" {
+		err = c.o.Backend.Call(rctx, g.PluginID, method, params, &st)
+	} else {
+		err = c.callWriter(rctx, j, method, params, &st)
+	}
+	if c.jobCanceled(j) || ctx.Err() != nil {
 		return types.CloudStatus{}, ErrCanceled
 	}
 	if err != nil {
@@ -330,6 +373,36 @@ func (c *Orchestrator) call(ctx context.Context, j *job, g Game, cc types.CloudC
 	st.Normalize()
 	c.remember(g.ID, st)
 	return st, nil
+}
+
+// callWriter sends a request that writes save files on this device. Giving up on
+// it (canceled, or past its limit) doesn't end it: the plugin may still be
+// writing, and only its answer says it has stopped. So it is told job.cancel and
+// given StopGrace to answer; past that the job keeps holding the game until the
+// answer comes, and nothing launches over it.
+func (c *Orchestrator) callWriter(ctx context.Context, j *job, method string, params map[string]any, st *types.CloudStatus) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var res types.CloudStatus
+	answer := make(chan error, 1)
+	go func() { answer <- c.o.Backend.Call(c.ctx, j.pluginID, method, params, &res) }()
+	select {
+	case err := <-answer:
+		*st = res
+		return err
+	case <-ctx.Done():
+	}
+	if !c.jobCanceled(j) { // Cancel tells the plugin itself
+		c.cancelAtPlugin(j)
+	}
+	select {
+	case <-answer:
+	case <-time.After(c.o.StopGrace):
+		c.logf("%s: %s hasn't stopped yet; the game waits for it", j.pluginID, method)
+		j.running = answer
+	}
+	return ctx.Err()
 }
 
 // Cancel stops the game's running cloud job, if any, and tells the plugin
