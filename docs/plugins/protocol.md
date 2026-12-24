@@ -1824,7 +1824,9 @@ and a `client.openSpec` answer:
   inbound port forwards, the gateway not mapped to the host, and only DNS
   reaching the host's loopback; when the host's resolver is a stub there,
   like systemd-resolved's 127.0.0.53, the run sees its own
-  `/etc/resolv.conf`, naming pasta's `--dns-forward` address). Nothing outside the namespace can connect to
+  `/etc/resolv.conf`, naming pasta's `--dns-forward` address, and an
+  otherwise empty folder where the resolver keeps that file under `/run`, so
+  the host can replace its own during the run). Nothing outside the namespace can connect to
   a port the client opens, and the core opens no listener or socket outside
   it. The client's processes see the same files, display and user as a plain
   run, and a `/proc` of their own PID namespace (Wine's server opens

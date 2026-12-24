@@ -253,6 +253,7 @@ func (h *helper) start(raw json.RawMessage) (_ any, _ error, fatal bool) {
 			return nil, err, true
 		}
 		h.logf("private network ready")
+		go h.watchDNS()
 	}
 	cmd := exec.Command(p.Path)
 	cmd.Args = p.Args

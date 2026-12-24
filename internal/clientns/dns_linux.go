@@ -4,17 +4,19 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // A resolver on the host's loopback, like systemd-resolved's 127.0.0.53, is
 // out of the namespace's reach: pasta forwards port 53 of the namespace's
 // 127.0.0.1 only, to the host's 127.0.0.1. pasta then answers DNS on
 // dnsForward for the host's first IPv4 resolver, and the run gets a
-// resolv.conf naming dnsForward, mounted over the host's in its own mount
-// namespace. Older pasta versions (Ubuntu 24.04's) map UDP only there.
+// resolv.conf naming dnsForward, in its own mount namespace. Older pasta
+// versions (Ubuntu 24.04's) map UDP only there.
 const (
 	hostResolvConf = "/etc/resolv.conf"
 	dnsForward     = "169.254.1.1"
@@ -78,15 +80,37 @@ func writeStubResolvConf() (string, error) {
 	return f.Name(), nil
 }
 
-// mountResolvConf mounts file over /etc/resolv.conf in the helper's mount
-// namespace, then runs the helper again without the capabilities unshare
-// kept for this (--keep-caps): neither it nor the client has any after. It
-// only returns when something failed.
+// mountResolvConf puts file in place of /etc/resolv.conf in the helper's
+// mount namespace, then runs the helper again without the capabilities
+// unshare kept for this (--keep-caps): neither it nor the client has any
+// after. It only returns when something failed.
+//
+// The host may replace its file by rename at any time (a VPN, a new Wi-Fi),
+// which takes a mount on that file away in every namespace. So when it is a
+// link into a resolver's own folder (/run/systemd/resolve,
+// /run/NetworkManager), a private folder holding file covers that one:
+// renames under it change nothing here. A plain file in /etc has no folder
+// to cover; watchDNS then says when the mount is gone.
 func mountResolvConf(file string) error {
 	// The capabilities a new program gets are the calling thread's.
 	runtime.LockOSThread()
-	if err := syscall.Mount(file, hostResolvConf, "", syscall.MS_BIND, ""); err != nil {
-		return fmt.Errorf("mount %s: %w", hostResolvConf, err)
+	target, err := filepath.EvalSymlinks(hostResolvConf)
+	if err != nil {
+		return err
+	}
+	if dir := filepath.Dir(target); strings.HasPrefix(dir, "/run/") {
+		conf, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if err := syscall.Mount("platypus", dir, "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, "mode=755,size=1m"); err != nil {
+			return fmt.Errorf("mount %s: %w", dir, err)
+		}
+		if err := os.WriteFile(target, conf, 0o644); err != nil {
+			return err
+		}
+	} else if err := syscall.Mount(file, target, "", syscall.MS_BIND, ""); err != nil {
+		return fmt.Errorf("mount %s: %w", target, err)
 	}
 	const prCapAmbient, prCapAmbientClearAll = 47, 4
 	if _, _, errno := syscall.RawSyscall6(syscall.SYS_PRCTL, prCapAmbient, prCapAmbientClearAll, 0, 0, 0, 0); errno != 0 {
@@ -97,4 +121,22 @@ func mountResolvConf(file string) error {
 		return err
 	}
 	return syscall.Exec(exe, []string{os.Args[0], HelperArg}, os.Environ())
+}
+
+// watchDNS says once, in the client's log, that the client lost its DNS:
+// resolv.conf names a resolver out of the namespace's reach, because the
+// host replaced the file under the run.
+func (h *helper) watchDNS() {
+	for {
+		raw, _ := os.ReadFile(hostResolvConf)
+		if _, stub := stubResolvConf(string(raw)); stub {
+			h.logf("the host replaced %s: the client has no DNS any more", hostResolvConf)
+			return
+		}
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 }

@@ -313,6 +313,9 @@ func requireIsolation(t *testing.T) {
 	if err := Check(); err != nil {
 		t.Skipf("isolated runs aren't possible here: %v", err)
 	}
+	if !hasDefaultRoute() {
+		t.Skip("pasta needs a default route to copy (docs/testing.md has the sandbox)")
+	}
 }
 
 // netnsMembers lists the live processes in the network namespace ns.

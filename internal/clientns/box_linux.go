@@ -120,7 +120,7 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 			return nil, fmt.Errorf("isolated client's DNS: %w", err)
 		}
 		if resolvConf != "" {
-			// Mounted by the time Start returns: the mount keeps the file.
+			// In place by the time Start returns: a mount keeps the file.
 			defer os.Remove(resolvConf)
 			flags = append(flags, "--keep-caps")
 			argv = append(argv, resolvConfArg, resolvConf)

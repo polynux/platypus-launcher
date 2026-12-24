@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -33,15 +34,26 @@ func TestStubResolvConf(t *testing.T) {
 }
 
 // The host's resolver is a stub on its loopback (systemd-resolved, the
-// Ubuntu default): the isolated client still resolves through it, and has
-// no capabilities the helper needed to get there. It needs a sandbox where
-// the stub's port is free, with the host's resolv.conf.
+// Ubuntu default): the isolated client still resolves through it, even once
+// the host replaced its resolv.conf by rename, and neither it nor its helper
+// keeps a capability needed to get there. Nothing shows on the host. It needs
+// a sandbox where the stub's port and the resolver's folder are the test's
+// (docs/testing.md).
 func TestIsolatedClientReachesAStubResolver(t *testing.T) {
 	requireIsolation(t)
 	raw, _ := os.ReadFile(hostResolvConf)
 	if _, ok := stubResolvConf(string(raw)); !ok {
 		t.Skip("the host's resolver isn't a loopback stub")
 	}
+	target, err := filepath.EvalSymlinks(hostResolvConf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := target + ".platypus-test"
+	if err := os.WriteFile(next, raw, 0o644); err != nil {
+		t.Skipf("the host's resolver isn't the test's to change: %v", err)
+	}
+	defer os.Remove(next)
 	addr := ""
 	for _, line := range strings.Split(string(raw), "\n") {
 		if f := strings.Fields(line); len(f) >= 2 && f[0] == "nameserver" && strings.HasPrefix(f[1], "127.") {
@@ -65,32 +77,75 @@ func TestIsolatedClientReachesAStubResolver(t *testing.T) {
 		}
 	}()
 
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	mounts, _ := os.ReadFile("/proc/self/mountinfo")
 	r := startFakeClient(t, freePort(t), nil, false)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	v, err := r.b.Call(ctx, "dns", nil, 10*time.Second)
-	if err != nil {
-		t.Fatalf("dns: %v\nlog:\n%s", err, r.log)
+	if left, _ := filepath.Glob(filepath.Join(tmp, "platypus-resolv-*")); len(left) != 0 {
+		t.Errorf("Start left %v behind", left)
 	}
-	var got struct{ Answer, CapEff, CapAmb string }
-	if err := json.Unmarshal(v, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Answer != "answer to q" {
-		t.Errorf("the client's DNS query: %q, want the host resolver's answer\nlog:\n%s", got.Answer, r.log)
-	}
-	if os.Getuid() != 0 && strings.Trim(got.CapEff+got.CapAmb, "0") != "" {
-		t.Errorf("the client has capabilities: effective %s, ambient %s", got.CapEff, got.CapAmb)
+	if now, _ := os.ReadFile("/proc/self/mountinfo"); string(now) != string(mounts) {
+		t.Errorf("the run's mounts reached the host:\n%s", now)
 	}
 	if left, _ := os.ReadFile(hostResolvConf); string(left) != string(raw) {
 		t.Error("the host's resolv.conf changed")
 	}
+	ask := func() (got struct {
+		Answer string
+		Caps   map[string]string
+	}) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		v, err := r.b.Call(ctx, "dns", nil, 10*time.Second)
+		if err != nil {
+			t.Fatalf("dns: %v\nlog:\n%s", err, r.log)
+		}
+		if err := json.Unmarshal(v, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := ask()
+	if got.Answer != "answer to q" {
+		t.Errorf("the client's DNS query: %q, want the host resolver's answer\nlog:\n%s", got.Answer, r.log)
+	}
+
+	if err := os.Rename(next, target); err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(target, "/run/") {
+		if again := ask(); again.Answer != "answer to q" {
+			t.Errorf("once the host replaced its resolv.conf: %q, want the resolver's answer still", again.Answer)
+		}
+	} else {
+		deadline := time.Now().Add(15 * time.Second)
+		for !strings.Contains(r.log.String(), "no DNS any more") {
+			if time.Now().After(deadline) {
+				t.Fatalf("the log doesn't say the client lost its DNS:\n%s", r.log)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+
+	if os.Getuid() == 0 {
+		t.Skip("root keeps its capabilities: run as another uid to check they are dropped (docs/testing.md)")
+	}
+	if len(got.Caps) != 6 {
+		t.Fatalf("capabilities read: %v, want the client's and its helper's", got.Caps)
+	}
+	for name, set := range got.Caps {
+		if strings.Trim(set, "0") != "" {
+			t.Errorf("%s = %s, want none", name, set)
+		}
+	}
 }
 
 // askDNS sends one datagram to the first resolver of this mount
-// namespace's resolv.conf, and reads the process's capabilities.
-func askDNS() map[string]string {
-	out := map[string]string{}
+// namespace's resolv.conf, and reads the capabilities of the process and of
+// the helper, the namespace's PID 1.
+func askDNS() map[string]any {
+	out := map[string]any{}
 	raw, _ := os.ReadFile(hostResolvConf)
 	for _, line := range strings.Split(string(raw), "\n") {
 		f := strings.Fields(line)
@@ -113,11 +168,15 @@ func askDNS() map[string]string {
 		}
 		break
 	}
-	status, _ := os.ReadFile("/proc/self/status")
-	for _, line := range strings.Split(string(status), "\n") {
-		if name, v, ok := strings.Cut(line, ":"); ok && (name == "CapEff" || name == "CapAmb") {
-			out[name] = strings.TrimSpace(v)
+	caps := map[string]string{}
+	for who, pid := range map[string]string{"client": "self", "helper": "1"} {
+		status, _ := os.ReadFile("/proc/" + pid + "/status")
+		for _, line := range strings.Split(string(status), "\n") {
+			if name, v, ok := strings.Cut(line, ":"); ok && (name == "CapPrm" || name == "CapEff" || name == "CapAmb") {
+				caps[who+" "+name] = strings.TrimSpace(v)
+			}
 		}
 	}
+	out["caps"] = caps
 	return out
 }
