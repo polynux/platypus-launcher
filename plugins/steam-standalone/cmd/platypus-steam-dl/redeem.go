@@ -19,32 +19,42 @@ import (
 const (
 	registerCDKey = "Store.RegisterCDKey#1"
 
-	eresultOK      = 1
-	eresultTimeout = 16
-	// detailTimeout is EPurchaseResultDetail.Timeout: Steam itself doesn't
-	// know how the purchase ended.
-	detailTimeout = 4
+	// EResults, also used by the receipt's purchase_status.
+	eresultOK        = 1
+	eresultPending   = 22
+	eresultRateLimit = 84
+	// EPurchaseResultDetails that leave the outcome open.
+	detailTimeout           = 4
+	detailDelayedCompletion = 66
 
 	redeemMinCall = 5 * time.Second
 )
 
-// redeemBudget covers the logon and the call. It stays under core's 45 s
-// redeem timeout, so a code is never sent after core gave up on it.
-var redeemBudget = 40 * time.Second
+// redeemBudget covers the logon and the call. With the 10 s a stalled socket
+// write can add, it stays under core's 45 s redeem timeout, so the user gets
+// the verdict (or "check your library") instead of core's timeout.
+var redeemBudget = 30 * time.Second
 
 func runRedeem(ctx context.Context, req request) error {
 	if req.Key == "" {
 		return fmt.Errorf("key is missing")
 	}
 	start := time.Now()
-	cm, err := dialCM(ctx, req.RefreshToken)
+	dialCtx, cancel := context.WithTimeout(ctx, redeemBudget-redeemMinCall)
+	defer cancel()
+	cm, err := dialCM(dialCtx, req.RefreshToken)
 	if err != nil {
-		return err
+		if ce, ok := err.(cmErr); ok && ce.auth {
+			return err
+		}
+		emit(map[string]any{"type": "result", "outcome": "not-sent", "reason": err.Error()})
+		return nil
 	}
 	defer cm.Close()
 	left := redeemBudget - time.Since(start)
 	if left < redeemMinCall {
-		return fmt.Errorf("Steam took too long to log on; the code wasn't sent")
+		emit(map[string]any{"type": "result", "outcome": "not-sent", "reason": "the logon took too long"})
+		return nil
 	}
 	e := &depot.Enc{}
 	e.Str(1, req.Key)
@@ -61,8 +71,9 @@ func runRedeem(ctx context.Context, req request) error {
 
 // redeemVerdict reads the reply: "granted" with the titles, "refused" with
 // Steam's EPurchaseResultDetail (and its own message, when it sends one), or
-// "unconfirmed" when nothing says whether the code was used up. Steam can
-// send the refusal under a failed reply header, so the body counts first.
+// "unconfirmed" when the code may have been used up: no clear refusal, or a
+// receipt that says pending or bought next to one. Steam can send the refusal
+// under a failed reply header, so the body counts first.
 func redeemVerdict(body []byte, callError error) (map[string]any, error) {
 	eresult := eresultOK
 	if callError != nil {
@@ -75,15 +86,15 @@ func redeemVerdict(body []byte, callError error) (map[string]any, error) {
 	// A body that doesn't decode reads as an empty one: no verdict.
 	m, _ := depot.Decode(body)
 	receipt, _ := depot.Decode(m.Bytes(2))
-	detail := m.Int(1)
-	switch {
-	case detail == detailTimeout || eresult == eresultTimeout:
-		return map[string]any{"outcome": "unconfirmed"}, nil
-	case detail != 0:
+	detail, status := int32(m.Int(1)), receipt.Int(3)
+	if detail != 0 && detail != detailTimeout && detail != detailDelayedCompletion &&
+		status != eresultOK && status != eresultPending {
 		return map[string]any{"outcome": "refused", "detail": detail, "message": string(receipt.Bytes(14))}, nil
-	case eresult != eresultOK:
-		return nil, callErr("Steam store", callError)
-	case receipt.Int(3) != eresultOK: // purchase_status
+	}
+	if ce, ok := callErr("Steam store", callError).(cmErr); ok && (ce.auth || eresult == eresultRateLimit) {
+		return nil, ce // turned away at the door: login or rate limit
+	}
+	if detail != 0 || eresult != eresultOK || status != eresultOK {
 		return map[string]any{"outcome": "unconfirmed"}, nil
 	}
 	titles := []string{}

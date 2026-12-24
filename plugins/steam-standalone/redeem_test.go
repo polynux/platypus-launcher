@@ -13,6 +13,9 @@ import (
 	"platypus/internal/jsonrpc"
 )
 
+// secretCode is distinctive, so a leak can be searched for.
+const secretCode = "AAAAA-SECRET-CCCCC"
+
 type redeemReply struct {
 	Message string   `json:"message"`
 	Titles  []string `json:"titles"`
@@ -21,7 +24,7 @@ type redeemReply struct {
 func TestSteamRedeemGrantsTheTitles(t *testing.T) {
 	e := setup(t)
 	e.login()
-	const code = "AAAAA-SECRET-CCCCC"
+	const code = secretCode
 	e.setCMState("redeem_codes", map[string]any{code: map[string]any{"items": []string{"Fake Game", "Fake Soundtrack"}}})
 	var got redeemReply
 	if err := e.call("redeem.submit", map[string]any{"code": " " + code + "\n"}, &got); err != nil {
@@ -87,6 +90,7 @@ func TestSteamRedeemRefusals(t *testing.T) {
 		{"STORE-TEXT", map[string]any{"detail": 44, "status": 2, "error": "Your account is locked."}, "Your account is locked."},
 		{"NUMBER", map[string]any{"detail": 44, "status": 2}, "44"},
 		{"HEADER-ONLY", map[string]any{"no_receipt": true, "eresult": 84}, "RateLimitExceeded"},
+		{secretCode, map[string]any{"detail": 14, "status": 2}, "doesn't recognise"},
 	}
 	codes := map[string]any{}
 	for _, c := range cases {
@@ -102,6 +106,15 @@ func TestSteamRedeemRefusals(t *testing.T) {
 		if got := e.rpcCode(err); got != -32000 || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: code %d, %q; want -32000 with %q", c.name, got, err, c.want)
 		}
+		if strings.Contains(err.Error(), secretCode) {
+			t.Errorf("the refusal repeats the code: %q", err)
+		}
+	}
+	e.noCodeOnDisk(secretCode)
+	// A refused login under the code's own call still asks for the login.
+	e.setCMState("redeem_codes", map[string]any{"LOGIN": map[string]any{"no_receipt": true, "eresult": 27}})
+	if got := e.rpcCode(e.call("redeem.submit", map[string]any{"code": "LOGIN"}, nil)); got != -32001 {
+		t.Errorf("expired login: code %d, want -32001", got)
 	}
 }
 
@@ -111,7 +124,7 @@ func TestSteamRedeemWithoutAVerdict(t *testing.T) {
 	e := setup(t)
 	e.login()
 	codes := map[string]any{
-		"DROPPED":    map[string]any{"drop": true},
+		secretCode:   map[string]any{"drop": true},
 		"NO-RECEIPT": map[string]any{"no_receipt": true},
 		"PENDING":    map[string]any{"status": 22},
 		"TIMEOUT":    map[string]any{"detail": 4, "status": 2},
@@ -128,6 +141,20 @@ func TestSteamRedeemWithoutAVerdict(t *testing.T) {
 			t.Errorf("%s: code %d, %q", code, got, err)
 		}
 	}
+	e.noCodeOnDisk(secretCode)
+}
+
+// When Steam can't be reached the code never left the machine, and the
+// message says so.
+func TestSteamRedeemOffline(t *testing.T) {
+	e := setup(t)
+	e.login()
+	e.setCMState("logon_eresult", 20) // ServiceUnavailable
+	err := e.call("redeem.submit", map[string]any{"code": secretCode}, nil)
+	if err == nil || e.rpcCode(err) != -32000 || !strings.Contains(err.Error(), "wasn't sent") {
+		t.Fatalf("err = %v, want -32000 saying the code wasn't sent", err)
+	}
+	e.noCodeOnDisk(secretCode)
 }
 
 func TestSteamRedeemNeedsACodeAndALogin(t *testing.T) {

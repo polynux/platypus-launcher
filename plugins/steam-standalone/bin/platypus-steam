@@ -77,6 +77,7 @@ LOCALES = {
         "region_auto": "Automatic",
         "dlc_label": "Add-ons",
         "redeem_failed": "Couldn't redeem the code",
+        "redeem_not_sent": "Couldn't reach Steam, so the code wasn't sent. Try again.",
         "redeem_granted": "Steam accepted the code. Refresh the library if the game doesn't show up.",
         "redeem_unconfirmed": "Steam didn't confirm the code. Check your Steam library before trying it again.",
         "redeem_owned": "You already own this on Steam.",
@@ -104,14 +105,15 @@ LOCALES = {
         "region_auto": "Automatique",
         "dlc_label": "Extensions",
         "redeem_failed": "Impossible d'activer le code",
+        "redeem_not_sent": "Impossible de joindre Steam : le code n'a pas été envoyé. Réessayez.",
         "redeem_granted": "Steam a accepté le code. Actualisez la bibliothèque si le jeu n'apparaît pas.",
-        "redeem_unconfirmed": "Steam n'a pas confirmé le code. Vérifiez votre bibliothèque Steam avant de le réessayer.",
+        "redeem_unconfirmed": "Steam n'a pas confirmé le code. Vérifiez votre bibliothèque Steam avant de réessayer.",
         "redeem_owned": "Vous possédez déjà ce contenu sur Steam.",
         "redeem_country": "Ce code ne peut pas être utilisé dans votre pays.",
         "redeem_bad": "Steam ne reconnaît pas ce code. Vérifiez la saisie.",
         "redeem_used": "Ce code a déjà été utilisé.",
         "redeem_base": "Ce code nécessite le jeu de base, absent de votre bibliothèque Steam.",
-        "redeem_wallet": "Ce code semble être un code Porte-monnaie ou carte cadeau Steam : activez-le sur le site de Steam.",
+        "redeem_wallet": "Ce code semble être un code Porte-monnaie Steam ou de carte cadeau : utilisez-le sur le site de Steam.",
         "redeem_limit": "Trop de tentatives. Patientez avant de réessayer.",
         "redeem_other": "Steam a refusé le code (motif {detail}).",
     },
@@ -3139,6 +3141,9 @@ def redeem_submit(params):
     result = dl_run("redeem", dl_request({"id": 0}, {"key": code.strip()}),
                     label=tr("redeem_failed"))
     outcome = result.get("outcome")
+    if outcome == "not-sent":
+        log("warning", "redeem: %s" % result.get("reason"))
+        raise RPCError(tr("redeem_not_sent"))
     if outcome == "refused":
         detail = result.get("detail")
         if detail in REDEEM_REFUSALS:
