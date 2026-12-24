@@ -76,6 +76,18 @@ LOCALES = {
         "settings_shader_desc": "Fetch the Steam shader pre-caching buckets into shadercache/ after each install or update. Multi-GB for big games; replayed locally when Steam's replay tool is available, so launches find warm driver caches.",
         "region_auto": "Automatic",
         "dlc_label": "Add-ons",
+        "redeem_failed": "Couldn't redeem the code",
+        "redeem_not_sent": "Couldn't reach Steam, so the code wasn't sent. Try again.",
+        "redeem_granted": "Steam accepted the code. Refresh the library if the game doesn't show up.",
+        "redeem_unconfirmed": "Steam didn't confirm the code. Check your Steam library before trying it again.",
+        "redeem_owned": "You already own this on Steam.",
+        "redeem_country": "This code can't be used in your country.",
+        "redeem_bad": "Steam doesn't recognise this code. Check it for typing mistakes.",
+        "redeem_used": "This code has already been used.",
+        "redeem_base": "This code needs the base game, which isn't in your Steam library.",
+        "redeem_wallet": "This looks like a Steam Wallet or gift card code: redeem it on the Steam website.",
+        "redeem_limit": "Too many attempts. Wait a while, then try again.",
+        "redeem_other": "Steam refused the code (reason {detail}).",
     },
     "fr": {
         "mode_none": "Mode de lancement : sans Steamworks — fonctionne directement, entièrement sans Steam.",
@@ -92,6 +104,18 @@ LOCALES = {
         "settings_shader_desc": "Récupère les paquets de précompilation des shaders dans shadercache/ après chaque installation ou mise à jour. Plusieurs Go pour les gros jeux ; rejoués localement quand l'outil de replay de Steam est disponible, pour des caches pilotes chauds au lancement.",
         "region_auto": "Automatique",
         "dlc_label": "Extensions",
+        "redeem_failed": "Impossible d'activer le code",
+        "redeem_not_sent": "Impossible de joindre Steam : le code n'a pas été envoyé. Réessayez.",
+        "redeem_granted": "Steam a accepté le code. Actualisez la bibliothèque si le jeu n'apparaît pas.",
+        "redeem_unconfirmed": "Steam n'a pas confirmé le code. Vérifiez votre bibliothèque Steam avant de réessayer.",
+        "redeem_owned": "Vous possédez déjà ce contenu sur Steam.",
+        "redeem_country": "Ce code ne peut pas être utilisé dans votre pays.",
+        "redeem_bad": "Steam ne reconnaît pas ce code. Vérifiez la saisie.",
+        "redeem_used": "Ce code a déjà été utilisé.",
+        "redeem_base": "Ce code nécessite le jeu de base, absent de votre bibliothèque Steam.",
+        "redeem_wallet": "Ce code semble être un code de porte-monnaie ou de carte-cadeau Steam : utilisez-le sur le site de Steam.",
+        "redeem_limit": "Trop de tentatives. Patientez avant de réessayer.",
+        "redeem_other": "Steam a refusé le code (motif {detail}).",
     },
 }
 
@@ -3102,6 +3126,36 @@ def owned_games():
         raise RPCError(f"Steam Web API is unreachable: {e}")
 
 
+# Steam's EPurchaseResultDetail values that get their own text.
+REDEEM_REFUSALS = {9: "redeem_owned", 13: "redeem_country", 14: "redeem_bad",
+                   15: "redeem_used", 24: "redeem_base", 50: "redeem_wallet",
+                   53: "redeem_limit"}
+
+
+def redeem_submit(params):
+    """Registers a product code on the account (protocol 1.7, issue #202).
+    The code goes to the helper on stdin and is never logged."""
+    code = params.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise RPCError("invalid params: code is required", -32602)
+    result = dl_run("redeem", dl_request({"id": 0}, {"key": code.strip()}),
+                    label=tr("redeem_failed"))
+    outcome = result.get("outcome")
+    if outcome == "not-sent":
+        log("warning", "redeem: %s" % result.get("reason"))
+        raise RPCError(tr("redeem_not_sent"))
+    if outcome == "refused":
+        detail = result.get("detail")
+        if detail in REDEEM_REFUSALS:
+            raise RPCError(tr(REDEEM_REFUSALS[detail]))
+        raise RPCError(result.get("message") or tr("redeem_other", detail=detail))
+    if outcome != "granted":
+        raise RPCError(tr("redeem_unconfirmed"))
+    with _dlc_lock:
+        _dlc_cache.clear()  # the code may have been for an add-on
+    return {"message": tr("redeem_granted"), "titles": result.get("titles") or []}
+
+
 def playtime_list(_params):
     data = owned_games()
     games = (data.get("response") or {}).get("games") or []
@@ -5417,10 +5471,10 @@ def initialize(params):
                 "1.19" if "1.19" in offered else
                 "1.18" if "1.18" in offered else
                 "1.17" if "1.17" in offered else "1.14")
-    return {"name": "Steam (standalone)", "version": "0.32.0", "api": API,
+    return {"name": "Steam (standalone)", "version": "0.33.0", "api": API,
             "protocol": protocol,
             "capabilities": ["library", "install", "launch", "auth", "discard", "save-context", "terms", "versions", "family",
-                             "verify", "achievements", "playtime", "cloud-saves", "social", "chat", "settings", "install-options", "workshop"],
+                             "verify", "achievements", "playtime", "cloud-saves", "social", "chat", "settings", "install-options", "workshop", "redeem"],
             # Password branches unlock through their private-beta section,
             # proven live on real Steam (Valheim public-test, No Man's Sky
             # experimental: unlock, section gids, manifest code + download).
@@ -5662,6 +5716,7 @@ METHODS = {
     "game.relocated": game_relocated,
     "achievements.list": achievements_list,
     "playtime.list": playtime_list,
+    "redeem.submit": redeem_submit,
     "workshop.list": workshop_list,
     "workshop.sync": start_workshop,
     "versions.list": versions_list,

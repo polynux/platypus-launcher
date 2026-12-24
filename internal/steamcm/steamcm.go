@@ -188,11 +188,14 @@ func logonTokenRejected(eresult int) bool {
 }
 
 // CMError is a failed CM exchange. EResult is the server's result (or 0
-// for connection-level failures); Auth marks token-rejected results.
+// for connection-level failures); Auth marks token-rejected results. Body is
+// the reply Session.Call got with a failed EResult: some services explain
+// the failure there.
 type CMError struct {
 	Msg     string
 	EResult int
 	Auth    bool
+	Body    []byte
 }
 
 func (e *CMError) Error() string { return e.Msg }
