@@ -84,6 +84,11 @@ registry selects.** Each run:
    while a game's session runs. An install or uninstall is done only once the client's
    on-disk install registry agrees.
 
+A client that exits by itself, at any step, may have handed over to its
+updater (the run's state is then `finishing`): the timeouts above stop
+counting, nothing is stopped, and the job or launch ends once the run closed
+(5 minutes at most, the core's bound).
+
 Every run also asks the client's backend for the library once signed in
 (`QueryGetConnectGameStateInfo`, after the swap): it answers every owned
 PC game, with its title, install state (`myState` 3 = installed) and
@@ -137,9 +142,10 @@ with no DevTools flag and logs one line saying why, when: the core speaks
 below 1.26; `unshare` or `pasta` is missing or unprivileged user namespaces
 are off (the plugin mirrors the core's check from PATH and sysctls: it can't
 ask the core, and the core's own check stays authoritative); `upc.exe` or
-`user.reg` is missing; or the registry can't be written. A client that still
-runs refuses the start instead, with a message: quit the visible one, or wait
-for the last hidden run (or a lingering wineserver) to finish. `game.update` always takes the visible path
+`user.reg` is missing; or the registry can't be written. A hidden run that
+hasn't closed, or a client that still runs, refuses the start instead, with a
+message: stop the game or the install it is at, wait for it (or a lingering
+wineserver) to finish, or quit the visible client. `game.update` always takes the visible path
 (no bridge flow for it is verified yet).
 
 Bridge payloads carry tickets, session ids and emails: the observer passes

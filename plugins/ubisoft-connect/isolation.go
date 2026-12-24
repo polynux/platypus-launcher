@@ -148,6 +148,10 @@ func stage1Why(prefix string) string {
 // with no DevTools flag, and one log line says why. A client that still
 // runs refuses the start instead (busy): the user has to quit it, or wait.
 func stage1Start(prefix, what string) (bool, error) {
+	if busy := s1Busy(); busy != "" {
+		logf("info", "stage 1: the "+what+" waits for the last hidden run ("+busy+")")
+		return false, errorf(-32000, tr(busy))
+	}
 	why := stage1Why(prefix)
 	if why == "" {
 		var busy error
@@ -228,15 +232,11 @@ const hookWineserverGrace = "PLATYPUS_UBISOFT_WINESERVER_GRACE"
 // isn't running: the per-exe registry settings (required) and the
 // realigned libcef (best effort: without it the client only uses more
 // memory). It returns why stage 1 can't run this time, or "", and the
-// user's message when that is a client still running: the visible one, or
-// the last hidden run (syncing saves), whose end takes a moment.
+// user's message when that is a client still running, or its wineserver,
+// whose end takes a moment.
 func prepareStage1(prefix string) (why string, busy error) {
-	finishing := errorf(-32000, tr("client_finishing"))
 	forgetProcesses()
 	if clientRunning(prefix) {
-		if s1Running() {
-			return "the last hidden run is still ending", finishing
-		}
 		return "Ubisoft Connect is already running in the prefix", errorf(-32000, tr("client_open"))
 	}
 	wine := winePrefixDir(prefix)
@@ -250,7 +250,7 @@ func prepareStage1(prefix string) (why string, busy error) {
 			break
 		}
 		if time.Now().After(deadline) {
-			return "a wineserver still runs for the prefix", finishing
+			return "a wineserver still runs for the prefix", errorf(-32000, tr("client_finishing"))
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

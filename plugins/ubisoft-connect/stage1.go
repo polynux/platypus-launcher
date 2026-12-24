@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,6 +35,9 @@ import (
 //     shuts down on MessagePlayEnd, and waits when the client refuses
 //     because a game still runs. A client that neither quits nor refuses
 //     is stopped through the core, never while a game runs.
+//
+// A client that exits by itself, at any step, may have handed over to its
+// updater ("finishing"): the script then only waits for the run to close.
 //
 // Bridge payloads hold tickets, session ids and emails: the observer
 // (bridge/observer.js) passes only the fields the driver reads, and the
@@ -87,7 +91,7 @@ func (e s1Event) game() string {
 }
 
 type s1Item struct {
-	kind string // "event", "attached", "closed", "terms", "cancel"
+	kind string // "event", "attached", "finishing", "closed", "terms", "cancel"
 	ev   s1Event
 }
 
@@ -112,9 +116,13 @@ type s1Run struct {
 	queue  []s1Item
 	signal chan struct{}
 
+	// finishing: the client exited by itself, and what it left still runs.
+	finishing atomic.Bool
+
 	closed bool
-	// playing holds the games between MessagePlayStart and MessagePlayEnd,
-	// true while their session runs.
+	// playing holds the games between MessagePlayStart and MessagePlayEnd
+	// (a key is enough: none left means every game ended), true while their
+	// session runs.
 	playing map[string]bool
 }
 
@@ -230,9 +238,22 @@ func stage1Notify(method string, p params) {
 			s1Start(id, p.str("jobId"))
 			return
 		}
-		if r := s1Find(id); r != nil && (state == "attached" || state == "closed") {
-			r.push(s1Item{kind: state})
+		r := s1Find(id)
+		if r == nil {
+			return
 		}
+		switch state {
+		case "finishing":
+			r.finishing.Store(true)
+		case "closed":
+			s1.Lock()
+			delete(s1.runs, id) // the next start may go
+			s1.Unlock()
+		case "attached":
+		default:
+			return
+		}
+		r.push(s1Item{kind: state})
 	case "client.bridgeEvent":
 		r := s1Find(p.str("run"))
 		var ev s1Event
@@ -270,11 +291,25 @@ func stage1Notify(method string, p params) {
 	}
 }
 
-// s1Running says whether a hidden run is still up.
-func s1Running() bool {
+// s1Busy is the message that refuses a start while a hidden run is up,
+// whether or not its client still shows ("" without one): to stop the game
+// or the job it is at, else to wait for it to finish.
+func s1Busy() string {
 	s1.Lock()
 	defer s1.Unlock()
-	return len(s1.runs) > 0
+	msg := ""
+	for _, r := range s1.runs {
+		st, launch := s1.status[r.launch]
+		switch {
+		case r.finishing.Load():
+		case r.job != nil && s1.jobs[r.job.key] == r.job:
+			return "client_job"
+		case launch && st.State != "idle":
+			return "client_game"
+		}
+		msg = "client_finishing"
+	}
+	return msg
 }
 
 func s1Find(id string) *s1Run {
@@ -419,13 +454,17 @@ func (r *s1Run) observe(ev s1Event) {
 
 // wait takes items until done accepts one (and returns it), the run
 // closes or the job is canceled (errors), or timeout passes (a timeout
-// error naming what); 0 waits forever. side sees every other event.
+// error naming what); 0 waits forever, and so does a client that exited by
+// itself: the core bounds what it left. side sees every other event.
 func (r *s1Run) wait(timeout time.Duration, what string, done func(s1Item) bool, side func(s1Event)) (s1Item, error) {
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
 	for {
+		if r.finishing.Load() {
+			deadline = time.Time{}
+		}
 		it, ok := r.next(deadline)
 		if !ok {
 			return s1Item{}, s1Fail("timeout", what)
@@ -524,8 +563,8 @@ func gameNumber(app string) any {
 
 func (r *s1Run) drive() {
 	defer func() {
+		// The run itself is dropped once it closed (stage1Notify).
 		s1.Lock()
-		delete(s1.runs, r.id)
 		if r.job != nil && s1.jobs[r.job.key] == r.job {
 			delete(s1.jobs, r.job.key)
 		}
@@ -641,6 +680,9 @@ func (r *s1Run) end(err error) {
 	var e *s1Error
 	errors.As(err, &e)
 	kind := errKind(err)
+	if kind == "call" && r.finishing.Load() {
+		kind = "closed" // no answer: the client was gone
+	}
 	logf("info", "stage 1 run "+r.id+": stopped ("+kind+")")
 	if kind == "canceled" {
 		return // the core stopped the run and canceled the job
@@ -660,9 +702,7 @@ func (r *s1Run) end(err error) {
 		// Before the shutdown: the core reads why as soon as the run ends.
 		setLaunchStatus(r.launch, "idle", msg)
 	}
-	if kind != "closed" {
-		r.shutdown()
-	}
+	r.shutdown()
 	if r.job != nil {
 		r.fail(msg)
 	}
@@ -683,41 +723,54 @@ func (r *s1Run) canceled() bool {
 	return r.job != nil && r.job.canceled
 }
 
-// shutdown asks the client to quit and waits for the run to close. It
-// reports false when the client refused because a game runs. A client that
-// neither quits nor refuses is stopped through the core
+// s1Quit is how a shutdown ended.
+type s1Quit int
+
+const (
+	quitDone    s1Quit = iota // the run closed
+	quitRefused               // a game runs
+	quitStuck                 // nothing ended it, not even the core
+)
+
+// shutdown asks the client to quit and waits for the run to close. A client
+// that neither quits nor refuses is stopped through the core
 // (client.bridgeStop), never while a game's session runs.
-func (r *s1Run) shutdown() bool {
+func (r *s1Run) shutdown() s1Quit {
 	if r.closed {
-		return true
+		return quitDone
 	}
-	if err := r.send("MessageShutdown", nil); err != nil {
-		logf("warning", "stage 1 run "+r.id+": MessageShutdown wasn't delivered")
+	if !r.finishing.Load() {
+		if err := r.send("MessageShutdown", nil); err != nil {
+			logf("warning", "stage 1 run "+r.id+": MessageShutdown wasn't delivered")
+		}
 	}
 	it, err := r.wait(s1Timeout("SHUTDOWN"), "shutdown", func(it s1Item) bool {
 		return it.kind == "closed" || it.ev.Name == "MessageShutdownFailedGameRunning"
 	}, nil)
 	if err == nil && it.kind == "closed" {
 		r.closed = true
-		return true
+		return quitDone
 	}
-	if err == nil || errKind(err) == "canceled" {
+	if err == nil {
 		logf("info", "stage 1 run "+r.id+": the client stays up while a game runs")
-		return false
+		return quitRefused
 	}
-	if errKind(err) == "closed" {
-		return true
+	if errKind(err) == "canceled" {
+		return quitStuck // the core is stopping the run
 	}
 	for _, session := range r.playing {
 		if session {
-			return false
+			return quitRefused
 		}
 	}
 	logf("warning", "stage 1 run "+r.id+": the client didn't quit; stopping it")
 	_, _ = r.call("client.bridgeStop", map[string]any{})
 	_, err = r.wait(s1Timeout("SHUTDOWN"), "stop", func(it s1Item) bool { return it.kind == "closed" }, nil)
-	r.closed = err == nil || errKind(err) == "closed"
-	return r.closed
+	if r.closed = err == nil; r.closed {
+		return quitDone
+	}
+	logf("warning", "stage 1 run "+r.id+": the client is still up")
+	return quitStuck
 }
 
 // done ends the job once the run is closed and the client's on-disk state
@@ -903,14 +956,16 @@ func (r *s1Run) play() error {
 			if !ran {
 				setLaunchStatus(app, "idle", noAnswer(what)) // before the run ends, see end
 			}
-			if quit = r.shutdown(); !quit && !ran {
-				// It refused: the game runs, though it never said so.
+			end := r.shutdown()
+			quit = end == quitDone
+			if end == quitRefused && !ran {
+				// The game runs, though the client never said so.
 				ran = true
 				setLaunchStatus(app, "running", "")
 			}
 		case "":
 			ran = ran || r.playing[app]
-			quit = it.ev.Name == "MessagePlayEnd" && len(r.playing) == 0 && r.shutdown()
+			quit = it.ev.Name == "MessagePlayEnd" && len(r.playing) == 0 && r.shutdown() == quitDone
 			err = nil
 		default:
 			return err

@@ -87,7 +87,11 @@ var locales = map[string]map[string]string{
 		"client_open": "Ubisoft Connect is open: quit it (from its tray icon " +
 			"too), then try again",
 		"client_finishing": "Ubisoft Connect is still finishing its last run " +
-			"(it syncs your saves): try again in a moment",
+			"(it syncs your saves or updates itself): try again in a moment",
+		"client_game": "A game is running through Ubisoft Connect: stop it " +
+			"first, then try again",
+		"client_job": "Ubisoft Connect is installing or uninstalling a game: " +
+			"stop that first or let it finish, then try again",
 		"client_closed":     "Ubisoft Connect closed before it finished",
 		"no_answer":         "Ubisoft Connect didn't answer in time (%s)",
 		"no_space":          "Not enough disk space: the game needs %s, %s free",
@@ -105,10 +109,14 @@ var locales = map[string]map[string]string{
 		"needs_login": "Ubisoft Connect vous demande de vous reconnecter. " +
 			"Ouvrez-le avec « Ouvrir Ubisoft Connect » sur sa carte dans " +
 			"Extensions, connectez-vous, puis réessayez",
-		"client_open": "Ubisoft Connect est ouvert : quittez-le (y compris " +
-			"dans la barre des tâches), puis réessayez",
+		"client_open": "Ubisoft Connect est ouvert : quittez-le (depuis son " +
+			"icône dans la zone de notification aussi), puis réessayez",
 		"client_finishing": "Ubisoft Connect termine encore sa session " +
-			"précédente (il synchronise vos sauvegardes) : réessayez dans un instant",
+			"précédente (il synchronise vos sauvegardes ou se met à jour) : réessayez dans un instant",
+		"client_game": "Un jeu est en cours via Ubisoft Connect : arrêtez-le " +
+			"d'abord, puis réessayez",
+		"client_job": "Ubisoft Connect installe ou désinstalle un jeu : " +
+			"arrêtez l'opération d'abord ou laissez-la finir, puis réessayez",
 		"client_closed":     "Ubisoft Connect s'est fermé avant d'avoir terminé",
 		"no_answer":         "Ubisoft Connect n'a pas répondu à temps (%s)",
 		"no_space":          "Pas assez d'espace disque : le jeu demande %s, %s libres",
