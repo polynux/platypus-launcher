@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"platypus/internal/apperr"
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
@@ -134,31 +132,13 @@ func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[stri
 	if answer.ClientOwnsLocation {
 		// The client owns installs: drop the job's install folder when
 		// the queue created it and nothing landed in it.
-		a.dropEmptyInstallDir(j)
+		a.jobs.DropEmptyFolder(j.ID)
 	}
 	run, err := stores.ValidateClientRun(*answer.ClientRun, p.Manifest, folders, clientDir)
 	if err != nil {
 		return err
 	}
 	return a.startClientRun(j, answer, run)
-}
-
-// dropEmptyInstallDir removes a fresh install's folder when the plugin's
-// clientOwnsLocation answer says the client owns installs (protocol 1.23):
-// the queue created it, and the client installs elsewhere. It removes the
-// folders the queue created for this job, up from the install folder,
-// while they are empty; anything that was there before stays.
-func (a *App) dropEmptyInstallDir(j types.Job) {
-	top := a.jobs.CreatedFolder(j.ID)
-	if j.Kind != jobs.KindInstall || top == "" {
-		return
-	}
-	for dir := j.InstallDir; ; dir = filepath.Dir(dir) {
-		entries, err := os.ReadDir(dir)
-		if err != nil || len(entries) > 0 || os.Remove(dir) != nil || dir == top {
-			return
-		}
-	}
 }
 
 // installing the latest while the UI says the game is pinned.

@@ -161,7 +161,7 @@ type Queue struct {
 	discarding   map[string]bool
 	cleanupWake  chan struct{}
 	// created holds, by job id, the topmost folder prepare created for a
-	// running install (see CreatedFolder).
+	// running install (see DropEmptyFolder).
 	created map[string]string
 	// updateWindow holds queued updates until it opens (issue #207);
 	// windowTimer is the single wake-up scheduled for the next opening.
@@ -435,13 +435,25 @@ func (q *Queue) prepare(ctx context.Context, job types.Job) error {
 	return nil
 }
 
-// CreatedFolder is the topmost folder the queue created for a running
-// install's folder (the folder itself or one of its parents), or "" when
-// it was already there.
-func (q *Queue) CreatedFolder(id string) string {
+// DropEmptyFolder removes the folders the queue created for a running
+// install, up from the install folder, while they are empty: nothing
+// landed there. Anything that was there before stays.
+func (q *Queue) DropEmptyFolder(id string) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.created[id]
+	top, dir := q.created[id], ""
+	if j := q.find(id); j != nil {
+		dir = j.InstallDir
+	}
+	q.mu.Unlock()
+	if top == "" || dir == "" {
+		return
+	}
+	for ; ; dir = filepath.Dir(dir) {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) > 0 || os.Remove(dir) != nil || dir == top {
+			return
+		}
+	}
 }
 
 // SetOnInstalled registers the callback for finished installs and updates that
@@ -1073,6 +1085,11 @@ func (q *Queue) finishFrom(source, id, state, msg string) (types.Job, bool) {
 }
 
 func (q *Queue) finish(id, state, msg string) {
+	if state == StateFailed {
+		// A failed install leaves no empty folder behind. The job still
+		// holds the game here: no other start can be using it.
+		q.DropEmptyFolder(id)
+	}
 	q.mu.Lock()
 	delete(q.created, id)
 	var ended *types.Job
