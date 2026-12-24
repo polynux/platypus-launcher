@@ -20,12 +20,15 @@ import (
 )
 
 // networkTimeout bounds waiting for pasta to bring the namespace's network
-// up before the client starts. stopGrace bounds the helper's exit: what the
-// client left (Wine's server saving the prefix) gets that long to finish
-// on its own before the kernel kills it.
+// up before the client starts. stopGrace bounds the helper's exit on a
+// stop: what the client left (Wine's server saving the prefix) gets that
+// long to finish on its own before the kernel kills it. leftoverGrace is
+// that bound when the client exited by itself: it may have handed over to
+// its updater, which must not be killed in the middle of a copy.
 const (
 	networkTimeout = 10 * time.Second
 	stopGrace      = 5 * time.Second
+	leftoverGrace  = 5 * time.Minute
 )
 
 // HelperMain runs the namespace helper: PID 1 of the private user, network
@@ -33,11 +36,13 @@ const (
 // speaks JSON-RPC with the core over its stdin and stdout, starts the
 // client inside with its stderr as the client's output (the core's session
 // log), attaches to the client's DevTools from inside, and exits when the
-// client exits, on SIGTERM, or when the core goes away (its stdin closes).
-// When it exits, the kernel kills every process left in the namespace. It
-// never signals a process it didn't start: on a stop it sends SIGTERM to
-// the client's own process group, then waits at most stopGrace for the
-// namespace to empty. It returns the client's exit code.
+// client and what it left behind are gone, on SIGTERM, or when the core
+// goes away (its stdin closes). When it exits, the kernel kills every
+// process left in the namespace. It never signals a process it didn't
+// start: on a stop it sends SIGTERM to the client's own process group, then
+// waits at most stopGrace for the namespace to empty; once the client
+// exited by itself it waits up to leftoverGrace, or for a stop. It returns
+// the client's exit code.
 // With resolvConfArg it first mounts the run's resolv.conf (see
 // mountResolvConf).
 func HelperMain(args []string) int {
@@ -75,6 +80,8 @@ type helper struct {
 	driver  *driver
 	ready   chan struct{} // closed and replaced whenever the driver changes
 	exit    chan int      // the client's exit code
+
+	leftovers time.Duration // leftoverGrace, unless the start says otherwise (tests)
 }
 
 func (h *helper) run(in io.Reader) int {
@@ -91,9 +98,10 @@ func (h *helper) run(in io.Reader) int {
 		close(eof)
 	}()
 	h.notify("hello", nil)
-	code := 0
+	code, stopped := 0, true
 	select {
 	case code = <-h.exit:
+		stopped = false
 	case s := <-sig:
 		h.logf("stopping on %v", s)
 		code = 128 + int(s.(syscall.Signal))
@@ -105,10 +113,21 @@ func (h *helper) run(in io.Reader) int {
 	}
 	cancel()
 	h.mu.Lock()
-	d, empty := h.driver, h.empty
+	d, empty, leftovers := h.driver, h.empty, h.leftovers
 	h.mu.Unlock()
 	if d != nil {
 		d.Close()
+	}
+	if empty != nil && !stopped {
+		select {
+		case <-empty:
+		case s := <-sig:
+			h.logf("stopping on %v", s)
+		case <-eof:
+			h.logf("the core went away; stopping")
+		case <-time.After(leftovers):
+			h.logf("what the client left still runs after %v", leftovers)
+		}
 	}
 	if empty != nil {
 		select {
@@ -218,6 +237,10 @@ func (h *helper) start(raw json.RawMessage) (_ any, _ error, fatal bool) {
 	h.mu.Lock()
 	again := h.started
 	h.started = true
+	h.leftovers = leftoverGrace
+	if p.LeftoverMs > 0 {
+		h.leftovers = time.Duration(p.LeftoverMs) * time.Millisecond
+	}
 	h.mu.Unlock()
 	if again {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "the client already started"}, false

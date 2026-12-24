@@ -1831,16 +1831,17 @@ and a `client.openSpec` answer:
   later still show up inside.
 - **Lifetime.** A helper (the core's own binary) is PID 1 of the namespace
   and starts the client command in its own session. The isolated run lasts
-  as long as the client command: when it exits, what it left behind gets up
-  to 5 seconds to exit on its own (Wine's server saving the prefix), then the
-  helper exits and the kernel kills every process left in the namespace;
-  `pasta` goes with it. Stopping or canceling the run (a `job.cancel`, the
-  shutdown) sends SIGTERM to the client command's process group, waits the
-  same 5 seconds at most, and ends the namespace the same way. When the core
+  as long as the client command and what it leaves behind: when it exits on
+  its own, that gets up to 5 minutes to finish (Wine's server saving the
+  prefix, an updater the client handed over to), then the helper exits and
+  the kernel kills every process left in the namespace; `pasta` goes with
+  it. Stopping or canceling the run (a `job.cancel`, the shutdown), then or
+  before, sends SIGTERM to the client command's process group, waits 5
+  seconds at most, and ends the namespace the same way. When the core
   exits, so does the helper, and the namespace with it. The helper never
   signals a process it didn't start; processes outside the namespace are
   never touched. A client that hands the game to a process the command
-  doesn't wait for takes that process down with it: make the command wait
+  doesn't wait for takes that process down at that bound: make the command wait
   (for example on `wineserver -w`) while the game should run, and quit the
   client cleanly (its own shutdown, over the bridge) before stopping the run
   when it can.

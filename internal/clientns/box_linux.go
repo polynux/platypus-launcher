@@ -207,7 +207,8 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
-	if err := b.conn.Call(ctx, "start", startParams{Path: cmd.Path, Args: cmd.Args, Bridge: o.Bridge, NoNetworkWait: o.noNamespace}, nil); err != nil {
+	if err := b.conn.Call(ctx, "start", startParams{Path: cmd.Path, Args: cmd.Args, Bridge: o.Bridge,
+		NoNetworkWait: o.noNamespace, LeftoverMs: o.leftovers.Milliseconds()}, nil); err != nil {
 		b.abort()
 		return nil, fmt.Errorf("isolated client: %w", err)
 	}

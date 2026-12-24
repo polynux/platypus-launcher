@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,11 +41,15 @@ func init() {
 // returns its pid and what /proc/self names (Wine's server relies on the
 // two agreeing), "dns" asks the run's resolver. With a third argument "orphan" it first leaves a detached
 // process behind (its own session, no parent-death signal), like
-// wineserver: only the namespace's end can stop it.
+// wineserver: only the namespace's end can stop it. Any other third
+// argument is a shell script to leave behind the same way.
 func fakeClientMain(args []string) int {
 	port, _ := strconv.Atoi(args[0])
-	if len(args) > 2 && args[2] == "orphan" {
+	if len(args) > 2 {
 		o := exec.Command("sleep", "600")
+		if args[2] != "orphan" {
+			o = exec.Command("sh", "-c", args[2])
+		}
 		o.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := o.Start(); err != nil {
 			fmt.Fprintln(os.Stderr, "fake client:", err)
@@ -153,11 +158,18 @@ type boxRun struct {
 
 func startFakeClient(t *testing.T, port int, page *Page, noNamespace bool) *boxRun {
 	t.Helper()
+	return startFakeClientLeaving(t, port, page, noNamespace, "orphan", 0)
+}
+
+// startFakeClientLeaving is startFakeClient with what the client leaves
+// behind in its namespace, and the leftover bound (0: the default).
+func startFakeClientLeaving(t *testing.T, port int, page *Page, noNamespace bool, leaves string, leftovers time.Duration) *boxRun {
+	t.Helper()
 	r := &boxRun{log: &syncBuffer{}, attached: make(chan struct{}), closed: make(chan struct{}), waited: make(chan error, 1)}
 	cmd := exec.Command(os.Args[0], fakeClientArg, strconv.Itoa(port), testShell)
 	if !noNamespace {
 		// Outside a namespace nothing would stop the orphan.
-		cmd.Args = append(cmd.Args, "orphan")
+		cmd.Args = append(cmd.Args, leaves)
 	}
 	cmd.Stdout, cmd.Stderr = r.log, r.log
 	var once sync.Once
@@ -172,6 +184,7 @@ func startFakeClient(t *testing.T, port int, page *Page, noNamespace bool) *boxR
 		OnClosed:    func() { close(r.closed) },
 		helper:      os.Args[0],
 		noNamespace: noNamespace,
+		leftovers:   leftovers,
 	})
 	if err != nil {
 		t.Fatalf("start: %v\nlog:\n%s", err, r.log)
@@ -416,15 +429,52 @@ func TestIsolatedClientIsConfinedAndDiesWithIt(t *testing.T) {
 		t.Fatalf("pids inside: %s, %v: want /proc/self to name the client's own pid", v, err)
 	}
 
-	// The client exits: the helper, pasta and the namespace go with it.
+	// The client exits by itself: what it left keeps running, until a stop
+	// ends the helper, pasta and the namespace, soon.
 	if _, err := r.b.Call(ctx, "exitNow", nil, 5*time.Second); !exitedMidCall(err) {
 		t.Fatalf("exit mid-call: %v", err)
 	}
+	select {
+	case <-r.closed:
+		t.Fatal("the run closed over what the client left running")
+	case <-time.After(time.Second):
+	}
+	stopped := time.Now()
+	_ = syscall.Kill(-unshare, syscall.SIGTERM)
 	<-r.closed
+	if d := time.Since(stopped); d > stopGrace+2*time.Second {
+		t.Errorf("the stop took %v", d)
+	}
 	if err := <-r.waited; err == nil {
 		t.Fatal("the helper didn't report the client's exit")
 	}
-	waitGone(t, "after the client exited", ns, unshare, helper, pasta)
+	waitGone(t, "after the stop", ns, unshare, helper, pasta)
+}
+
+// A client that exits to hand over to its updater doesn't take it down:
+// the namespace lasts until the updater is done, past the grace a stop
+// gives. One that never ends goes at the bound.
+func TestIsolatedClientLeavesItsUpdaterTime(t *testing.T) {
+	requireIsolation(t)
+	exit := func(r *boxRun) time.Duration {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := r.b.Call(ctx, "exitNow", nil, 5*time.Second); !exitedMidCall(err) {
+			t.Fatalf("exit mid-call: %v", err)
+		}
+		at := time.Now()
+		<-r.closed
+		return time.Since(at)
+	}
+	copied := filepath.Join(t.TempDir(), "copied")
+	updater := fmt.Sprintf("sleep %d; echo done > '%s'", int(stopGrace/time.Second)+2, copied)
+	exit(startFakeClientLeaving(t, freePort(t), nil, false, updater, 0))
+	if _, err := os.Stat(copied); err != nil {
+		t.Errorf("the updater was killed before it finished: %v", err)
+	}
+	if d := exit(startFakeClientLeaving(t, freePort(t), nil, false, "orphan", time.Second)); d < time.Second || d > time.Second+stopGrace+2*time.Second {
+		t.Errorf("a leftover that never ends went after %v, want the 1s bound and the stop grace", d)
+	}
 }
 
 func TestIsolatedClientDiesWithTheCore(t *testing.T) {
