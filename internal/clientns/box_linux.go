@@ -201,8 +201,16 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 		}
 		b.pasta, b.pastaW = p, make(chan struct{})
 		go func() {
-			_ = p.Wait()
+			err := p.Wait()
 			close(b.pastaW)
+			// It normally quits with the namespace.
+			select {
+			case <-b.conn.Done():
+			case <-time.After(2 * time.Second):
+				if logw != nil {
+					fmt.Fprintf(logw, "isolation: pasta ended during the run (%v): the client has no network any more\n", err)
+				}
+			}
 		}()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)

@@ -477,6 +477,20 @@ func TestIsolatedClientLeavesItsUpdaterTime(t *testing.T) {
 	}
 }
 
+// pasta dying under a running client is said in the client's log.
+func TestIsolatedClientLogsALostNetwork(t *testing.T) {
+	requireIsolation(t)
+	r := startFakeClient(t, freePort(t), nil, false)
+	_ = r.b.pasta.Process.Kill()
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(r.log.String(), "no network any more") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the log doesn't say pasta ended:\n%s", r.log)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func TestIsolatedClientDiesWithTheCore(t *testing.T) {
 	requireIsolation(t)
 	core := exec.Command(os.Args[0], fakeCoreArg, strconv.Itoa(freePort(t)))
