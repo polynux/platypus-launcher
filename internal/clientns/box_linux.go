@@ -85,7 +85,7 @@ func probeUserns(unshare string) error {
 // child, the helper, is PID 1 of fresh user, network, PID and mount
 // namespaces (see unshareFlags); pasta gives the network namespace
 // outbound network with no inbound forwards and only DNS to the host's
-// loopback. Start returns once the client runs inside, or an error with
+// loopback (see dnsForward). Start returns once the client runs inside, or an error with
 // nothing left running.
 func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	if cmd.Err != nil {
@@ -105,6 +105,7 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 	}
 	argv := []string{helper, HelperArg}
 	var pastaPath string
+	pastaArgs := []string{"-f", "-q", "--config-net", "-t", "none", "-u", "none", "-T", "53", "-U", "53", "--no-map-gw"}
 	if !o.noNamespace {
 		unshare, err := exec.LookPath("unshare")
 		if err != nil {
@@ -113,7 +114,19 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 		if pastaPath, err = exec.LookPath("pasta"); err != nil {
 			return nil, &Unavailable{Tool: "pasta"}
 		}
-		argv = append(append(append([]string{unshare}, unshareFlags...), "--"), argv...)
+		flags := slices.Clone(unshareFlags)
+		resolvConf, err := writeStubResolvConf()
+		if err != nil {
+			return nil, fmt.Errorf("isolated client's DNS: %w", err)
+		}
+		if resolvConf != "" {
+			// Mounted by the time Start returns: the mount keeps the file.
+			defer os.Remove(resolvConf)
+			flags = append(flags, "--keep-caps")
+			argv = append(argv, resolvConfArg, resolvConf)
+			pastaArgs = append(pastaArgs, "--dns-forward", dnsForward)
+		}
+		argv = append(append(append([]string{unshare}, flags...), "--"), argv...)
 	}
 	// Plain pipes rather than StdinPipe/StdoutPipe: Wait must not close
 	// our ends under the reader, and the client never sees them.
@@ -178,9 +191,8 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 		// pasta to them through unshare's own links, so pasta quits once
 		// unshare (which outlives the helper) is gone.
 		pid := h.Process.Pid
-		p := exec.Command(pastaPath, "-f", "-q", "--config-net",
-			"-t", "none", "-u", "none", "-T", "53", "-U", "53", "--no-map-gw",
-			"--userns", fmt.Sprintf("/proc/%d/ns/user", pid), "--netns", fmt.Sprintf("/proc/%d/ns/net", pid))
+		p := exec.Command(pastaPath, append(pastaArgs,
+			"--userns", fmt.Sprintf("/proc/%d/ns/user", pid), "--netns", fmt.Sprintf("/proc/%d/ns/net", pid))...)
 		p.Stdout, p.Stderr = logw, logw
 		p.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 		if err := p.Start(); err != nil {

@@ -38,10 +38,16 @@ const (
 // never signals a process it didn't start: on a stop it sends SIGTERM to
 // the client's own process group, then waits at most stopGrace for the
 // namespace to empty. It returns the client's exit code.
-func HelperMain([]string) int {
+// With resolvConfArg it first mounts the run's resolv.conf (see
+// mountResolvConf).
+func HelperMain(args []string) int {
 	h := &helper{
 		out:  os.Stdout,
 		logf: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "isolation: "+format+"\n", args...) },
+	}
+	if len(args) == 2 && args[0] == resolvConfArg {
+		h.logf("the client's DNS: %v", mountResolvConf(args[1]))
+		return 1
 	}
 	return h.run(os.Stdin)
 }

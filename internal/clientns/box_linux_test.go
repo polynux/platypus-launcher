@@ -38,7 +38,7 @@ func init() {
 // under the target. Page functions: "echo" returns its args, "emit" sends
 // n page events first, "exitNow" exits mid-call with code 3, "pids"
 // returns its pid and what /proc/self names (Wine's server relies on the
-// two agreeing). With a third argument "orphan" it first leaves a detached
+// two agreeing), "dns" asks the run's resolver. With a third argument "orphan" it first leaves a detached
 // process behind (its own session, no parent-death signal), like
 // wineserver: only the namespace's end can stop it.
 func fakeClientMain(args []string) int {
@@ -64,6 +64,8 @@ func fakeClientMain(args []string) int {
 		case "pids":
 			self, _ := os.Readlink("/proc/self")
 			return map[string]any{"pid": strconv.Itoa(os.Getpid()), "procSelf": self}, "", false
+		case "dns":
+			return askDNS(), "", false
 		case "emit":
 			n, _ := strconv.Atoi(string(a[0]))
 			for i := 1; i <= n; i++ {

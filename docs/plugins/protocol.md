@@ -1821,7 +1821,9 @@ and a `client.openSpec` answer:
   --pid --fork --kill-child=SIGTERM --mount-proc --propagation slave`, the
   user's uid mapped to itself), with outbound network through `pasta` (no
   inbound port forwards, the gateway not mapped to the host, and only DNS
-  reaching the host's loopback). Nothing outside the namespace can connect to
+  reaching the host's loopback; when the host's resolver is a stub there,
+  like systemd-resolved's 127.0.0.53, the run sees its own
+  `/etc/resolv.conf`, naming pasta's `--dns-forward` address). Nothing outside the namespace can connect to
   a port the client opens, and the core opens no listener or socket outside
   it. The client's processes see the same files, display and user as a plain
   run, and a `/proc` of their own PID namespace (Wine's server opens
