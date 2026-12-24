@@ -122,6 +122,11 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 		if ok {
 			name = p.Manifest.Name
 		}
+		if a.clientOpens.running(j.Source) {
+			return apperr.New("client.open",
+				fmt.Sprintf("%s is open; quit it (from its tray icon too), then try again.", name),
+				map[string]string{"client": name})
+		}
 		enAction, frAction := clientRunNoun(j.Kind)
 		return apperr.New("client.gameRunning",
 			fmt.Sprintf("%s is running a game; stop it before %s.", name, enAction),

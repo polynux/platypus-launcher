@@ -53,6 +53,13 @@ func (t *openTracker) remove(source string, r *openRun) {
 	}
 }
 
+// running says whether source's client is open on its own.
+func (t *openTracker) running(source string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.runs[source] != nil
+}
+
 // stop cancels one run and waits, until ctx ends, for its waiter to unwind.
 func (t *openTracker) stop(ctx context.Context, source string) {
 	t.mu.Lock()

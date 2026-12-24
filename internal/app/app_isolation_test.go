@@ -382,6 +382,24 @@ func TestIsolatedOpenStopWaitsForTheHelper(t *testing.T) {
 	}
 }
 
+// An install while the client is open from its card says so, not that a
+// game runs.
+func TestClientRunWhileTheClientIsOpen(t *testing.T) {
+	e := wineClientEnvWith(t, map[string]string{"ECHO_CLIENT_RUN": "1"}, wineClientIsolationManifest)
+	setupEchoClient(t, e)
+	if _, err := e.a.OpenClient("echo"); err != nil {
+		t.Fatalf("OpenClient: %v", err)
+	}
+	t.Cleanup(func() { e.a.stopOpenClient("echo") })
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	if got := e.waitJob(t, j.ID, jobs.StateFailed); !strings.Contains(got.Error, "is open; quit it") {
+		t.Fatalf("job error = %q, want the open client named", got.Error)
+	}
+}
+
 // A plugin that settled below 1.26 can't ask for isolation: its spec is
 // refused before the system check, never run on the host network.
 func TestIsolationRefusedBelow126(t *testing.T) {

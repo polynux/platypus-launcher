@@ -43,6 +43,7 @@
     "inUse": "{{client}} is running; stop the game before setting it up.",
     "notSetUp": "{{client}} isn't set up yet; set it up first, then launch the game.",
     "running": "{{client}} is already running.",
+    "open": "{{client}} is open; quit it (from its tray icon too), then try again.",
     "busy": "{{client}} is busy ({{action}}); try again once it finishes.",
     "isolationTool": "{{client}} needs {{tool}} to run its client isolated; install it and try again.",
     "isolationBlocked": "{{client}} can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does)."
