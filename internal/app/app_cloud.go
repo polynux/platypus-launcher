@@ -46,6 +46,7 @@ func (a *App) startCloud(ctx context.Context, dataDir string) {
 		Backend:   cloudBackend{a},
 		Settings:  a.settings,
 		StatePath: filepath.Join(dataDir, "cloud.json"),
+		Online:    a.netOnline,
 		Emit:      func(e types.CloudEvent) { a.cloudEmit(e) },
 		Logf:      func(f string, args ...any) { a.host.Infof("cloud: "+f, args...) },
 	})
@@ -197,11 +198,6 @@ func (c *cloudLaunch) abandon() {
 	}
 }
 
-// cloudLaunchTimeout bounds the pre-launch cloud check (issue #44): the
-// launch path waits at most this long for cloud.status. Longer, and an
-// offline store would stall every Play.
-const cloudLaunchTimeout = 5 * time.Second
-
 // cloudBeforeLaunch syncs a game's cloud saves before Platypus starts it. anyway
 // is the user's "launch anyway" for this launch only. blocked means the launch
 // waits for the user (msg says on what); otherwise sync, when not nil, registers
@@ -210,10 +206,12 @@ const cloudLaunchTimeout = 5 * time.Second
 //
 // Offline is never in the way: while offline cloud.status is skipped and the
 // launch proceeds with the note "cloud saves not checked: offline". While
-// online the check is bounded by cloudLaunchTimeout; a network-class failure
-// (the bound ran out, or the machine went offline during the check) proceeds
-// with the same note. Anything else (a conflict, the store client running)
-// still waits for the user: only the network never blocks.
+// online the check is bounded by cloudsync.DefaultLaunchTimeout; a network-class
+// failure (the bound ran out, or the machine went offline during the check)
+// proceeds with the same note, and the exit is still followed by a push.
+// Downloading the saves is not part of the check: it runs to its end under its
+// own limit. Anything else (a conflict, the store client running, a download
+// that failed or was canceled) waits for the user.
 func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch, msg string, blocked bool) {
 	g, ok := a.cloudGame(game)
 	if !ok {
@@ -225,21 +223,13 @@ func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch
 		return nil, cloudSkipNote(err), false
 	}
 	game.InstallDir = folder
-	if !a.netOnline() {
-		return nil, "cloud saves not checked: offline", false
-	}
 	prefix, err := a.gamePrefix(game)
 	if err != nil {
 		return nil, cloudSkipNote(err), false
 	}
 	cc := a.cloudContext(game, prefix)
-	ctx, cancel := context.WithTimeout(a.ctx, cloudLaunchTimeout)
-	defer cancel()
-	d := a.cloud.BeforeLaunch(ctx, g, cc, anyway)
+	d := a.cloud.BeforeLaunch(a.ctx, g, cc, anyway)
 	if !d.Proceed {
-		if d.Prompt == types.CloudPromptOffline && (ctx.Err() != nil || !a.netOnline()) {
-			return nil, "cloud saves not checked: offline", false
-		}
 		if d.Message != "" {
 			return nil, d.Message, true
 		}
@@ -248,8 +238,11 @@ func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch
 	if !d.Sync {
 		return nil, "", false
 	}
+	if d.Unchecked {
+		msg = "cloud saves not checked: offline"
+	}
 	job := a.cloud.Launching(g, cc)
-	return &cloudLaunch{a: a, g: g, job: job}, "", false
+	return &cloudLaunch{a: a, g: g, job: job}, msg, false
 }
 
 // cloudSkipNote is why a launch goes without a cloud sync, in words for the user.

@@ -702,10 +702,12 @@ sides agreed on (that is a `conflict`), never delete anything in the cloud, back
 replaces, keep the baseline under `PLATYPUS_PLUGIN_DATA`, and never log paths or tokens.
 
 **Jobs.** `cloud.pull`, `cloud.push` and `cloud.resolve` carry a `jobId` Platypus made up. They obey `job.cancel`
-(the request then ends with `-32000` "canceled"; Platypus has already given up on the answer) and are idempotent
+(the request then ends with `-32000` "canceled") and are idempotent
 for a repeated `jobId`: the second request returns the first one's result without redoing the work. Platypus
 repeats a `jobId` when a push was interrupted by Platypus quitting and runs at the next start. A plugin that offers
-`cloud-saves` receives `job.cancel` even when it does not offer `install`. Progress is a notification:
+`cloud-saves` receives `job.cancel` even when it does not offer `install`. Answer a canceled `cloud.pull` or
+`cloud.resolve` only once you have stopped writing save files: Platypus starts the game only after that answer.
+Progress is a notification:
 
 | Notification | Params |
 |---|---|
@@ -1575,8 +1577,10 @@ never stand in the way (issue #44).
   network: only `cloudBeforeLaunch` sits on the launch path, and while offline
   `cloud.status` is skipped with the note "cloud saves not checked: offline"
   (while online it is bounded by 5 s, and a network-class failure proceeds
-  with the same note — never blocked). Background work skips its fetches
-  while offline (compat ratings, online art lookups, game info, the save
+  with the same note — never blocked). The push after the exit still runs. A
+  `cloud.pull` that has started is not part of that bound: the game waits for
+  it, and one that fails or is canceled asks the user. Background work skips
+  its fetches while offline (compat ratings, online art lookups, game info, the save
   manifest refresh, chat/social/playtime refreshes). Each source's last good
   listing is kept in memory and in `<data>/library-snapshots/<source>.json`,
   so a failed source serves its games with a stale warning instead of hiding

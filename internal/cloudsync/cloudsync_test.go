@@ -90,6 +90,29 @@ func (f *fakeBackend) answer(method string, res any) {
 	f.mu.Unlock()
 }
 
+// untilCanceled makes method work until job.cancel, like a real plugin. started
+// closes when it is called.
+func (f *fakeBackend) untilCanceled(method string) (started chan struct{}) {
+	started = make(chan struct{})
+	stop := make(chan struct{})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.handlers[method] = func(ctx context.Context, _ map[string]any) (any, error) {
+		close(started)
+		select {
+		case <-stop:
+			return nil, errors.New("canceled")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	f.handlers["job.cancel"] = func(context.Context, map[string]any) (any, error) {
+		close(stop)
+		return map[string]any{}, nil
+	}
+	return started
+}
+
 type fakeSettings struct{ plugin, game string }
 
 func (s fakeSettings) CloudPluginMode(string) string { return s.plugin }
@@ -723,13 +746,7 @@ func TestCancelStopsAPushAndKeepsItOwed(t *testing.T) {
 func TestCancelDuringThePreLaunchPullBlocksTheLaunchWithAnExplanation(t *testing.T) {
 	r := newRig(t, fakeSettings{})
 	r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Download: 1}))
-	r.be.answer("job.cancel", map[string]any{})
-	started := make(chan struct{})
-	r.be.handlers["cloud.pull"] = func(ctx context.Context, p map[string]any) (any, error) {
-		close(started)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
+	started := r.be.untilCanceled("cloud.pull")
 	done := make(chan Decision, 1)
 	go func() { done <- r.o.BeforeLaunch(context.Background(), game, cctx, false) }()
 	<-started
@@ -958,18 +975,13 @@ func TestACanceledResolveSaysSo(t *testing.T) {
 	r := newRig(t, fakeSettings{})
 	r.be.answer("cloud.status", conflictStatus())
 	r.o.Check(context.Background(), game, cctx)
-	r.be.handlers["cloud.resolve"] = func(ctx context.Context, _ map[string]any) (any, error) {
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
+	started := r.be.untilCanceled("cloud.resolve")
 	done := make(chan error, 1)
 	go func() {
 		_, err := r.o.Resolve(context.Background(), game, cctx, map[string]string{"save.dat": "remote"})
 		done <- err
 	}()
-	for r.be.count("cloud.resolve") == 0 {
-		time.Sleep(time.Millisecond)
-	}
+	<-started
 	if !r.o.Cancel(game.ID) {
 		t.Fatal("no job to cancel")
 	}
@@ -999,5 +1011,166 @@ func TestAJobReleasesItsShutdownWatch(t *testing.T) {
 	r.o.end(game, j)
 	if j.stop() {
 		t.Fatal("the shutdown watch of a finished job is still registered")
+	}
+}
+
+// The launch limit is for the check: a pull that has started runs to its end.
+func TestThePullIsNotBoundByTheLaunchLimit(t *testing.T) {
+	r := newRig(t, fakeSettings{})
+	r.o.o.LaunchTimeout = 50 * time.Millisecond
+	r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Download: 1}))
+	r.be.handlers["cloud.pull"] = func(ctx context.Context, _ map[string]any) (any, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+			return status(types.CloudStateSynced, types.CloudCounts{Same: 1}), nil
+		}
+	}
+	d := r.o.BeforeLaunch(context.Background(), game, cctx, false)
+	if !d.Proceed || !d.Sync || d.Unchecked || d.Status.State != types.CloudStateSynced {
+		t.Fatalf("%+v", d)
+	}
+	if n := r.be.count("job.cancel"); n != 0 {
+		t.Fatal("a pull within its own limit was canceled")
+	}
+}
+
+// The network never blocks a launch, and an unchecked one still owes its push,
+// which finds a conflict instead of overwriting newer cloud saves.
+func TestAnUncheckedLaunchAsksNothingAndStillOwesItsPush(t *testing.T) {
+	offline := func() bool { return false }
+	cases := map[string]func(r *rig){
+		"slow check": func(r *rig) {
+			r.o.o.LaunchTimeout = 30 * time.Millisecond
+			r.be.handlers["cloud.status"] = func(ctx context.Context, _ map[string]any) (any, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+		},
+		"offline": func(r *rig) { r.o.o.Online = offline },
+		"offline during the check": func(r *rig) {
+			r.be.handlers["cloud.status"] = func(context.Context, map[string]any) (any, error) {
+				r.o.o.Online = offline
+				return status(types.CloudStateOffline, types.CloudCounts{}), nil
+			}
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, fakeSettings{})
+			setup(r)
+			d := r.o.BeforeLaunch(context.Background(), game, cctx, false)
+			if !d.Proceed || !d.Sync || !d.Unchecked {
+				t.Fatalf("%+v", d)
+			}
+			if ev := r.ev.find(types.CloudEvPrompt); ev != nil {
+				t.Fatalf("a dialog over the starting game: %+v", ev)
+			}
+			r.be.answer("cloud.status", conflictStatus())
+			r.o.Exited(game.ID, r.o.Launching(game, cctx), false)
+			r.o.Wait()
+			if ev := r.ev.find(types.CloudEvFailed); ev == nil || ev.Status == nil || ev.Status.State != types.CloudStateConflict {
+				t.Fatalf("the conflict wasn't reported: %v", r.ev.kinds())
+			}
+			if r.be.count("cloud.pull")+r.be.count("cloud.push") != 0 {
+				t.Fatalf("saves moved: %v", r.be.methods())
+			}
+		})
+	}
+}
+
+func TestCancelDuringTheCheckStopsTheLaunchAndSaysSo(t *testing.T) {
+	r := newRig(t, fakeSettings{})
+	r.be.answer("job.cancel", map[string]any{})
+	checking := make(chan struct{})
+	r.be.handlers["cloud.status"] = func(ctx context.Context, _ map[string]any) (any, error) {
+		close(checking)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	done := make(chan Decision, 1)
+	go func() { done <- r.o.BeforeLaunch(context.Background(), game, cctx, false) }()
+	<-checking
+	r.o.Cancel(game.ID)
+	if d := <-done; d.Proceed || d.Prompt != types.CloudPromptOffline {
+		t.Fatalf("%+v", d)
+	}
+	if r.ev.find(types.CloudEvCanceled) == nil {
+		t.Fatalf("no canceled event: %v", r.ev.kinds())
+	}
+}
+
+// The game never starts while the plugin may still be writing its saves:
+// giving up on a pull tells the plugin, and only its answer frees the game.
+func TestNothingLaunchesWhileAPluginIsStillPulling(t *testing.T) {
+	cases := map[string]func(r *rig){
+		"canceled":       func(r *rig) { r.o.Cancel(game.ID) },
+		"past its limit": func(*rig) {},
+	}
+	for name, giveUp := range cases {
+		t.Run(name, func(t *testing.T) {
+			// auto mode, confirmed: the user is no longer asked about an unreachable store.
+			r := newRig(t, fakeSettings{plugin: types.CloudAuto})
+			r.o.Confirm(game.ID)
+			r.o.o.StopGrace = 30 * time.Millisecond
+			if name == "past its limit" {
+				r.o.o.JobTimeout = 30 * time.Millisecond
+			}
+			r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Download: 1}))
+			r.be.answer("job.cancel", map[string]any{})
+			pulling, stopped := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			free := func() { once.Do(func() { close(stopped) }) }
+			t.Cleanup(free) // before Shutdown, which the rig registered first
+			r.be.handlers["cloud.pull"] = func(ctx context.Context, _ map[string]any) (any, error) {
+				close(pulling)
+				select {
+				case <-stopped: // slow to stop after job.cancel
+					return nil, errors.New("canceled")
+				case <-ctx.Done(): // the caller stops listening, the plugin goes on
+					return nil, ctx.Err()
+				}
+			}
+			done := make(chan Decision, 1)
+			go func() { done <- r.o.BeforeLaunch(context.Background(), game, cctx, false) }()
+			<-pulling
+			giveUp(r)
+			if d := <-done; d.Proceed || d.Prompt != types.CloudPromptOffline {
+				t.Fatalf("%+v", d)
+			}
+			for i := 0; r.be.count("job.cancel") == 0 && i < 500; i++ {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if n := r.be.count("job.cancel"); n != 1 {
+				t.Fatalf("job.cancel sent %d times, want once", n)
+			}
+			if d := r.o.BeforeLaunch(context.Background(), game, cctx, true); d.Proceed {
+				t.Fatal("launch anyway started the game while the plugin writes its saves")
+			}
+			free()
+			r.o.Wait()
+			if d := r.o.BeforeLaunch(context.Background(), game, cctx, true); !d.Proceed {
+				t.Fatalf("the plugin stopped, the game still can't launch: %+v", d)
+			}
+		})
+	}
+}
+
+// A launch that never ran the game says nothing about the push an earlier
+// session still owes.
+func TestAFailedLaunchKeepsAnEarlierSessionsPush(t *testing.T) {
+	r := newRig(t, fakeSettings{})
+	r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Upload: 1}))
+	r.be.answer("cloud.push", status(types.CloudStateSynced, types.CloudCounts{Same: 1}))
+	r.o.Launching(game, cctx) // played offline: its push is still owed
+	r.o.Abandon(game.ID, r.o.Launching(game, cctx))
+	if n := len(r.o.PendingPushes()); n != 1 {
+		t.Fatalf("%d pushes owed after an abandoned launch, want 1", n)
+	}
+	r.o.Exited(game.ID, r.o.Launching(game, cctx), true)
+	r.o.Wait()
+	if r.be.count("cloud.push") != 1 || len(r.o.PendingPushes()) != 0 {
+		t.Fatalf("the owed push didn't run: %v, owed %+v", r.be.methods(), r.o.PendingPushes())
 	}
 }
