@@ -49,8 +49,15 @@ func TestRunnerFailureFallsBackToTheGenericCode(t *testing.T) {
 		t.Fatalf("plain error = %v, want runner.wrapFailed", err)
 	}
 
+	// Plain Wine with no build to run it (runner.wrap, protocol 1.26).
+	rpc := &jsonrpc.Error{Code: -32003, Message: "x", Data: json.RawMessage(`{"code":"runner.noLocalBuild","params":{"title":"G"}}`)}
+	err = runnerFailure(rpc, "runner.wrapFailed", map[string]string{"title": "G"})
+	if !errors.As(err, &ae) || ae.Code != "runner.noLocalBuild" || ae.Params["title"] != "G" {
+		t.Fatalf("no local build = %v, want runner.noLocalBuild", err)
+	}
+
 	// A code the core doesn't know is not shown as is.
-	rpc := &jsonrpc.Error{Code: -32003, Message: "x", Data: json.RawMessage(`{"code":"evil.code","params":{}}`)}
+	rpc = &jsonrpc.Error{Code: -32003, Message: "x", Data: json.RawMessage(`{"code":"evil.code","params":{}}`)}
 	err = runnerFailure(rpc, "crash.winetricksFailed", map[string]string{"verb": "vcrun2022"})
 	if !errors.As(err, &ae) || ae.Code != "crash.winetricksFailed" || ae.Params["verb"] != "vcrun2022" {
 		t.Fatalf("unknown code = %v, want the generic crash.winetricksFailed", err)

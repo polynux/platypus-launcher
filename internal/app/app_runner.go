@@ -169,6 +169,7 @@ var runnerCodes = map[string]bool{
 	"crash.badVerb": true, "crash.noWinetricks": true, "crash.noPrefix": true,
 	"crash.umuUnsupported": true, "crash.noProtonWine": true,
 	"runner.notRemovable": true, "runner.badChecksum": true, "runner.unknownVersion": true,
+	"runner.noLocalBuild": true,
 }
 
 // runnerFailure is the core's error for a runner plugin failure: the plugin's

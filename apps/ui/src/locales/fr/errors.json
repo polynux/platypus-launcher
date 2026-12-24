@@ -13,7 +13,8 @@
     "badChecksum": "Le téléchargement a échoué à sa somme de contrôle ; réessayez.",
     "unknownVersion": "Cette version de runner n'est pas disponible.",
     "alreadyInstalled": "{{title}} est déjà installé.",
-    "offline": "Vous êtes hors ligne ; connectez-vous pour lister les runners installables."
+    "offline": "Vous êtes hors ligne ; connectez-vous pour lister les runners installables.",
+    "noLocalBuild": "« {{title}} » a besoin d'un build Proton installé sur cette machine. Installez-en un dans Exécuteurs, puis réessayez."
   },
   "noticeFallback": "Platypus n'a pas pu aller au bout. Réessayez.",
   "art": {

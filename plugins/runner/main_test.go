@@ -171,8 +171,11 @@ func TestWrapPlainWineNeedsALocalBuild(t *testing.T) {
 		"game":     map[string]any{"id": "p.ubisoft.client", "title": "Ubisoft Connect client"},
 		"runnerId": "auto", "prefixesFolder": filepath.Join(home, "prefixes"),
 	}))
-	if resp.Error == nil || resp.Error.Code != -32003 || !strings.Contains(resp.Error.Message, "plain Wine") {
-		t.Fatalf("wrap = %+v / %+v, want the plain-Wine error", resp.Result, resp.Error)
+	if resp.Error == nil || resp.Error.Code != -32003 || !strings.Contains(resp.Error.Message, "install one") {
+		t.Fatalf("wrap = %+v / %+v, want the missing build error", resp.Result, resp.Error)
+	}
+	if data, _ := json.Marshal(resp.Error.Data); string(data) != `{"code":"runner.noLocalBuild","params":{"title":"Ubisoft Connect client"}}` {
+		t.Fatalf("error data = %s, want runner.noLocalBuild for the client", data)
 	}
 }
 

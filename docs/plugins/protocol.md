@@ -305,6 +305,7 @@ code>", "params": { … } }`, and the core shows its own translated text for it:
 | `crash.noPrefix` | the game has no prefix yet | `title` |
 | `crash.umuUnsupported` | umu's Proton build isn't there to run winetricks with | `title` |
 | `crash.noProtonWine` | the Proton build has no Wine binaries winetricks can use | `title` |
+| `runner.noLocalBuild` | `spec.wine` is `"plain"` and no Proton or Wine build on this machine can run it (`runner.wrap`) | `title` |
 | `runner.notRemovable` | a remove names a runner that isn't a user-installed build | `id` |
 | `runner.badChecksum` | a runner download failed its release checksum | `tag` |
 | `runner.unknownVersion` | an install names a version the release list doesn't have | `tag` |

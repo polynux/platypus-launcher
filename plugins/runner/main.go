@@ -247,9 +247,9 @@ func handle(req message) message {
 			if useUmu {
 				build = proton
 			}
-			wine, server, err := plainWine(build)
+			wine, server, err := plainWine(p.Game.Title, build)
 			if err != nil {
-				resp.Error = &rpcError{Code: -32003, Message: err.Error()}
+				resp.Error = rpcFailure(-32003, err)
 				break
 			}
 			command, env, err := runner.BuildCommandFor(p.Game, wine, target, p.Preview, p.PrefixesFolder, home)
@@ -637,19 +637,22 @@ func winetricksEnv(title, prefix string, wineRunner types.ProtonVersion, umu boo
 
 // plainWine is the runner a plain-Wine wrap runs with: a Proton build's
 // own wine (server is its wineserver), or a Wine runner as it is. umu with
-// no local Proton build (UMU-Latest) has no wine binary to run.
-func plainWine(build types.ProtonVersion) (wine types.ProtonVersion, server string, err error) {
+// no local Proton build (UMU-Latest) has no wine binary to run. title names
+// what needs it.
+func plainWine(title string, build types.ProtonVersion) (wine types.ProtonVersion, server string, err error) {
+	missing := &codedError{code: "runner.noLocalBuild", params: map[string]string{"title": title},
+		msg: title + " needs a Proton build installed on this machine; install one in Runners and try again"}
 	switch {
 	case strings.HasSuffix(build.Path, "proton"):
 		w, s, ok := protonWine(filepath.Dir(build.Path))
 		if !ok {
-			return types.ProtonVersion{}, "", fmt.Errorf("%s has no Wine binaries to run the client with", build.Name)
+			return types.ProtonVersion{}, "", missing
 		}
 		return types.ProtonVersion{ID: build.ID, Name: build.Name, Path: w}, s, nil
 	case build.Path != "" && !runner.IsUmu(build):
 		return build, "", nil
 	default:
-		return types.ProtonVersion{}, "", errors.New("plain Wine needs a Proton or Wine build installed on this machine")
+		return types.ProtonVersion{}, "", missing
 	}
 }
 
