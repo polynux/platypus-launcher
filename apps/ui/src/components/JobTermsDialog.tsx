@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import type { Job } from '../types';
@@ -78,11 +78,18 @@ export function JobTermsDialog({ job, onDone }: JobTermsDialogProps) {
 /** Which licence a job waits on: the job and its term versions. */
 const termsKey = (job: Job) => `${job.id}:${(job.terms ?? []).map((t) => `${t.id}@${t.version}`).join(',')}`;
 
+const waitsOnTerms = (job: Job) => job.state === 'running' && (job.terms?.length ?? 0) > 0;
+
 /** Shows the licence of the first running job that waits on one. Licences
- *  answered here aren't shown again while the core catches up. */
+ *  answered here aren't shown again while the core catches up; once it did,
+ *  the answer is forgotten: Retry runs the same job and asks again. */
 export function JobTermsHost({ jobs }: { jobs: Job[] }) {
   const [answered, setAnswered] = useState<string[]>([]);
-  const job = jobs.find((j) => j.state === 'running' && (j.terms?.length ?? 0) > 0 && !answered.includes(termsKey(j)));
+  useEffect(() => {
+    const waiting = answered.filter((key) => jobs.some((j) => waitsOnTerms(j) && termsKey(j) === key));
+    if (waiting.length < answered.length) setAnswered(waiting);
+  }, [jobs, answered]);
+  const job = jobs.find((j) => waitsOnTerms(j) && !answered.includes(termsKey(j)));
   if (!job) return null;
   const key = termsKey(job);
   return <JobTermsDialog key={key} job={job} onDone={() => setAnswered((keys) => [...keys, key])} />;

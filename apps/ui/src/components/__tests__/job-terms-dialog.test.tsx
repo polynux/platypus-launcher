@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, render, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import type { Job } from '../../types';
 import i18n from '../../lib/i18n';
@@ -83,6 +83,30 @@ describe('JobTermsHost', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'I accept' })).not.toBeInTheDocument());
     rerender(<JobTermsHost jobs={[other, job]} />);
     expect(screen.queryByRole('button', { name: 'I accept' })).not.toBeInTheDocument();
+  });
+
+  // Retry keeps the job's id and its licence's version.
+  it('refuse, then Retry: the licence shows again', async () => {
+    const { rerender } = render(<JobTermsHost jobs={[job]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Refuse' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Refuse' })).not.toBeInTheDocument());
+    rerender(<JobTermsHost jobs={[{ ...job, state: 'canceled', terms: undefined } as Job]} />);
+    rerender(<JobTermsHost jobs={[{ ...job, state: 'queued', terms: undefined } as Job]} />);
+    rerender(<JobTermsHost jobs={[{ ...job } as Job]} />);
+    expect(screen.getByRole('button', { name: 'Refuse' })).toBeInTheDocument();
+  });
+
+  // The core's update may land before its answer does.
+  it('Retry shows the licence again when the job ended before the answer came back', async () => {
+    let answered = () => {};
+    api.answerJobTerms.mockImplementation(() => new Promise<void>((resolve) => { answered = resolve; }));
+    const { rerender } = render(<JobTermsHost jobs={[job]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Refuse' }));
+    await waitFor(() => expect(api.answerJobTerms).toHaveBeenCalled());
+    rerender(<JobTermsHost jobs={[{ ...job, state: 'canceled', terms: undefined } as Job]} />);
+    await act(async () => { answered(); await new Promise((r) => setTimeout(r, 0)); });
+    rerender(<JobTermsHost jobs={[{ ...job } as Job]} />);
+    expect(screen.getByRole('button', { name: 'Refuse' })).toBeInTheDocument();
   });
 
   it('shows nothing for a job that isn\'t running', () => {
