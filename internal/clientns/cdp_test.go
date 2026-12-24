@@ -159,6 +159,34 @@ func TestDriverRelaysPageEventsInOrder(t *testing.T) {
 	}
 }
 
+// Only pages under the target speak to the plugin: a page elsewhere can't
+// forge a message, whether it opened there or navigated away, and its
+// documents lose the binding before their own scripts run.
+func TestDriverDropsEventsFromOutsideTheTarget(t *testing.T) {
+	fx := newDriverFixture(t, Bridge{Target: testTarget}, testShell)
+	fx.waitAttached(t)
+	shell := fx.f.target("ST1")
+	other := fx.f.newPage("https://evil.example.test/overlay/")
+	if _, ok := fx.f.waitCommand("Runtime.runIfWaitingForDebugger", 5*time.Second); !ok {
+		t.Fatalf("the other page never resumed: %v", fx.f.commands())
+	}
+	fx.f.mu.Lock()
+	scripts := slices.Clone(other.scripts)
+	fx.f.mu.Unlock()
+	if len(scripts) != 1 || !strings.Contains(scripts[0], `delete window["__platypus"]`) {
+		t.Fatalf("the other page keeps the binding: scripts %q", scripts)
+	}
+	fx.f.binding(other, Binding, `{"n":"forged"}`)
+	fx.f.binding(shell, Binding, `{"n":1}`)
+	fx.f.navigate(shell, "https://evil.example.test/login")
+	fx.f.binding(shell, Binding, `{"n":"forged too"}`)
+	fx.f.navigate(shell, testShell)
+	fx.f.binding(shell, Binding, `{"n":2}`)
+	if got, want := fx.waitEvents(t, 2), []string{`{"n":1}`, `{"n":2}`}; !slices.Equal(got, want) {
+		t.Fatalf("events %v, want %v", got, want)
+	}
+}
+
 func TestDriverCallsThePageFunction(t *testing.T) {
 	fx := newDriverFixture(t, Bridge{Target: testTarget}, testShell)
 	fx.waitAttached(t)

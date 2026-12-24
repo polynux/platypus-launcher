@@ -203,10 +203,14 @@ func fetchPattern(u string) string {
 }
 
 // observerSource wraps the plugin's observer so it runs only in documents
-// whose URL starts with the bridge's target.
+// whose URL starts with the bridge's target. Any other document (another
+// page, a frame inside the target's) loses the binding instead, before its
+// own scripts run. The binding itself is added to every page: one added
+// once a page navigated under the target would miss its first events.
 func (d *driver) observerSource() string {
 	prefix, _ := json.Marshal(d.b.Target)
-	return fmt.Sprintf("(function () {\n  if (!String(location.href).startsWith(%s)) return;\n%s\n})();", prefix, d.b.Observer)
+	binding, _ := json.Marshal(Binding)
+	return fmt.Sprintf("(function () {\n  if (!String(location.href).startsWith(%s)) { delete window[%s]; return; }\n%s\n})();", prefix, binding, d.b.Observer)
 }
 
 // attach prepares a freshly attached page target. Commands run in order per
@@ -220,13 +224,11 @@ func (d *driver) attach(sessionID string, info targetInfo, waiting bool) {
 	var acks []<-chan cdpMsg
 	acks = append(acks, d.sendAsync(sessionID, "Runtime.addBinding", map[string]any{"name": Binding}))
 	acks = append(acks, d.sendAsync(sessionID, "Page.enable", map[string]any{}))
-	if d.b.Observer != "" {
-		acks = append(acks, d.sendAsync(sessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": d.observerSource()}))
-	}
+	acks = append(acks, d.sendAsync(sessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": d.observerSource()}))
 	acks = append(acks, d.sendAsync(sessionID, "Runtime.enable", map[string]any{}))
 	if waiting {
 		d.sendAsync(sessionID, "Runtime.runIfWaitingForDebugger", map[string]any{})
-	} else if d.b.Observer != "" {
+	} else {
 		// The current document predates the script: run it there too.
 		acks = append(acks, d.sendAsync(sessionID, "Runtime.evaluate", map[string]any{"expression": d.observerSource()}))
 	}
@@ -594,6 +596,14 @@ func (d *driver) event(m cdpMsg) {
 			Payload string `json:"payload"`
 		}
 		if json.Unmarshal(m.Params, &p) != nil || p.Name != Binding {
+			return
+		}
+		// Only the target's pages speak to the plugin.
+		d.mu.Lock()
+		s := d.sessions[m.SessionID]
+		ours := s != nil && strings.HasPrefix(s.url, d.b.Target)
+		d.mu.Unlock()
+		if !ours {
 			return
 		}
 		if len(p.Payload) > maxEvent {

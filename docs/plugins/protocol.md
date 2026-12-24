@@ -1894,8 +1894,9 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   its `run`, or goes to the plugin's newest run when it leaves `run` out.
 - **Events.** `window.__platypus(data)` (a string) is a function the core
   binds in every page under `target`: each call reaches the plugin as
-  `client.bridgeEvent`, in the order the pages made them. An event over
-  8 MiB is dropped.
+  `client.bridgeEvent`, in the order the pages made them. A page elsewhere
+  has no such function, and anything it sends is dropped. So is an event
+  over 8 MiB.
 - **Calls.** `client.bridgeCall` runs `window[function](...args)` in the
   driven page (awaiting a returned promise) and answers its JSON value as
   `value`; `args` are JSON values. A call made before `attached` waits for
