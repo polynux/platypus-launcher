@@ -232,7 +232,7 @@ func TestBridgeStopKillsTheRun(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	run := e.a.bridges.add("echo")
+	run := e.a.bridges.add("echo", "")
 	run.proc = newClientProc(cmd, isolatedStopGrace)
 	t.Cleanup(func() { run.proc.stop(true) })
 	run.setBox(&clientns.Box{Cmd: cmd})

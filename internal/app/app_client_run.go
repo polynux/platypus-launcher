@@ -229,7 +229,8 @@ func clientRunNoun(kind string) (en, fr string) {
 // and stops the core-run commands (issue #212): the dead plugin's watch can
 // never end them, so requeueing would leave the jobs in limbo. The isolated
 // launches it drove end too (protocol 1.26); a game still running under one
-// says the user has to stop it.
+// says the user has to stop it. A client that exited by itself keeps what it
+// left (its updater, say), job or launch: its bound ends it.
 func (a *App) failClientRuns(source string) {
 	for _, game := range a.bridges.orphan(source) {
 		name := source
@@ -240,7 +241,9 @@ func (a *App) failClientRuns(source string) {
 	}
 	live := a.clientRunJobs(source)
 	for _, j := range live {
-		a.clientRuns.stop(a.ctx, j.ID)
+		if !a.bridges.finishing(j.ID) {
+			a.clientRuns.stop(a.ctx, j.ID)
+		}
 	}
 	for _, j := range live {
 		p, ok := a.plugins.Plugin(source)

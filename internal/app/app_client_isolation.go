@@ -111,7 +111,7 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 		}
 		return newClientProc(box.Cmd, isolatedStopGrace), nil, nil
 	}
-	run := a.bridges.add(source)
+	run := a.bridges.add(source, jobID)
 	a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "started", JobID: jobID})
 	box, err := start(cmd, clientns.Options{
 		Bridge: iso.Bridge,
@@ -224,6 +224,8 @@ func (a *App) bridgeRequest(source, method string, params json.RawMessage) {
 			// run in its own time.
 			select {
 			case <-run.proc.exited:
+			case <-time.After(timeout): // no helper answers first here
+				err = &jsonrpc.Error{Code: codeUnavailable, Message: "what the client left still runs"}
 			case <-ctx.Done():
 				err = ctx.Err()
 			}
@@ -256,6 +258,7 @@ const codeUnavailable = -32002
 type bridgeRun struct {
 	id     string
 	source string
+	job    string // the clientRun job it runs for, or ""
 	seq    int
 	proc   *clientProc // set before box
 
@@ -372,14 +375,14 @@ type bridgeTracker struct {
 	runs map[string]*bridgeRun
 }
 
-func (t *bridgeTracker) add(source string) *bridgeRun {
+func (t *bridgeTracker) add(source, job string) *bridgeRun {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs == nil {
 		t.runs = map[string]*bridgeRun{}
 	}
 	t.seq++
-	r := &bridgeRun{id: "r" + strconv.Itoa(t.seq), source: source, seq: t.seq}
+	r := &bridgeRun{id: "r" + strconv.Itoa(t.seq), source: source, job: job, seq: t.seq}
 	t.runs[r.id] = r
 	return r
 }
@@ -404,6 +407,19 @@ func (t *bridgeTracker) orphan(source string) (unfollowed []string) {
 		}
 	}
 	return unfollowed
+}
+
+// finishing says whether the job's client exited by itself, and what it left
+// still runs.
+func (t *bridgeTracker) finishing(job string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.runs {
+		if r.job == job && r.finishing.Load() {
+			return true
+		}
+	}
+	return false
 }
 
 // find returns the source's run with that id, or its newest run when id is

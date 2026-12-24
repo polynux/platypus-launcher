@@ -1936,8 +1936,9 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   or with a negative `timeoutMs`.
 - **A launch's run.** The core stops the run of a launch whose game never
   started (the start timeout, or an idle client), and of one whose plugin
-  exited before its game ran, unless it is `finishing`; the user's stop, and
-  a `job.cancel`, end a `finishing` run too. A run left with a running game by its plugin
+  exited before its game ran, unless it is `finishing`: only the user's stop
+  and a `job.cancel` end that one, a `clientRun`'s too (its job still fails
+  when the plugin exits). A run left with a running game by its plugin
   counts as that game until its client exits or the user stops it: nothing
   reports the game's own end any more, and the session's message says so.
 - **Exit.** Every call admitted before the client exited is answered before

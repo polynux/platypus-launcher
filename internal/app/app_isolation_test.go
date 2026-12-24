@@ -338,6 +338,15 @@ func TestBridgeStopLeavesTheUpdater(t *testing.T) {
 	}
 	(<-exits)()
 	run = <-runs
+	// A stop that doesn't want to wait that long is told so, on time.
+	asked := time.Now()
+	e.a.bridgeRequest("echo", "client.bridgeStop", json.RawMessage(`{"callId":"s2","timeoutMs":200}`))
+	if results, _ := waitBridge(t, e, 2, 0); results["s2"].Error == nil || results["s2"].Error.Code != codeUnavailable {
+		t.Fatalf("bridgeStop past its timeout = %+v, want %d", results["s2"], codeUnavailable)
+	}
+	if took := time.Since(asked); took > time.Second || syscall.Kill(run.Process.Pid, 0) != nil {
+		t.Fatalf("bridgeStop answered after %v, want its 200 ms with the updater alive", took)
+	}
 	if err := e.a.CancelJob(j.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -346,6 +355,33 @@ func TestBridgeStopLeavesTheUpdater(t *testing.T) {
 	}
 	if _, err := os.Stat(copied); err == nil {
 		t.Fatal("the user's cancel waited for the updater")
+	}
+}
+
+// A plugin that dies during a job whose client exited by itself fails the
+// job, and leaves the client's updater to finish.
+func TestJobWhosePluginDiesLeavesTheUpdater(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest,
+		map[string]string{"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_HOLD": "1"}, nil, &checks)
+	copied := filepath.Join(t.TempDir(), "copied")
+	runs, exits := exitedRuns(t, e, "sleep 1.5; echo y > "+copied)
+	setupEchoClient(t, e)
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	(<-exits)()
+	run := <-runs
+	_ = e.a.plugins.Call(context.Background(), "echo", "crash", nil, nil)
+	if got := e.waitJob(t, j.ID, jobs.StateFailed); !strings.Contains(got.Error, "stopped during the install") {
+		t.Fatalf("job error = %q, want the stopped plugin named", got.Error)
+	}
+	if !gone(run.Process.Pid) {
+		t.Fatal("the run never ended")
+	}
+	if _, err := os.Stat(copied); err != nil {
+		t.Fatalf("the plugin's death killed the updater: %v", err)
 	}
 }
 
@@ -418,7 +454,7 @@ func TestStopLeavesAReapedClientAlone(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	run := e.a.bridges.add("echo")
+	run := e.a.bridges.add("echo", "")
 	run.proc = newClientProc(cmd, isolatedStopGrace)
 	run.setBox(&clientns.Box{Cmd: cmd})
 	<-run.proc.exited
@@ -591,7 +627,7 @@ func TestBridgeRequestsAnswered(t *testing.T) {
 
 	send := func(method, params string) { e.a.bridgeRequest("echo", method, json.RawMessage(params)) }
 	send("client.bridgeCall", `{"callId":"none","function":"f"}`)
-	other := e.a.bridges.add("other")
+	other := e.a.bridges.add("other", "")
 	defer e.a.bridges.remove(other)
 	send("client.bridgeCall", `{"callId":"other","run":"`+other.id+`","function":"f"}`)
 	send("client.bridgeCall", `{"callId":"nofn"}`)
@@ -599,7 +635,7 @@ func TestBridgeRequestsAnswered(t *testing.T) {
 	send("client.bridgeCall", `{"function":"f"}`)
 	send("client.bridgeCall", `{"callId":"`+strings.Repeat("x", 129)+`","function":"f"}`)
 
-	run := e.a.bridges.add("echo")
+	run := e.a.bridges.add("echo", "")
 	send("client.bridgeCall", `{"callId":"starting","function":"f"}`)
 	e.a.closeBridgeRun(run, "j1")
 	send("client.bridgeSwap", `{"callId":"gone","run":"`+run.id+`"}`)
