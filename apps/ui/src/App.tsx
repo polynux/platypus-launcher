@@ -44,7 +44,7 @@ import { friendInvite, joinDecision } from './lib/invites';
 import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
 import { optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
-import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames } from './lib/games';
+import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
 import type { ActivityEvent, Collection, Game, GameSettings, Job, MigrationNotice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
@@ -76,6 +76,13 @@ import { dispatchPadArrow, useGamepad } from './lib/useGamepad';
 const CORE_KIND_TO_TYPE: Record<string, ActivityEvent['type']> = {
   session: 'session', install: 'download', update: 'update', verify: 'update',
   move: 'download', uninstall: 'remove', cloud: 'cloud', achievement: 'unlock', add: 'add',
+};
+
+/** What the notice of a finished job says, by kind (downloads.json). */
+const JOB_DONE_KEY: Record<string, string> = {
+  install: 'installed', update: 'updated', uninstall: 'uninstalled', verify: 'verified', move: 'moved',
+  backup: 'backedUp', restore: 'restored', remove: 'removed', workshop: 'synced',
+  'runner-install': 'installed', 'client-setup': 'setUp',
 };
 
 /** One persisted feed row as the UI shows it (issues #145, #151). Exported
@@ -339,18 +346,36 @@ export function AppContent() {
   // reads local files; a store plugin may wait on its store) instead of a
   // skeleton until the slowest one does. Later rescans keep what is shown.
   const startupScan = useRef(false);
-  const savedSettings = useRef<Promise<Record<string, GameSettings>>>(Promise.resolve({}));
+  // The settings writes so far. Saved settings win over the copy on screen, so
+  // a read must not miss a write: it waits for the ones that are out, and
+  // starts over when another began meanwhile.
+  const settingsWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const readSettings = useCallback(async (): Promise<Record<string, GameSettings>> => {
+    for (;;) {
+      const writes = settingsWrites.current;
+      await writes;
+      const saved = await Effect.runPromise(LauncherApi.getGameSettings());
+      if (writes === settingsWrites.current) return saved;
+    }
+  }, []);
+  // The core changed saved settings by itself (a prefixes folder change pins
+  // the existing prefixes, a preset fills in values).
+  const refreshSettings = useCallback(() => {
+    void readSettings().then((saved) => setGames((prev) => mergeSavedSettings(prev, saved)), () => {});
+  }, [readSettings]);
+  // One after the other: a partial listing never lands on a later one.
+  const partials = useRef<Promise<void>>(Promise.resolve());
   useEffect(
     () =>
       onLibraryPartial((lib) => {
         if (!startupScan.current) return;
-        void savedSettings.current.then((saved) => {
+        partials.current = partials.current.then(() => readSettings().catch(() => ({}))).then((saved) => {
           if (!startupScan.current) return;
           setGames((prev) => mergeRescannedGames(prev, lib.games, saved));
           setLoaded(true);
         });
       }),
-    [],
+    [readSettings],
   );
 
   // When a session started before this window mounted (CORE-1).
@@ -367,25 +392,26 @@ export function AppContent() {
       // the other three successes (FE-3). Settle each call on its own
       // promise so a single failure can't fail the batch.
       type Settled<A> = { ok: true; value: A } | { ok: false; error: Error };
-      const settle = <A,>(eff: Effect.Effect<A, Error>): Promise<Settled<A>> =>
-        Effect.runPromise(eff).then(
+      const settleCall = <A,>(call: Promise<A>): Promise<Settled<A>> => // i18n:allow: Promise types
+        call.then(
           (value): Settled<A> => ({ ok: true, value }),
           (error): Settled<A> => ({ ok: false, error: error instanceof Error ? error : new Error(String(error)) }),
         );
+      const settle = <A,>(eff: Effect.Effect<A, Error>): Promise<Settled<A>> => settleCall(Effect.runPromise(eff));
       startupScan.current = reason === 'startup';
-      // Unreadable saved settings shouldn't block the library.
-      const savedCall = settle(LauncherApi.getGameSettings());
-      savedSettings.current = savedCall.then((r) => (r.ok ? r.value : {}));
       const libraryCall = settle(reason === 'rescan' ? LauncherApi.rescanLibrary() : LauncherApi.getLibrary());
       return Promise.all([
         libraryCall,
         settle(LauncherApi.getProtonVersions()),
         settle(LauncherApi.listPlugins()),
-        savedCall,
         // A missing session snapshot (old backend) shouldn't block the library either.
         settle(LauncherApi.getSessions()),
       ])
-        .then(([libR, rR, pR, savedR, sessR]) => {
+        .then(async ([libR, rR, pR, sessR]) => {
+          // Read last: a scan can take long, and settings saved meanwhile
+          // must not be replaced by older ones. Unreadable saved settings
+          // shouldn't block the library.
+          const savedR = await settleCall(readSettings());
           const failures: string[] = [];
           const saved: Record<string, GameSettings> = savedR.ok ? savedR.value : {};
           if (!savedR.ok) failures.push(`${t('nav:title.settings')}: ${coreErrMsg((savedR as { ok: false; error: Error }).error)}`);
@@ -393,8 +419,8 @@ export function AppContent() {
             const lib = (libR as { ok: true; value: { games: Game[]; warnings: SourceWarning[] } }).value;
             const g = lib.games;
             setWarnings(lib.warnings);
-            // Keep edited settings and frontend-enriched fix_info across
-            // rescans (FE-5); on startup, settings come from disk.
+            // Settings come from disk; frontend-enriched fix_info is kept
+            // across rescans (FE-5).
             // Sideloaded games arrive from the backend now.
             setGames((prev) => mergeRescannedGames(prev, g, saved));
             const sources = new Set(g.map((x) => x.source)).size;
@@ -475,7 +501,7 @@ export function AppContent() {
     },
     // t is a dep: rescan notices follow a live language switch (the startup
     // scan still runs once: `started` guards it).
-    [log, notify, refreshSocial, t]
+    [log, notify, readSettings, refreshSocial, t]
   );
 
   // The launcher language (issue #39): the shell's OS list behind System,
@@ -632,7 +658,9 @@ export function AppContent() {
     if (!g) return Promise.resolve();
     // Returns the write: the settings drawer clears its dirty state only
     // once this resolves, so a failed save keeps its footer.
-    return Effect.runPromise(LauncherApi.saveGameSettings(id, settings))
+    const write = Effect.runPromise(LauncherApi.saveGameSettings(id, settings));
+    settingsWrites.current = Promise.allSettled([settingsWrites.current, write]);
+    return write
       .then(() => {
         if (notifySaved) notify(t('common:settingsSaved'));
         log({ type: 'tweak', game: g.id, detail: t('activity:log.tweakDetail', { what, title: g.title }) });
@@ -642,6 +670,13 @@ export function AppContent() {
         log({ type: 'tweak', game: g.id, detail: t('activity:log.tweakDetail', { what, title: g.title }), meta: t('activity:log.tweakSessionOnly') });
         throw err;
       });
+  };
+
+  // The game may come from an older render (the undo of a toast): its runner
+  // goes on top of the settings the game has now.
+  const saveRunner = (game: Game, runner: string, notifySaved?: boolean) => {
+    const current = gamesRef.current.find((g) => g.id === game.id) ?? game;
+    return saveSettings(game.id, { ...current.settings, runner_id: runner }, undefined, notifySaved);
   };
 
   // The install queue. A finished install, update, uninstall or move changes
@@ -671,19 +706,19 @@ export function AppContent() {
         const prev = jobStates.current.get(j.id);
         jobStates.current.set(j.id, j.state);
         if (initial || prev === j.state) continue;
-        const verbKey = j.kind === 'uninstall' ? 'uninstalled' : j.kind === 'update' ? 'updated' : j.kind === 'backup' ? 'backedUp' : j.kind === 'restore' ? 'restored' : 'installed';
-        const action = t(j.kind === 'uninstall' ? 'activity:log.jobVerbUninstalled' : j.kind === 'update' ? 'activity:log.jobVerbUpdated' : j.kind === 'backup' ? 'activity:log.jobVerbBackedUp' : j.kind === 'restore' ? 'activity:log.jobVerbRestored' : 'activity:log.jobVerbInstalled');
         if (j.state === 'done') {
           refresh = true;
           // Optimistic flip so the game page updates before the refresh
           // round-trip (FE-4); the refresh reconciles afterwards.
           setGames((prev) => optimisticGamesAfterJob(prev, j));
           if (j.auto) autoFailToasted.current.delete(j.game_id);
-          notify(t(`downloads:${verbKey}`, { title: j.title }));
-          // Finished installs, updates, uninstalls, verifies and moves also
-          // arrive on the persisted feed (issue #145): only the rest log here.
-          if (!['install', 'update', 'uninstall', 'verify', 'move'].includes(j.kind)) {
-            log({ type: 'download', game: j.game_id, detail: t('activity:log.jobDone', { action, title: j.title }), meta: j.source });
+          const done = t(`downloads:${JOB_DONE_KEY[j.kind] ?? 'installed'}`, { title: j.title });
+          notify(done);
+          // Finished installs, updates, uninstalls, verifies, moves and Workshop
+          // syncs also arrive on the persisted feed (issue #145): only the rest
+          // log here.
+          if (!['install', 'update', 'uninstall', 'verify', 'move', 'workshop'].includes(j.kind)) {
+            log({ type: 'download', game: j.game_id, detail: done, meta: j.source });
           }
         } else if (j.state === 'failed') {
           const auto = j.auto === true && j.kind === 'update';
@@ -1020,7 +1055,11 @@ export function AppContent() {
       onBack={() => setView({ name: from } as View)}
       hideBack={hideBack}
       onHeroArt={setHeroArt}
-      onTuneSaved={(st) => setGames((prev) => prev.map((x) => (x.id === game.id ? { ...x, settings: st } : x)))}
+      onTuneSaved={(st) => {
+        // The flyout wrote it itself: a settings read that is out starts over.
+        settingsWrites.current = Promise.resolve();
+        setGames((prev) => prev.map((x) => (x.id === game.id ? { ...x, settings: st } : x)));
+      }}
       onPlay={() => launch(game)}
       onStop={() => stop(game.id, false)}
       onForceStop={() => stop(game.id, true)}
@@ -1034,7 +1073,10 @@ export function AppContent() {
       // failed tweak save must not leave an unhandled rejection here.
       onChangeSettings={(st, what) => { void saveSettings(game.id, st, what).catch(() => {}); }}
       onSaveSettings={(st) => saveSettings(game.id, st)}
-      onCustomized={() => refreshLibraryQuietly(mergeCustomization)}
+      onCustomized={() => {
+        refreshLibraryQuietly(mergeCustomization);
+        refreshSettings();
+      }}
       plugin={plugins.find((x) => x.id === game.source)}
       sourceLogos={sourceLogos}
       job={jobFor(game.id)}
@@ -1150,7 +1192,7 @@ export function AppContent() {
             onRetryJob={(id) => jobAction('retry', id)}
             onAllowFolder={(game) => allowFolder(game, game.install_dir)}
             onResetPrefix={resetPrefix}
-            onSaveSettings={(game, runner, notifySaved) => saveSettings(game.id, { ...game.settings, runner_id: runner }, undefined, notifySaved)}
+            onSaveSettings={saveRunner}
           />
         );
       case 'library':
@@ -1244,9 +1286,9 @@ export function AppContent() {
           <div className="p-7"><EmptyState label={t('nav:notFound')}>{t('nav:goneDetail')}</EmptyState></div>
         );
       case 'activity':
-        return <ActivityView events={activity} games={games} onOpenGame={openGame} />;
+        return <ActivityView events={allActivity} games={games} onOpenGame={openGame} />;
       case 'fixes':
-        return <FixesView games={games} jobs={jobs} runners={runners} onOpenGame={openGame} onJobAction={jobAction} onJob={(kind, game) => runJob(kind, game)} onAllowFolder={(game) => allowFolder(game, game.install_dir)} onResetPrefix={resetPrefix} onSaveSettings={(game, runner, notifySaved) => saveSettings(game.id, { ...game.settings, runner_id: runner }, undefined, notifySaved)} onOpenRunners={() => setView({ name: 'runners' })} />;
+        return <FixesView games={games} jobs={jobs} runners={runners} onOpenGame={openGame} onJobAction={jobAction} onJob={(kind, game) => runJob(kind, game)} onAllowFolder={(game) => allowFolder(game, game.install_dir)} onResetPrefix={resetPrefix} onSaveSettings={saveRunner} onOpenRunners={() => setView({ name: 'runners' })} />;
       case 'runners':
         return (
           <SystemView
@@ -1303,7 +1345,7 @@ export function AppContent() {
           />
         );
       case 'settings':
-        return settingsPresentation === 'page' ? <LauncherSettingsView onNotify={notify} plugins={plugins} /> : null;
+        return settingsPresentation === 'page' ? <LauncherSettingsView onNotify={notify} plugins={plugins} onGameSettingsChanged={refreshSettings} /> : null;
       case 'store': {
         const plugin = storePlugins.find((x) => x.id === view.plugin);
         if (!plugin) {
@@ -1464,7 +1506,7 @@ export function AppContent() {
       {settingsPresentation !== 'page' && settingsOpen && (
         <Modal label={t('nav:title.settings')} presentation={settingsPresentation === 'sheet' ? 'sheet' : 'dialog'} size="xl" className="h-[min(52rem,100%)]" onClose={() => setSettingsOpen(false)}>
           <button type="button" aria-label={t('common:close')} onClick={() => setSettingsOpen(false)} className="absolute right-5 top-5 z-10 rounded-lg p-2 text-text-muted hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><X aria-hidden className="h-4 w-4" /></button>
-          <LauncherSettingsView onNotify={notify} plugins={plugins} />
+          <LauncherSettingsView onNotify={notify} plugins={plugins} onGameSettingsChanged={refreshSettings} />
         </Modal>
       )}
 

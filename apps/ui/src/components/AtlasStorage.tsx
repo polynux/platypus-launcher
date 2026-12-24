@@ -10,6 +10,7 @@ import { Button } from './ds/button';
 import { RemoveFirstRow, RemoveConfirmPanel, parentFolder, useRemoveCheck } from './MaintenanceTab';
 import { MoveDialog } from './MoveDialog';
 import { Modal } from './Modal';
+import { saveSkippedNote } from '../lib/plainError';
 import { formatBytes, heroImages, isPluginGame, lastPlayedAgo } from '../lib/games';
 import { figure, deviceFacts, isWithinFolder, PrefixBackups, RemoveFlow } from './StorageView';
 import type { StorageData } from './useStorageData';
@@ -274,7 +275,8 @@ export function StoragePanels({ outside, leftovers, otherLeftovers, defaultFolde
         <input type="checkbox" checked={pickedIds.has(j.id)} onChange={(e) => setUnpicked((prev) => { const next = new Set(prev); e.target.checked ? next.delete(j.id) : next.add(j.id); return next; })} aria-label={j.title} className="accent-accent" />
         <span className="min-w-0 flex-1 truncate">{j.title}, {t(j.kind === 'update' ? 'storage:atlas.canceledUpdate' : 'storage:atlas.canceledInstall')}</span><span className="tabular-nums text-text-muted">{figure(j.bytes)}</span>
       </li>)}</ul><Button variant="primary" size="sm" disabled={!pickedIds.size} onClick={clean}>{t('storage:atlas.clean', { size: figure(leftovers.filter((j) => pickedIds.has(j.id)).reduce((n, j) => n + j.bytes, 0)) })}</Button></> : <p className="text-[12.5px] text-text-muted">{t('storage:atlas.nothingLeft')}</p>}
-      {otherLeftovers.map((j) => {
+      {/* What a save backup left out isn't on disk to clean: Downloads says it. */}
+      {otherLeftovers.filter((j) => saveSkippedNote(j.leftover, t) == null).map((j) => {
         const game = data.library.find((g) => g.id === j.game_id);
         return (
           <div key={j.id} className="mt-2 flex items-center gap-2 text-[12px] text-text-faint">

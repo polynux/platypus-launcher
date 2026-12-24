@@ -113,7 +113,6 @@
     }
   },
   "move": {
-    "canceled": "Le déplacement a été annulé avant de commencer.",
     "chooseFolder": "Choisissez un dossier où déplacer « {{title}} ».",
     "exists": "« {{path}} » existe déjà ; choisissez un autre dossier.",
     "insideGame": "« {{path}} » est à l'intérieur du dossier du jeu.",

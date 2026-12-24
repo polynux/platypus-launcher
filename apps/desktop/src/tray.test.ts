@@ -54,6 +54,22 @@ test('the first start hides, the second start while hidden does nothing', () => 
   assert.equal(s.onSessionEnd('g2'), true);
 });
 
+test('two games starting before their titles are known still hide the window, once', () => {
+  const s = new TrayState();
+  s.settingOn = true;
+  s.track('g1', 'starting');
+  s.track('g2', 'starting');
+  assert.equal(s.onSessionEvent('g1', 'Doom', 'starting'), 'hide');
+  assert.equal(s.onSessionEvent('g2', 'Quake', 'starting'), 'none');
+  // The user reopened the window: later events of the same run leave it.
+  assert.equal(s.onSessionEnd('g2'), false);
+  assert.equal(s.onSessionEvent('g1', 'Doom', 'stopping'), 'none');
+  assert.equal(s.onSessionEnd('g1'), true);
+  // The next game hides it again.
+  s.track('g3', 'starting');
+  assert.equal(s.onSessionEvent('g3', 'Hades', 'starting'), 'hide');
+});
+
 test('nothing hides when the switch is off, games are still tracked', () => {
   const s = new TrayState();
   s.settingOn = false;
@@ -61,6 +77,53 @@ test('nothing hides when the switch is off, games are still tracked', () => {
   assert.equal(s.runningCount(), 1);
   assert.deepEqual(s.games(), [{ id: 'g1', title: 'Doom' }]);
   assert.equal(s.onSessionEnd('g1'), true);
+});
+
+test('closing the window hides it while a game runs, whatever the switch says', () => {
+  for (const settingOn of [true, false]) {
+    const s = new TrayState();
+    s.settingOn = settingOn;
+    assert.equal(s.onWindowClose(false), 'none', 'no game: closing quits');
+    s.track('g1', 'starting');
+    assert.equal(s.onWindowClose(false), 'hide');
+    s.onSessionEnd('g1');
+    assert.equal(s.onWindowClose(false), 'none', 'the last game ended: closing quits again');
+  }
+});
+
+test('closing the window without a tray host minimizes it', () => {
+  const s = new TrayState();
+  s.trayAvailable = false;
+  s.track('g1', 'running');
+  assert.equal(s.onWindowClose(false), 'minimize');
+});
+
+test('quitting on purpose closes the window even while a game runs', () => {
+  const s = new TrayState();
+  s.track('g1', 'running');
+  assert.equal(s.onWindowClose(true), 'none');
+});
+
+test('a game counts from its first event, and not once it has ended', () => {
+  // main.ts tracks at once, then looks the title up: a game that ended
+  // meanwhile must not come back, or the window could never be closed.
+  const s = new TrayState();
+  s.track('', 'running');
+  s.track('g1', 'stopped');
+  assert.equal(s.runningCount(), 0);
+  s.track('g1', 'starting');
+  assert.equal(s.isTracked('g1'), true);
+  s.onSessionEnd('g1');
+  assert.equal(s.isTracked('g1'), false);
+  assert.equal(s.onWindowClose(false), 'none');
+});
+
+test('the title found after the first event reaches the menu', () => {
+  const s = new TrayState();
+  s.settingOn = true;
+  s.track('g1', 'starting');
+  assert.equal(s.onSessionEvent('g1', 'Doom', 'starting'), 'hide');
+  assert.deepEqual(s.games(), [{ id: 'g1', title: 'Doom' }]);
 });
 
 test('unknown game ids never move the window', () => {

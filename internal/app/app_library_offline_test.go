@@ -174,3 +174,30 @@ func TestPresentStoreSnapshotIsNotStoreMissing(t *testing.T) {
 		t.Fatalf("games = %+v, a present store must not flag store missing", lib.Games)
 	}
 }
+
+// The failure itself is cached: every read within the cache's lifetime shows
+// the last known games, not only the one that saw the store fail.
+func TestCachedFailureStillServesLastGood(t *testing.T) {
+	t.Parallel()
+	a := libraryApp(t, offlineFakeSource{id: "echo", err: errors.New("store down")})
+	a.library.snapDir = t.TempDir()
+	saveLibrarySnapshot(a.library.snapDir, "echo", []types.Game{{ID: "p.echo.tiny", Source: "echo", Title: "Tiny", IsInstalled: true}})
+	if err := a.settings.SetGameAutoUpdate("p.echo.tiny", false); err != nil {
+		t.Fatal(err)
+	}
+	for read := 1; read <= 3; read++ {
+		lib, err := a.GetLibrary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(lib.Games) != 1 || lib.Games[0].ID != "p.echo.tiny" {
+			t.Fatalf("read %d: games = %+v, want the last known one", read, lib.Games)
+		}
+		if len(lib.Warnings) != 1 || !lib.Warnings[0].Stale {
+			t.Fatalf("read %d: warnings = %+v, want one stale warning", read, lib.Warnings)
+		}
+		if a.settings.GameAutoUpdate("p.echo.tiny") {
+			t.Fatalf("read %d: the failed store's game lost its automatic-update exclusion", read)
+		}
+	}
+}

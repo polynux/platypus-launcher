@@ -203,6 +203,7 @@ func isGogSource(game types.Game) bool {
 func (s *Service) ResolveFor(game types.Game, steamID, gogID string, prefix Prefix, userPaths []string) ([]types.SavePath, []resolvedPattern, *GameEntry, Context, int) {
 	ctx := NewContextFor(game, s.home, prefix)
 	ctx.SteamID, ctx.GogID = steamID, gogID
+	ctx.AddUserRoots(userPaths)
 	var entry *GameEntry
 	if idx := LoadIndex(s.cacheDir); idx != nil {
 		entry = Match(idx, game.OriginalTitle(), steamID, gogID)
@@ -219,6 +220,9 @@ type BackupOptions struct {
 	GogID       string
 	ManifestTag string // ETag override for tests; "" uses the stored one
 	Now         time.Time
+	// Restoring is the version a queued or running restore reads: pruning
+	// never deletes it, whatever the keep limit.
+	Restoring string
 }
 
 // Backup backs up a game's saves under trigger. It returns the backup (with
@@ -229,6 +233,9 @@ type BackupOptions struct {
 // no (empty) version then.
 var ErrNothingFound = errors.New("no save files found")
 
+// ErrNothingRestored means a restore placed no file at all.
+var ErrNothingRestored = errors.New("nothing was restored: none of this backup's files belong in the game's current save folders")
+
 func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*types.SaveBackup, bool, int, int, error) {
 	now := o.Now
 	if now.IsZero() {
@@ -236,6 +243,7 @@ func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*typ
 	}
 	ctx := NewContextFor(game, s.home, o.Prefix)
 	ctx.SteamID, ctx.GogID = o.SteamID, o.GogID
+	ctx.AddUserRoots(o.UserPaths)
 	var entry *GameEntry
 	if idx := LoadIndex(s.cacheDir); idx != nil {
 		entry = Match(idx, game.OriginalTitle(), o.SteamID, o.GogID)
@@ -256,7 +264,7 @@ func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*typ
 	if newest := newestBackup(s.backupsRoot(), game.ID); newest != nil {
 		if meta, ok := ReadBackupMeta(s.backupsRoot(), game.ID, newest.ID); ok && DedupeEqual(files, meta) {
 			cp := *newest
-			cp.Unchanged = true
+			cp.Unchanged, cp.Skipped = true, skipped
 			return &cp, bytes > WarnBytes, skipped, unresolved, nil
 		}
 	}
@@ -271,9 +279,9 @@ func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*typ
 	}
 	warned := total > WarnBytes
 	keep := DefaultKeep(s.settings)
-	PruneOldest(s.backupsRoot(), game.ID, keep)
+	PruneOldest(s.backupsRoot(), game.ID, keep, o.Restoring)
 	s.emitEv(Event{Kind: EvDone, GameID: game.ID, BackupID: b.ID, Trigger: trigger, Files: b.Files, Bytes: b.Bytes, Warned: warned})
-	return b, warned, skipped, unresolved, nil
+	return b, warned, b.Skipped, unresolved, nil
 }
 
 // DefaultKeep is the versions kept per game from settings (default 10).
@@ -317,12 +325,14 @@ func (s *Service) RestorePreview(gameID, backupID string, ctx Context) (types.Re
 	return pv, err
 }
 
-// Restore restores a backup, after taking a before-restore backup first. If
-// the safety backup fails, the restore is blocked.
-func (s *Service) Restore(game types.Game, backupID string, ctx Context, safety func() error) (int, int, error) {
+// Restore restores a backup, after taking a before-restore backup first (with
+// BackupOptions.Restoring set, so it can't prune the chosen one). If the
+// safety backup fails, the restore is blocked. It returns the overwritten,
+// added and skipped counts.
+func (s *Service) Restore(game types.Game, backupID string, ctx Context, safety func() error) (int, int, int, error) {
 	if safety != nil {
 		if err := safety(); err != nil {
-			return 0, 0, fmt.Errorf("before-restore backup failed, restore blocked: %w", err)
+			return 0, 0, 0, fmt.Errorf("before-restore backup failed, restore blocked: %w", err)
 		}
 	}
 	return Restore(s.backupsRoot(), game.ID, backupID, ctx)

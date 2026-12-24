@@ -374,3 +374,105 @@ func TestWatchClientBusyStatusExtendsStartTimeout(t *testing.T) {
 		}
 	}
 }
+
+// savingScript is a game that saves for a moment when asked to quit. ready
+// appears once it handles SIGTERM, saved once it has finished.
+func savingScript(t *testing.T) (script, ready, saved string) {
+	t.Helper()
+	dir := t.TempDir()
+	script, ready, saved = filepath.Join(dir, "game.sh"), filepath.Join(dir, "ready.pid"), filepath.Join(dir, "saved")
+	body := "#!/bin/sh\ntrap 'sleep 0.2; echo ok > " + saved + "; exit 0' TERM\necho $$ > " + ready + "\nwhile :; do sleep 0.1; done\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script, ready, saved
+}
+
+// Quitting Platypus gives every game the same chance to save as Stop, all at
+// once: SIGTERM, the grace period, then SIGKILL for those that remain.
+func TestStopAllLetsGamesSaveThenKills(t *testing.T) {
+	tr := NewTracker(func(types.SessionEvent) {})
+	tr.SetLogDir(t.TempDir())
+	tr.grace = 1500 * time.Millisecond
+
+	var pids []int
+	start := func(id, script, pidFile string, opts ...StartOption) {
+		t.Helper()
+		pid, err := tr.StartDirect(id, exec.Command("/bin/sh", script), "game.sh", nil, opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tr.Stop(id, true) })
+		pids = append(pids, pid, readPid(t, pidFile))
+	}
+	script, ready, saved := savingScript(t)
+	start("saves", script, ready)
+	for _, id := range []string{"stubborn1", "stubborn2"} {
+		script, pidFile := stubbornScript(t)
+		// A stop hook that hangs must not hold the SIGKILL back.
+		start(id, script, pidFile, WithStopHook(func(force bool) {
+			if !force {
+				time.Sleep(10 * time.Second)
+			}
+		}))
+	}
+
+	began := time.Now()
+	tr.StopAll()
+	took := time.Since(began)
+	if _, err := os.Stat(saved); err != nil {
+		t.Errorf("the game was killed before it could save: %v", err)
+	}
+	if took < tr.grace || took > 2*tr.grace {
+		t.Errorf("StopAll took %v, want one grace period (%v) for all games together", took, tr.grace)
+	}
+	for _, pid := range pids {
+		if alive(pid) {
+			t.Errorf("pid %d outlived StopAll", pid)
+		}
+	}
+}
+
+// Nothing waits once the games are gone, and a game its store client owns
+// keeps running.
+func TestStopAllReturnsEarlyAndLeavesClientGames(t *testing.T) {
+	rec := newRecorder()
+	tr := NewTracker(rec.emit)
+	tr.SetLogDir(t.TempDir())
+	tr.grace = 20 * time.Second
+
+	game := exec.Command("sleep", "30")
+	if err := game.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = game.Wait() }()
+	defer func() { _ = game.Process.Kill() }()
+	pid := game.Process.Pid
+	if !tr.WatchClient("client", "Steam", func() int {
+		if alive(pid) {
+			return pid
+		}
+		return 0
+	}, time.Minute) {
+		t.Fatal("WatchClient refused")
+	}
+	rec.waitState(t, "running", 5*time.Second)
+
+	script, ready, saved := savingScript(t)
+	if _, err := tr.StartDirect("saves", exec.Command("/bin/sh", script), "game.sh", nil); err != nil {
+		t.Fatal(err)
+	}
+	readPid(t, ready)
+
+	began := time.Now()
+	tr.StopAll()
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("StopAll took %v with every game already gone", took)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Errorf("the game was killed before it could save: %v", err)
+	}
+	if !alive(pid) || !tr.Running("client") {
+		t.Error("the store client's game must keep running")
+	}
+}

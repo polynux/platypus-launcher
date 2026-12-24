@@ -62,13 +62,13 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 		return b.a.plugins.Call(ctx, j.Source, "game.verify", params, nil)
 	case jobs.KindMove:
 		if !b.a.plugins.Has(j.Source, "move") {
-			return b.a.startCoreMove(j) // runs on its own; reports through the queue
+			return b.a.startCoreMove(ctx, j) // runs on its own; reports through the queue
 		}
 		return b.a.plugins.Call(ctx, j.Source, "game.move", moveParams(j), nil)
 	case jobs.KindBackup:
-		return b.a.startCoreBackup(j) // runs on its own; reports through the queue
+		return b.a.startCoreBackup(ctx, j) // runs on its own; reports through the queue
 	case jobs.KindRestore:
-		return b.a.startCoreRestore(j) // runs on its own; reports through the queue
+		return b.a.startCoreRestore(ctx, j) // runs on its own; reports through the queue
 	case jobs.KindUninstall:
 		// The save backup runs before game.uninstall: a failed backup
 		// fails the job and the plugin never deletes anything.
@@ -76,9 +76,12 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 		if _, err := b.a.backupBeforeDelete(ctx, game, triggerUninstall, j.AllowNoSaves); err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err // canceled during the backup: delete nothing
+		}
 		return b.a.startInstallLike(ctx, j, installParams(j, nil))
 	case jobs.KindRemove:
-		return b.a.startCoreRemove(j) // core deletes; reports through the queue
+		return b.a.startCoreRemove(ctx, j) // core deletes; reports through the queue
 	case jobs.KindRunnerInstall:
 		return b.a.startCoreRunnerInstall(j) // core downloads; reports through the queue
 	case jobs.KindClientSetup:

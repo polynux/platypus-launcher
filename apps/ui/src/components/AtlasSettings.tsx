@@ -890,7 +890,7 @@ function AtlasEnvBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGroup[]
             }}>{t('gameSettings:launch.browse')}</Button>
         </div>
         <div className="mt-2">
-          <PrefixPresets game={game} current={current} dirty={shared.dirty} onApplied={(saved) => shared.applySaved({ ...game.settings, ...saved })} />
+          <PrefixPresets game={game} current={current} dirty={shared.dirty} onApplied={(saved) => { shared.applySaved({ ...game.settings, ...saved }); p.onCustomized(); }} />
         </div>
       </AtlasSRow>
       <AtlasSRow label={t('gameSettings:launch.envKicker')} wide>

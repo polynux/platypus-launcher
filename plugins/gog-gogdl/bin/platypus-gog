@@ -50,7 +50,7 @@ import urllib.request
 import zlib
 
 API = 1
-PLUGIN_VERSION = "0.5.1"
+PLUGIN_VERSION = "0.5.2"
 CODE_AUTH_REQUIRED = -32001
 # GOG build ids are long digits (e.g. 57200821661238017).
 BUILD_ID_RE = re.compile(r"[0-9]{4,32}")
@@ -1097,15 +1097,12 @@ def clear_download_cache(job_id):
         meta = load_meta()
         m = meta.get(job_id)
         if m is not None:
-            claim_new_dirs(meta, m)
             base = m.get("installDir") or path
-            for name in m.get("dirs", []):
+            # Only gogdl's own cache goes, so a folder that may not be the job's
+            # is fine here.
+            for name in m["dirs"] or new_dirs(meta, m):
                 if isinstance(name, str) and name not in ("", ".", "..") and "/" not in name:
                     dirs.append(os.path.join(base, name))
-            try:
-                write_json_atomic(meta_file(), meta)
-            except OSError:
-                pass
     for d in dirs:
         shutil.rmtree(os.path.join(d, ".gogdl-download-cache"), ignore_errors=True)
 
@@ -1172,14 +1169,12 @@ def follow_job(job_id, kind, proc):
         if outcome == "canceled":
             with jobs_lock:
                 jobs.pop(job_id, None)
-            job_stopped(job_id)
             return
         if outcome == "stalled" and attempt == 1:
             with jobs_lock:
                 job = jobs.get(job_id, {})
                 if job.get("canceled"):
                     jobs.pop(job_id, None)
-                    job_stopped(job_id)
                     return
                 msg = job.get("stalled") or "gogdl stalled"
             log("warn", f"{msg} Retrying once with a fresh connection.")
@@ -1191,7 +1186,6 @@ def follow_job(job_id, kind, proc):
             if proc is None:
                 with jobs_lock:
                     gone = jobs.get(job_id, {}).get("canceled")
-                job_stopped(job_id)
                 if gone:
                     return
                 notify("job.failed", {"jobId": job_id,
@@ -1211,19 +1205,15 @@ def follow_job(job_id, kind, proc):
     with jobs_lock:
         job = jobs.pop(job_id, {})
     if job.get("canceled"):
-        job_stopped(job_id)
         return
     if job.get("stalled"):
-        job_stopped(job_id)
         notify("job.failed", {"jobId": job_id, "error": job["stalled"]})
         return
     if rc != 0:
-        job_stopped(job_id)
         notify("job.failed", {"jobId": job_id, "error": f"gogdl exited with {rc}"})
         return
     failed, installed = finish_install(job, kind)
     if failed:
-        job_stopped(job_id)
         notify("job.failed", {"jobId": job_id, "error": failed})
         return
     record_install(job, kind, installed)
@@ -1363,6 +1353,7 @@ def watch_attempt(job_id, proc, state, bytes_stall, quiet_stall):
         with jobs_lock:
             job = jobs.get(job_id, {})
             job["last_line_at"] = now
+            first = bool(parsed) and not job.get("noted")
             if parsed:
                 pct, done, total, speed = parsed
                 job["seen_progress"] = True
@@ -1374,6 +1365,9 @@ def watch_attempt(job_id, proc, state, bytes_stall, quiet_stall):
                 job["total_mib"] = total / MIB
             if live:
                 job["last_live_at"] = now
+        if first:
+            job["noted"] = True
+            note_job_dir(job_id)
         if parsed:
             pct, done, total, speed = parsed
             state["percent"] = pct
@@ -1765,19 +1759,16 @@ def installed_dirs():
     return [os.path.realpath(g["path"]) for g in installed_games().values() if g.get("path")]
 
 
-def claim_new_dirs(meta, m):
-    """Attributes to the job the folders that showed up since it began and that
-    nothing else accounts for: not there before, not another job's, not installed."""
-    taken = set(m["pre"]) | set(m["dirs"])
+def new_dirs(meta, m):
+    """The folders that showed up in the job's install folder since it began and
+    that nothing else accounts for: not another job's, not installed."""
+    taken = set(m["pre"])
     for o in meta.values():
         if o is not m and o.get("installDir") == m["installDir"]:
             taken |= set(o.get("dirs", []))
     installed = installed_dirs()
-    for name in list_dir(m["installDir"]):
-        path = os.path.realpath(os.path.join(m["installDir"], name))
-        if name in taken or path in installed:
-            continue
-        m["dirs"].append(name)
+    return [n for n in list_dir(m["installDir"])
+            if n not in taken and os.path.realpath(os.path.join(m["installDir"], n)) not in installed]
 
 
 def job_started(job_id, app, kind, install_dir):
@@ -1789,21 +1780,28 @@ def job_started(job_id, app, kind, install_dir):
         if m is None:
             meta[job_id] = {"app": app, "installDir": install_dir, "pre": list_dir(install_dir), "dirs": []}
         else:
-            claim_new_dirs(meta, m)  # a run that was cut short, now resuming
+            m["noted"] = True  # resuming: what landed here meanwhile isn't the job's
         try:
             write_json_atomic(meta_file(), meta)
         except OSError as e:
             log("warn", f"couldn't record job {job_id}: {e}")
 
 
-def job_stopped(job_id):
-    """The run ended without finishing: note what it left."""
+def note_job_dir(job_id):
+    """Attributes to the job the folder it made: the only new one at its first
+    progress (the store tools make it before that). With more than one, nothing
+    tells whose they are, and one that shows up later or before a resume may be
+    anyone's, so none is claimed: a leftover partial download is better than a
+    deleted game. Recorded at once, so that a crash of the plugin doesn't lose it."""
     with meta_lock:
         meta = load_meta()
         m = meta.get(job_id)
-        if m is None:
-            return
-        claim_new_dirs(meta, m)
+        if m is None or m.get("noted"):
+            return  # an update makes none; a resumed job had its chance
+        m["noted"] = True
+        new = new_dirs(meta, m)
+        if len(new) == 1:
+            m["dirs"] = new
         try:
             write_json_atomic(meta_file(), meta)
         except OSError:
@@ -1841,7 +1839,6 @@ def job_discard(params):
         m = meta.pop(job_id, None)
         if m is not None:
             if params.get("kind", "install") == "install" and m.get("installDir") == params.get("installDir"):
-                claim_new_dirs({**meta, job_id: m}, m)
                 remove_job_dirs(m)
             try:
                 write_json_atomic(meta_file(), meta)

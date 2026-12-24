@@ -98,7 +98,7 @@ func cloudApp(t *testing.T, protocols []plugins.Version, env map[string]string) 
 	ev := &cloudEvents{}
 	a.cloud = cloudsync.New(cloudsync.Options{
 		Backend: cloudBackend{a}, Settings: trust, StatePath: filepath.Join(root, "cloud.json"),
-		Emit: ev.emit, StableDelay: time.Millisecond,
+		Emit: ev.emit, StableDelay: time.Millisecond, Online: a.netOnline,
 	})
 	t.Cleanup(func() { a.cloud.Shutdown(5 * time.Second) })
 	a.sessions = session.NewTracker(func(types.SessionEvent) {})
@@ -517,5 +517,45 @@ func TestALaunchOfABorrowedGameInUseSkipsTheCloudStep(t *testing.T) {
 	calls := echoCalls(t, a)
 	if calls["game.launchSpec"] != 1 || calls["cloud.pull"] != 0 || calls["cloud.push"] != 0 {
 		t.Fatalf("calls %v: the store refused the launch, so no save may move", calls)
+	}
+}
+
+// limitCheck gives cloudApp's orchestrator another limit for the check.
+func limitCheck(t *testing.T, a *App, ev *cloudEvents, limit time.Duration) {
+	t.Helper()
+	a.cloud = cloudsync.New(cloudsync.Options{
+		Backend: cloudBackend{a}, Settings: a.settings, StatePath: filepath.Join(t.TempDir(), "cloud.json"),
+		Emit: ev.emit, StableDelay: time.Millisecond, LaunchTimeout: limit, Online: a.netOnline,
+	})
+	t.Cleanup(func() { a.cloud.Shutdown(5 * time.Second) })
+}
+
+func TestASlowPullEndsBeforeTheGameStarts(t *testing.T) {
+	t.Parallel()
+	a, ev := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "pending", "ECHO_CLOUD_DELAY_MS": "800"})
+	limitCheck(t, a, ev, 2*time.Second)
+	g := echoGame(t, a)
+	push, note, blocked := a.cloudBeforeLaunch(g, false) // the pull takes 3.2 s
+	if blocked || push == nil || note != "" {
+		t.Fatalf("blocked %v, push %v, note %q", blocked, push, note)
+	}
+	if e := ev.find(types.CloudEvPrompt); e != nil {
+		t.Fatalf("a dialog over the starting game: %+v", e)
+	}
+	if st := a.GetCloudInfo(g).Status; st == nil || st.Counts.Download != 0 {
+		t.Fatalf("the game starts before its saves are downloaded: %+v", st)
+	}
+}
+
+func TestACheckOutOfTimeStillPushesAfterTheExit(t *testing.T) {
+	t.Parallel()
+	a, ev := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "pending"})
+	limitCheck(t, a, ev, time.Nanosecond)
+	push, note, blocked := a.cloudBeforeLaunch(echoGame(t, a), false)
+	if blocked || push == nil || note != "cloud saves not checked: offline" {
+		t.Fatalf("blocked %v, push %v, note %q", blocked, push, note)
+	}
+	if e := ev.find(types.CloudEvPrompt); e != nil {
+		t.Fatalf("a dialog over the starting game: %+v", e)
 	}
 }

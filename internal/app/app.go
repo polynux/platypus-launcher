@@ -249,10 +249,7 @@ func NewAppWithOptions(o Options) *App {
 	a.optPluginsDir = o.PluginsDir
 	a.stores = stores.NewRegistry(a.pluginStores)
 	a.net = netstate.New()
-	a.net.OnTransition(func(online bool) {
-		snap := a.net.Snapshot()
-		a.host.Emit("netstate", types.NetState{Online: snap.Online, Since: snap.Since})
-	})
+	a.net.OnTransition(func(bool) { a.emitNetState() })
 	return a
 }
 
@@ -315,10 +312,7 @@ func (a *App) startup(ctx context.Context) {
 	// while one is (issue #44).
 	if a.net == nil {
 		a.net = netstate.New()
-		a.net.OnTransition(func(online bool) {
-			snap := a.net.Snapshot()
-			a.host.Emit("netstate", types.NetState{Online: snap.Online, Since: snap.Since})
-		})
+		a.net.OnTransition(func(bool) { a.emitNetState() })
 	}
 	a.net.SetClientConnected(true)
 	a.stats.changed = func() { a.host.Emit("playtime") }
@@ -516,7 +510,9 @@ func (a *App) startup(ctx context.Context) {
 
 // shutdown stops games Platypus started directly and every store plugin.
 // Steam-launched games belong to the Steam client and keep running. Running
-// installs stay "running" in jobs.json and resume on the next start.
+// installs stay "running" in jobs.json and resume on the next start. Games
+// get their usual grace to save and quit, so this can take a while: the shell
+// waits CLOSE_GRACE_MS (apps/desktop/src/core.ts) before it kills the core.
 func (a *App) shutdown(ctx context.Context) {
 	if a.net != nil {
 		a.net.SetClientConnected(false)
@@ -535,8 +531,8 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.sessions != nil {
 		a.sessions.StopAll()
 	}
-	// Sessions still open belong to games the shutdown just killed (or to
-	// Steam games that keep running): close them at their last heartbeat so
+	// Sessions still open belong to games whose end wasn't recorded yet (or
+	// to Steam games that keep running): close them at their last heartbeat so
 	// the next start finds nothing dangling. A crash skips this and Open
 	// recovers them instead.
 	if a.playlog != nil {

@@ -61,7 +61,7 @@ func TestPauseRunningJobKeepsItPausedAndAsksThePluginToStop(t *testing.T) {
 	b := &fakeBackend{}
 	q, _ := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	if err := q.Pause(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestPauseQueuedJobNeverReachesThePlugin(t *testing.T) {
 	q, _ := newQueue(t, b)
 	first, _ := q.Add(KindInstall, "echo", "g1", "g1", "One", filepath.Join(t.TempDir(), "x"))
 	second, _ := q.Add(KindInstall, "echo", "g2", "g2", "Two", filepath.Join(t.TempDir(), "y"))
-	waitState(t, q, first.ID, StateRunning)
+	waitStarted(t, q, first.ID)
 	if err := q.Pause(context.Background(), second.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestPausedJobDoesNotBlockTheQueue(t *testing.T) {
 	q, _ := newQueue(t, b)
 	first, _ := q.Add(KindInstall, "echo", "g1", "g1", "One", filepath.Join(t.TempDir(), "x"))
 	second, _ := q.Add(KindInstall, "echo", "g2", "g2", "Two", filepath.Join(t.TempDir(), "y"))
-	waitState(t, q, first.ID, StateRunning)
+	waitStarted(t, q, first.ID)
 	if err := q.Pause(context.Background(), first.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestPausedJobStillOwnsItsGame(t *testing.T) {
 	q, _ := newQueue(t, b)
 	dir := filepath.Join(t.TempDir(), "x")
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", dir)
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Pause(context.Background(), j.ID)
 	waitState(t, q, j.ID, StatePaused)
 	if _, err := q.Add(KindInstall, "echo", "g", "g", "G", dir); err == nil {
@@ -165,7 +165,7 @@ func TestPausedJobsSurviveClearAndTrim(t *testing.T) {
 	b := &fakeBackend{}
 	q, _ := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Pause(context.Background(), j.ID)
 	waitState(t, q, j.ID, StatePaused)
 	q.ClearFinished()
@@ -182,7 +182,7 @@ func TestPausedJobPersistsAcrossReopen(t *testing.T) {
 	b := &fakeBackend{}
 	q, path := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	q.Notify("echo", "job.progress", plugins.JobUpdate{JobID: j.ID, Bytes: 7, Total: 10})
 	_ = q.Pause(context.Background(), j.ID)
 	waitState(t, q, j.ID, StatePaused)
@@ -219,7 +219,7 @@ func TestResumeRefusesWhenTheGameHasAnotherActiveJob(t *testing.T) {
 	b := &fakeBackend{}
 	q, _ := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Pause(context.Background(), j.ID)
 	waitState(t, q, j.ID, StatePaused)
 	// A job for the same game can only exist if the paused one is canceled
@@ -238,7 +238,7 @@ func TestCancelPausedJobMarksItCanceled(t *testing.T) {
 	q, _ := newQueue(t, b)
 	q.SetClock(clock.now)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Pause(context.Background(), j.ID)
 	waitState(t, q, j.ID, StatePaused)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
@@ -259,7 +259,7 @@ func TestCancelStampsTheTimeAndResumeClearsIt(t *testing.T) {
 	q, _ := newQueue(t, b)
 	q.SetClock(clock.now)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Cancel(context.Background(), j.ID)
 	got := waitState(t, q, j.ID, StateCanceled)
 	if got.CanceledAt != clock.now().UnixMilli() {
@@ -287,7 +287,7 @@ func cancelOne(t *testing.T, q *Queue, game string) types.Job {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestCleanupSkipsPausedAndActiveJobs(t *testing.T) {
 	q := newCleanupQueue(t, b, clock)
 	q.SetCleanupAfter(time.Hour)
 	paused, _ := q.Add(KindInstall, "echo", "p", "p", "P", filepath.Join(t.TempDir(), "p"))
-	waitState(t, q, paused.ID, StateRunning)
+	waitStarted(t, q, paused.ID)
 	_ = q.Pause(context.Background(), paused.ID)
 	waitState(t, q, paused.ID, StatePaused)
 	running, _ := q.Add(KindInstall, "echo", "r", "r", "R", filepath.Join(t.TempDir(), "r"))
@@ -350,7 +350,7 @@ func TestCleanupThresholdZeroDeletesOnCancel(t *testing.T) {
 	q := newCleanupQueue(t, b, clock)
 	q.SetCleanupAfter(0)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "g"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Cancel(context.Background(), j.ID)
 	waitCleaned(t, q, j.ID)
 	if d := b.discards(); len(d) != 1 || d[0].ID != j.ID {
@@ -386,7 +386,7 @@ func TestExplicitDiscardCleansImmediatelyAndOnlyCanceledJobs(t *testing.T) {
 	q := newCleanupQueue(t, b, clock)
 	q.SetCleanupAfter(30 * 24 * time.Hour)
 	running, _ := q.Add(KindInstall, "echo", "r", "r", "R", filepath.Join(t.TempDir(), "r"))
-	waitState(t, q, running.ID, StateRunning)
+	waitStarted(t, q, running.ID)
 	if err := q.Discard(context.Background(), running.ID); err == nil {
 		t.Fatal("discarding a running download must be refused")
 	}
@@ -491,7 +491,7 @@ func TestUninstallCancelNeedsNoPluginCleanup(t *testing.T) {
 	q := newCleanupQueue(t, b, clock)
 	q.SetCleanupAfter(0)
 	j, _ := q.Add(KindUninstall, "echo", "g", "g", "G", "")
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Cancel(context.Background(), j.ID)
 	waitCleaned(t, q, j.ID)
 	if len(b.discards()) != 0 {
@@ -503,7 +503,7 @@ func TestCanceledJobsFromAnOlderFileGetATimestamp(t *testing.T) {
 	b := &fakeBackend{}
 	q, path := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	_ = q.Cancel(context.Background(), j.ID)
 	waitState(t, q, j.ID, StateCanceled)
 	q.mu.Lock()

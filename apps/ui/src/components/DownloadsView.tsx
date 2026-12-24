@@ -5,6 +5,7 @@ import { Download, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react';
 import type { Game, Job } from '../types';
 import { Cover, EmptyState, ListRow, MonoLabel, Section, ViewHeader, cx, relTime } from './ui';
 import { Button } from './ds/button';
+import { saveSkippedNote } from '../lib/plainError';
 import { formatBytes } from '../lib/games';
 import { currentLocale } from '../lib/format';
 import { useVariant } from '../lib/theme';
@@ -94,6 +95,7 @@ function JobRow({ job, onAction, onOpenGame }: { job: Job } & Pick<DownloadsView
           : job.state === 'queued'
             ? job.phase === 'resuming' || job.phase?.includes('restart') ? job.phase : t('downloads:job.waiting')
             : formatFinished(job.updated_at);
+  const note = saveSkippedNote(job.leftover, t) ?? (job.state === 'canceled' ? job.leftover : undefined);
   return (
     <ListRow kind="job">
       <div className="flex items-center justify-between gap-4">
@@ -111,9 +113,9 @@ function JobRow({ job, onAction, onOpenGame }: { job: Job } & Pick<DownloadsView
             {t(STATE_KEY[job.state])}{detail ? ` · ${detail}` : ''}
             {job.attempts > 1 && active ? ` · ${t('downloads:job.attempt', { count: job.attempts })}` : ''}
           </div>
-          {job.state === 'canceled' && job.leftover && (
-            <div className="mt-0.5 truncate font-mono text-hint text-attention/80" title={job.leftover}>
-              {job.leftover}
+          {note && (
+            <div className="mt-0.5 truncate font-mono text-hint text-attention/80" title={note}>
+              {note}
             </div>
           )}
         </div>

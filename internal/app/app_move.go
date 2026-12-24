@@ -33,16 +33,14 @@ const moveSpaceMargin = 1.02
 const relocatedTimeout = 30 * time.Second
 
 var (
-	errMoveStoppedEarly = apperr.New("move.canceled", "the move was canceled before it started", nil)
-	errMoveStillStops   = apperr.New("move.stopping", "the earlier move of this game is still stopping; try again in a moment", nil)
+	errMoveStillStops = apperr.New("move.stopping", "the earlier move of this game is still stopping; try again in a moment", nil)
 )
 
 // coreMoves tracks the core moves that run in a goroutine: one run per job,
 // until the goroutine has unwound. The zero value is ready to use.
 type coreMoves struct {
-	mu      sync.Mutex
-	runs    map[string]*coreRun
-	stopped map[string]bool // canceled before its run started; the start refuses
+	mu   sync.Mutex
+	runs map[string]*coreRun
 }
 
 // coreRun is one move core runs. done is closed once its goroutine is over.
@@ -56,10 +54,6 @@ type coreRun struct {
 func (m *coreMoves) begin(id string, cancel context.CancelFunc) (*coreRun, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.stopped[id] {
-		delete(m.stopped, id)
-		return nil, errMoveStoppedEarly
-	}
 	if _, busy := m.runs[id]; busy {
 		return nil, errMoveStillStops
 	}
@@ -82,17 +76,11 @@ func (m *coreMoves) end(id string, r *coreRun) {
 }
 
 // stop cancels a running core move and waits, until ctx ends, for its
-// goroutine to unwind. Without a run the job is marked, so a start that comes
-// after the cancel refuses.
+// goroutine to unwind. Without a run there is nothing to do: the queue doesn't
+// start a canceled job, and repeats a cancel that lands during its start.
 func (m *coreMoves) stop(ctx context.Context, id string) {
 	m.mu.Lock()
 	r, ok := m.runs[id]
-	if !ok {
-		if m.stopped == nil {
-			m.stopped = map[string]bool{}
-		}
-		m.stopped[id] = true
-	}
 	m.mu.Unlock()
 	if !ok {
 		return
@@ -250,7 +238,7 @@ func (a *App) MoveGame(game types.Game, parent string) (types.Job, error) {
 // runs in its own goroutine and reports through the queue like a plugin job.
 // A move that starts fresh checks the room again: the queue checked when the
 // game was queued, and the disk may have filled since.
-func (a *App) startCoreMove(j types.Job) error {
+func (a *App) startCoreMove(start context.Context, j types.Job) error {
 	if !movePartlyDone(j.Destination) {
 		need, free, err := moveSpace(j.InstallDir, j.Destination)
 		if err != nil {
@@ -264,6 +252,12 @@ func (a *App) startCoreMove(j types.Job) error {
 	run, err := a.moves.begin(j.ID, cancel)
 	if err != nil {
 		cancel()
+		return err
+	}
+	if err := start.Err(); err != nil {
+		// Canceled before the run was registered, when stop found none.
+		cancel()
+		a.moves.end(j.ID, run)
 		return err
 	}
 	go func() {
@@ -311,7 +305,7 @@ func (a *App) runCoreMove(ctx context.Context, j types.Job) {
 	a.tellPluginRelocated(j)
 	// The game is at its destination: the job is done whatever the queue
 	// was told meanwhile (a cancel after the move was placed is too late).
-	a.jobs.FinishMove(j.ID)
+	a.jobs.FinishPlaced(j.ID)
 }
 
 // recordMove writes where the game is now, before the old folder goes. A

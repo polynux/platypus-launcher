@@ -40,6 +40,8 @@ interface LauncherSettingsViewProps {
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
   /** The plugins list: the cloud-saves defaults come from the stores that offer them. */
   plugins: StorePlugin[];
+  /** The core changed saved per-game settings: the owner's copy is stale. */
+  onGameSettingsChanged?: () => void;
 }
 
 /** The launcher settings sections in Atlas order: the blocks record keys
@@ -47,7 +49,7 @@ interface LauncherSettingsViewProps {
  *  so it must match the settings catalog blocks and the built-in layout. */
 export const SETTINGS_SECTION_NAMES = ['language', 'theme', 'appearance', 'folders', 'prefixes', 'cleanup', 'ratings', 'artwork', 'gameInfo', 'chat', 'notices', 'tray', 'backups', 'cloud'];
 
-export function LauncherSettingsView({ onNotify, plugins }: LauncherSettingsViewProps) {
+export function LauncherSettingsView({ onNotify, plugins, onGameSettingsChanged }: LauncherSettingsViewProps) {
   const { t } = useTranslation('settings');
   const navigation = useVariant('settings.navigation');
   const chrome = useVariant('section.chrome');
@@ -77,7 +79,7 @@ export function LauncherSettingsView({ onNotify, plugins }: LauncherSettingsView
     <ThemeSetting onNotify={onNotify} />,
     <AppearanceSetting onNotify={onNotify} />,
     <GameFoldersSettings onNotify={onNotify} />,
-    <PrefixesFolderSetting onNotify={onNotify} />,
+    <PrefixesFolderSetting onNotify={onNotify} onGameSettingsChanged={onGameSettingsChanged} />,
     <DownloadsSetting onNotify={onNotify} />,
     <RatingsSetting onNotify={onNotify} />,
     <ArtworkSetting onNotify={onNotify} />,
@@ -918,7 +920,10 @@ export function ClientNoticesSetting({ onNotify }: { onNotify: (msg: string, kin
 /** Where new Wine prefixes are created (issue #37): one folder per game in
  *  this folder, unless the game has its own prefix. Changing it never moves
  *  or deletes existing prefixes; empty resets it to the default. */
-export function PrefixesFolderSetting({ onNotify }: { onNotify: (msg: string, kind?: 'ok' | 'err') => void }) {
+export function PrefixesFolderSetting({ onNotify, onGameSettingsChanged }: {
+  onNotify: (msg: string, kind?: 'ok' | 'err') => void;
+  onGameSettingsChanged?: () => void;
+}) {
   const { t } = useTranslation('settings');
   const atlas = useVariant('settings-row.style') === 'srow';
   const [saved, setSaved] = useState<LauncherSettings | null>(null);
@@ -945,7 +950,12 @@ export function PrefixesFolderSetting({ onNotify }: { onNotify: (msg: string, ki
         onNotify(path ? t('prefixes.saved') : t('prefixes.resetDone'));
       })
       .catch((e) => setError(coreErrMsg(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        setBusy(false);
+        // Even when the folder is refused: the core pins the existing
+        // prefixes in the games' settings first.
+        onGameSettingsChanged?.();
+      });
   };
 
   const browse = () => {

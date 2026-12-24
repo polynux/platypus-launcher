@@ -232,17 +232,49 @@ func WithClientNotices(on bool) StartOption {
 	return func(e *entry) { e.clientNotices = on }
 }
 
-// StopAll kills direct-launch processes and their groups (on app shutdown).
-// Steam games are owned by the Steam client and are left alone.
+// StopAll stops every direct launch like Stop does, all at once (on app
+// shutdown), and waits for them: the grace period, then SIGKILL and up to
+// killWait for what is left to end. Steam games are owned by the Steam client
+// and are left alone.
 func (t *Tracker) StopAll() {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, e := range t.active {
-		if e.cmd != nil && e.cmd.Process != nil {
-			killProcesses(e.cmd.Process.Pid, true, "", true)
-			_ = e.cmd.Process.Kill()
+	direct := map[string]*entry{}
+	for gameID, e := range t.active {
+		if e.cmd != nil {
+			direct[gameID] = e
 		}
 	}
+	t.mu.Unlock()
+	// ErrNotRunning only means the game ended by itself meanwhile.
+	for gameID := range direct {
+		_ = t.Stop(gameID, false)
+	}
+	if waitEnded(direct, t.grace) {
+		return
+	}
+	// Stop's own SIGKILL waits for the stop hook first; the caller is about to
+	// exit, so don't count on it.
+	for gameID, e := range direct {
+		select {
+		case <-e.done:
+		default:
+			_ = t.Stop(gameID, true)
+		}
+	}
+	waitEnded(direct, killWait)
+}
+
+// waitEnded waits until no entry is tracked any more, at most for limit.
+func waitEnded(entries map[string]*entry, limit time.Duration) bool {
+	timeout := time.After(limit)
+	for _, e := range entries {
+		select {
+		case <-e.done:
+		case <-timeout:
+			return false
+		}
+	}
+	return true
 }
 
 // WatchClient follows a game started through a store's own client (Steam).

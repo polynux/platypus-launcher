@@ -1,10 +1,14 @@
 package app
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"platypus/internal/jobs"
+	"platypus/internal/plugins"
 	"platypus/internal/types"
 )
 
@@ -265,4 +269,75 @@ func TestManualUpdateReplacesWaitingAuto(t *testing.T) {
 	if _, ok := e.a.autoTry(e.game.ID); ok {
 		t.Fatal("a manual update left an automatic attempt behind")
 	}
+}
+
+// Only a store that listed its games says which ones are gone: a store that
+// failed, is disabled or waits for approval keeps its games' exclusions.
+func TestExclusionsArePrunedOnlyForStoresThatListed(t *testing.T) {
+	t.Parallel()
+	excluded := func(t *testing.T) *versionsEnv {
+		e := autoUpdateEnv(t)
+		for _, id := range []string{e.game.ID, "p.echo.gone", "p.uninstalled.game"} {
+			if err := e.a.settings.SetGameAutoUpdate(id, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return e
+	}
+	check := func(t *testing.T, e *versionsEnv, goneKept bool) {
+		t.Helper()
+		e.a.invalidateLibraries()
+		for read := 1; read <= 2; read++ {
+			checkLibrary(t, e)
+			if e.a.settings.GameAutoUpdate(e.game.ID) {
+				t.Fatalf("read %d: the installed game lost its exclusion", read)
+			}
+			if kept := !e.a.settings.GameAutoUpdate("p.echo.gone"); kept != goneKept {
+				t.Fatalf("read %d: exclusion of an unlisted game kept = %v, want %v", read, kept, goneKept)
+			}
+			if e.a.settings.GameAutoUpdate("p.uninstalled.game") {
+				t.Fatalf("read %d: a store that isn't there lost its exclusion", read)
+			}
+		}
+	}
+	t.Run("listed", func(t *testing.T) {
+		t.Parallel()
+		check(t, excluded(t), false)
+	})
+	t.Run("disabled", func(t *testing.T) {
+		t.Parallel()
+		e := excluded(t)
+		if err := e.a.plugins.SetEnabled("echo", false); err != nil {
+			t.Fatal(err)
+		}
+		check(t, e, true)
+	})
+	t.Run("waiting for approval", func(t *testing.T) {
+		t.Parallel()
+		e := excluded(t)
+		manifest := filepath.Join(e.a.plugins.Dir(), "echo", "plugin.json")
+		data, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(manifest, append(data, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.a.plugins.Discover(); err != nil {
+			t.Fatal(err)
+		}
+		if p, ok := e.a.plugins.Plugin("echo"); !ok || p.Status == plugins.StatusReady {
+			t.Fatalf("plugin = %+v, want one that needs approval", p)
+		}
+		check(t, e, true)
+	})
+	t.Run("failed", func(t *testing.T) {
+		t.Parallel()
+		e := excluded(t)
+		e.a.library.set("echo", nil, errors.New("store down"))
+		checkLibrary(t, e)
+		if e.a.settings.GameAutoUpdate(e.game.ID) || e.a.settings.GameAutoUpdate("p.echo.gone") {
+			t.Fatal("a failed store lost its exclusions")
+		}
+	})
 }

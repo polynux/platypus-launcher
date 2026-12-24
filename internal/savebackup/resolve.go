@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"platypus/internal/paths"
+	"platypus/internal/platform"
 	"platypus/internal/types"
 )
 
@@ -106,6 +107,23 @@ func NewContextFor(game types.Game, home string, prefix Prefix) Context {
 		Roots: roots, Windows: windows, Proton: proton, WinUser: winUser,
 		StoreUserID: storeUserID,
 		OSUser:      currentLogin(),
+	}
+}
+
+// AddUserRoots allows the save paths the user set for the game (issue #42)
+// wherever they are: each one no other root holds becomes a root of its own.
+// The label comes from the path itself, so a backup restores to the same place
+// however the list changes, and not at all once the path is removed.
+func (c Context) AddUserRoots(userPaths []string) {
+	for _, u := range userPaths {
+		root := filepath.Clean(strings.TrimSpace(u))
+		if !exists(root) {
+			root = globBase(root)
+		}
+		if !filepath.IsAbs(root) || platform.IsRoot(root) || rootLabelFor(root, c) != "" {
+			continue
+		}
+		c.Roots["user-"+sha256Of([]byte(root))[:12]] = root
 	}
 }
 

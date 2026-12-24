@@ -85,7 +85,7 @@ func TestCanceledMoveHasNoDataForThePluginToDiscard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestDiscardRefusesVerifyAndMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, j := range []types.Job{v, m} {
-		waitState(t, q, j.ID, StateRunning)
+		waitStarted(t, q, j.ID)
 		if err := q.Cancel(context.Background(), j.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +162,7 @@ func TestPluginExitLeavesACoreMoveAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitState(t, q, j.ID, StateRunning)
+		waitStarted(t, q, j.ID)
 		q.PluginExited("echo", errors.New("crashed"))
 		if core {
 			if got := q.List()[0]; got.State != StateRunning {
@@ -202,20 +202,49 @@ func TestHoldingFindsAVerifyOrMoveOfTheGame(t *testing.T) {
 
 // A move that was placed before a cancel stays done: the game is where the
 // move put it.
-func TestFinishMoveEndsAPlacedMoveDone(t *testing.T) {
+func TestFinishPlacedEndsAPlacedMoveDone(t *testing.T) {
 	q, _ := newQueue(t, &fakeBackend{})
 	j, err := q.AddMove("echo", "g", "tiny", "Tiny", "/tmp/a", "/tmp/b")
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, q, j.ID, StateRunning)
+	var finished []types.Job
+	q.SetOnFinished(func(j types.Job) { finished = append(finished, j) })
+	waitStarted(t, q, j.ID)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	q.FinishMove(j.ID)
+	q.FinishPlaced(j.ID)
+	// Like a move the plugin did: the feed, the library and the disk sizes
+	// hear about it.
+	if len(finished) != 1 || finished[0].ID != j.ID || finished[0].State != StateDone {
+		t.Fatalf("finished hook saw %+v, want the done move", finished)
+	}
 	got := q.List()[0]
 	if got.State != StateDone || got.CanceledAt != 0 || got.Error != "" {
 		t.Fatalf("placed move ended %+v", got)
+	}
+}
+
+// So does a restore that had begun to write: the saves are the restored ones.
+func TestFinishPlacedEndsARestoreDone(t *testing.T) {
+	q, _ := newQueue(t, &fakeBackend{})
+	j, err := q.AddRestore("echo", "g", "tiny", "Tiny", "/tmp/a", "backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, q, j.ID)
+	if err := q.Cancel(context.Background(), j.ID); err != nil {
+		t.Fatal(err)
+	}
+	var ended []types.Job
+	q.SetOnEnded(func(j types.Job) { ended = append(ended, j) })
+	q.FinishPlaced(j.ID)
+	if got := q.List()[0]; got.State != StateDone || got.CanceledAt != 0 {
+		t.Fatalf("placed restore ended %+v", got)
+	}
+	if len(ended) != 1 || ended[0].State != StateDone {
+		t.Fatalf("ended hook saw %+v, want the done restore", ended)
 	}
 }
 

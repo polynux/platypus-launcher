@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -177,9 +179,40 @@ func (a *App) getLibrary(force bool) (types.Library, error) {
 	if err != nil {
 		return lib, err
 	}
-	a.pruneAutoUpdateOff(lib)
+	known := lib
+	known.Games = append(slices.Clip(lib.Games), a.unlistedExclusions()...)
+	a.pruneAutoUpdateOff(known)
 	a.scheduleAutoUpdateCheck(lib)
 	return lib, nil
+}
+
+// unlistedExclusions are the games kept out of automatic updates that the
+// library says nothing about: only a store that listed successfully tells which
+// of its games are gone. A store that failed, is disabled, waits for approval
+// or isn't there keeps its exclusions.
+func (a *App) unlistedExclusions() []types.Game {
+	if a.settings == nil || a.plugins == nil {
+		return nil
+	}
+	var out []types.Game
+	for _, id := range a.settings.AutoUpdateExclusions() {
+		listed := false
+		for _, p := range a.plugins.Plugins() {
+			own := strings.HasPrefix(id, "p."+p.Manifest.ID+".") ||
+				p.Manifest.GameIDPrefix != "" && strings.HasPrefix(id, p.Manifest.GameIDPrefix)
+			if !own {
+				continue
+			}
+			_, err, ok := a.library.fresh(p.Manifest.ID)
+			if listed = ok && err == nil; !listed {
+				break
+			}
+		}
+		if !listed {
+			out = append(out, types.Game{ID: id})
+		}
+	}
+	return out
 }
 
 // scanLibrary lists every source and assembles the library, without the
@@ -200,7 +233,7 @@ func (a *App) scanLibrary(force bool) (types.Library, error) {
 	var stale []int
 	for i, s := range all {
 		if games, err, ok := a.library.fresh(s.ID()); ok {
-			results[i], errs[i], done[i] = games, err, true
+			results[i], errs[i], done[i] = a.orLastGood(s.ID(), games, err), err, true
 			continue
 		}
 		stale = append(stale, i)
@@ -220,15 +253,7 @@ func (a *App) scanLibrary(force bool) (types.Library, error) {
 			defer cancel()
 			games, err := all[i].Library(ctx)
 			a.library.set(all[i].ID(), games, err)
-			if err != nil && len(games) == 0 {
-				// The source failed: serve its last good listing (or the
-				// on-disk snapshot) with a stale warning, so one broken
-				// source — or an offline restart — can't hide the library.
-				if good, ok := a.library.lastGood(all[i].ID()); ok {
-					games = good
-				}
-			}
-			results[i], errs[i] = games, err
+			results[i], errs[i] = a.orLastGood(all[i].ID(), games, err), err
 			finished <- i
 		}()
 	}
@@ -247,6 +272,19 @@ func (a *App) scanLibrary(force bool) (types.Library, error) {
 	}
 	a.forgetRemovedGameSettings(all, results, errs)
 	return lib, nil
+}
+
+// orLastGood is what the library shows for a source's listing, just made or
+// cached. When the source failed, that is its last good listing (or the on-disk
+// snapshot) with a stale warning, so one broken source — or an offline restart
+// — can't hide the library.
+func (a *App) orLastGood(source string, games []types.Game, err error) []types.Game {
+	if err != nil && len(games) == 0 {
+		if good, ok := a.library.lastGood(source); ok {
+			return good
+		}
+	}
+	return games
 }
 
 // sourceLibrary lists one source, serving its fresh cache entry when it has
