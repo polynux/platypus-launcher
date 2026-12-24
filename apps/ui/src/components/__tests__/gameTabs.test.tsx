@@ -70,7 +70,7 @@ vi.mock('../../lib/compat', async (importOriginal) => {
 
 import { GamePage, invalidateGameDetailsCache } from '../GamePage';
 import { TooltipProvider } from '../ds/tooltip';
-import type { Game, StorePlugin } from '../../types';
+import type { Game, SessionEvent, StorePlugin } from '../../types';
 
 expect.extend(matchers);
 afterEach(() => { cleanup(); themeState.structure = 'tabs'; themeState.logo = 'logo'; });
@@ -130,7 +130,7 @@ const baseProps = {
   onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
 };
 
-function page(game: Game) {
+function page(game: Game, session?: SessionEvent) {
   return render(
     <GamePage
       game={game}
@@ -138,6 +138,7 @@ function page(game: Game) {
       runners={baseProps.runners as never}
       activity={[]}
       {...baseProps}
+      session={session}
       onManageCollections={() => {}}
       collections={[]}
     />,
@@ -174,6 +175,14 @@ describe('game page tabs variant', () => {
     await user.click(screen.getByRole('button', { name: /See all 2 achievements/ }));
     expect(within(tablist).getByRole('tab', { name: /Achievements/ })).toHaveAttribute('aria-selected', 'true');
     (expect(await axe(container)) as any).toHaveNoViolations();
+  });
+
+  it('says under the action that only Stop ends a game its plugin no longer follows', async () => {
+    const game = installedGame();
+    page(game, { game_id: game.id, state: 'running', pid: 1, message: "Echo's plugin stopped.", code: 'session.unfollowed', params: { client: 'Echo' } });
+    const stop = await screen.findByRole('button', { name: /^Stop/ });
+    const note = screen.getByText(/The Echo plugin stopped/).closest('[role="status"]')!;
+    expect(stop.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('hides the back link on the list-detail stage but keeps it outside', async () => {

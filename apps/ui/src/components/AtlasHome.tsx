@@ -13,7 +13,7 @@ import { attentionIssues, byRecent, coverImages, formatBytes, heroImages, lastPl
 import { formatHours } from '../lib/format';
 import { sortKey } from '../lib/customize';
 import { ratingBadge } from '../lib/compat';
-import { AtlasMainAction } from './GameTabs';
+import { AtlasMainAction, SessionNote } from './GameTabs';
 import { useAttentionFix } from './AtlasAttention';
 import { PluginLogo } from './PluginLogo';
 import { Effect } from 'effect';
@@ -140,6 +140,7 @@ export function AtlasHome({ games, allGames, activity, dismissedHero, onDismissH
                 {t('dashboard:hero.openGame')}
               </Button>
             </div>
+            <SessionNote session={sessions?.[suggested.id]} className="text-white/[.82]" />
           </div>
           <button
             type="button"
@@ -178,6 +179,7 @@ export function AtlasHome({ games, allGames, activity, dismissedHero, onDismissH
                     </Button>
                   ))}
                 </div>
+                <SessionNote session={sessions?.[g.id]} className="mt-1.5 text-text-muted" />
               </li>
             );
           })}
