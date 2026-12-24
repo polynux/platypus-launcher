@@ -22,4 +22,7 @@ func killProcessTree(cmd *exec.Cmd) {
 // killProcessTreeAfter is killProcessTree: Windows has no grace to give.
 func killProcessTreeAfter(cmd *exec.Cmd, _ time.Duration) { killProcessTree(cmd) }
 
-const isolatedStopGrace = 8 * time.Second
+const (
+	clientStopGrace   = 3 * time.Second
+	isolatedStopGrace = 8 * time.Second
+)

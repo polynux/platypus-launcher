@@ -28,6 +28,38 @@ const (
 	bridgeMaxCallID      = 128
 )
 
+// clientProc is a started client command, reaped as soon as it exits.
+type clientProc struct {
+	cmd    *exec.Cmd
+	grace  time.Duration // what a plain stop leaves it before SIGKILL
+	exited chan struct{} // closed once reaped
+	err    error         // how it exited, once exited is closed
+}
+
+func newClientProc(cmd *exec.Cmd, grace time.Duration) *clientProc {
+	p := &clientProc{cmd: cmd, grace: grace, exited: make(chan struct{})}
+	go func() {
+		p.err = cmd.Wait()
+		close(p.exited)
+	}()
+	return p
+}
+
+// stop ends the command's process group, at once with force. Once reaped,
+// nothing is signaled: its pid may be another process's by then.
+func (p *clientProc) stop(force bool) {
+	select {
+	case <-p.exited:
+		return
+	default:
+	}
+	grace := p.grace
+	if force {
+		grace = 0
+	}
+	killProcessTreeAfter(p.cmd, grace)
+}
+
 // startClientCommand starts a client command (a wine-client launch, a
 // clientRun or an opened client) and returns the process to wait on and
 // stop. Without isolation that is cmd itself. With it (protocol 1.26) it is
@@ -37,12 +69,12 @@ const (
 // never falls back to the host network: a plugin below 1.26, a missing tool
 // or blocked user namespaces refuse the start. jobID names the clientRun
 // job, if any. The returned run is nil without a bridge.
-func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, client, jobID string) (*exec.Cmd, *bridgeRun, error) {
+func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, client, jobID string) (*clientProc, *bridgeRun, error) {
 	if iso == nil {
 		if err := cmd.Start(); err != nil {
 			return nil, nil, err
 		}
-		return cmd, nil, nil
+		return newClientProc(cmd, clientStopGrace), nil, nil
 	}
 	if !a.plugins.Runtime(source).Speaks(plugins.IsolationVersion) {
 		return nil, nil, fmt.Errorf("%s asked for an isolated client but speaks an older protocol", client)
@@ -77,7 +109,7 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 		if err != nil {
 			return nil, nil, err
 		}
-		return box.Cmd, nil, nil
+		return newClientProc(box.Cmd, isolatedStopGrace), nil, nil
 	}
 	run := a.bridges.add(source)
 	a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "started", JobID: jobID})
@@ -97,8 +129,9 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 		a.closeBridgeRun(run, jobID)
 		return nil, nil, err
 	}
+	run.proc = newClientProc(box.Cmd, isolatedStopGrace) // before the box admits calls
 	run.setBox(box)
-	return box.Cmd, run, nil
+	return run.proc, run, nil
 }
 
 // closeBridgeRun ends a bridge run: no new calls, every pending call
@@ -177,9 +210,7 @@ func (a *App) bridgeRequest(source, method string, params json.RawMessage) {
 			// run like a canceled command (the helper's process group; the
 			// helper takes the namespace down). The plugin ends its job.
 			run.stopped.Store(true)
-			if box.Cmd != nil {
-				killProcessTreeAfter(box.Cmd, isolatedStopGrace)
-			}
+			run.proc.stop(false)
 		case "client.bridgeSwap":
 			err = box.Swap(ctx, timeout)
 		default:
@@ -210,6 +241,7 @@ type bridgeRun struct {
 	id     string
 	source string
 	seq    int
+	proc   *clientProc // set before box
 
 	mu     sync.Mutex
 	box    *clientns.Box // nil until Start returned

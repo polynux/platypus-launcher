@@ -232,15 +232,14 @@ func TestBridgeStopKillsTheRun(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	exited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(exited) }()
-	t.Cleanup(func() { killProcessTree(cmd) })
 	run := e.a.bridges.add("echo")
+	run.proc = newClientProc(cmd, isolatedStopGrace)
+	t.Cleanup(func() { run.proc.stop(true) })
 	run.setBox(&clientns.Box{Cmd: cmd})
 
 	e.a.bridgeRequest("echo", "client.bridgeStop", json.RawMessage(`{"callId":"stop","run":"`+run.id+`"}`))
 	select {
-	case <-exited:
+	case <-run.proc.exited:
 	case <-time.After(10 * time.Second):
 		t.Fatal("client.bridgeStop left the run's process running")
 	}

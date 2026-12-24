@@ -20,7 +20,9 @@ func detachProcess(cmd *exec.Cmd) {
 // killProcessTree signals the installer's process group, then kills it after
 // a grace period. Only the group leader's group is signaled, never
 // Platypus's: the installer always leads its own group (see detachProcess).
-func killProcessTree(cmd *exec.Cmd) { killProcessTreeAfter(cmd, 3*time.Second) }
+func killProcessTree(cmd *exec.Cmd) { killProcessTreeAfter(cmd, clientStopGrace) }
+
+const clientStopGrace = 3 * time.Second
 
 // isolatedStopGrace outlasts the namespace helper's own stop (5 s for the
 // client and its wineserver to exit and save the prefix's registry).

@@ -381,24 +381,18 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 	if err != nil {
 		return false, fmt.Errorf("client command: %w", err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- started.Wait() }()
 	select {
-	case err := <-done:
+	case <-started.exited:
 		if bridge != nil && bridge.stopped.Load() {
 			return true, nil
 		}
-		if err != nil {
-			return false, fmt.Errorf("client command: %w", err)
+		if started.err != nil {
+			return false, fmt.Errorf("client command: %w", started.err)
 		}
 		return false, nil
 	case <-ctx.Done():
-		if run.Isolation != nil {
-			killProcessTreeAfter(started, isolatedStopGrace)
-		} else {
-			killProcessTree(started)
-		}
-		<-done
+		started.stop(false)
+		<-started.exited
 		// Never stop the prefix's wineserver while a client session is
 		// live: it would kill the running game along with the command.
 		if !a.wineClientRunning(j.Source) {

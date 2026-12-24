@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -275,6 +276,70 @@ func TestIsolatedLaunchWhosePluginDies(t *testing.T) {
 	waitSessionState(t, e, game.ID, "stopped")
 	if !gone(run.Process.Pid) {
 		t.Fatal("Stop left the client run alive")
+	}
+}
+
+// A game launched while the tracker already follows it: the second client
+// run ends, the first one goes on.
+func TestRefusedLaunchEndsItsRun(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest, map[string]string{"ECHO_NO_FIND": "1"}, nil, &checks)
+	runs := directRuns(t, e, "")
+	setupEchoClient(t, e)
+	e.a.sessionRunning = func(string) bool { return false } // past the launch's own check
+	game := wineGame()
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	first := <-runs
+	if _, err := e.a.LaunchGame(game); apperr.CodeOf(err) != "game.running" {
+		t.Fatalf("second LaunchGame: %v, want game.running", err)
+	}
+	if second := <-runs; !gone(second.Process.Pid) {
+		t.Fatal("the refused launch left its client run alive")
+	}
+	if syscall.Kill(first.Process.Pid, 0) != nil {
+		t.Fatal("the refused launch ended the first one's client run")
+	}
+	if err := e.a.StopGame(game.ID); err != nil {
+		t.Fatalf("StopGame: %v", err)
+	}
+	waitSessionState(t, e, game.ID, "stopped")
+}
+
+// No stop signals a client command that was reaped: its pid may be another
+// process's by then. A sleep left in its process group stands in for that
+// process.
+func TestStopLeavesAReapedClientAlone(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest, nil, nil, &checks)
+	bridgeSeen(t, e) // starts echo
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	cmd := exec.Command("sh", "-c", "sleep 30 & echo $! > "+pidFile)
+	detachProcess(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	run := e.a.bridges.add("echo")
+	run.proc = newClientProc(cmd, isolatedStopGrace)
+	run.setBox(&clientns.Box{Cmd: cmd})
+	<-run.proc.exited
+	raw, _ := os.ReadFile(pidFile)
+	other, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(other, syscall.SIGKILL) })
+
+	e.a.bridgeRequest("echo", "client.bridgeStop", json.RawMessage(`{"callId":"late","run":"`+run.id+`"}`))
+	if results, _ := waitBridge(t, e, 1, 0); results["late"].CallID == "" {
+		t.Fatal("client.bridgeStop on an exited client wasn't answered")
+	}
+	run.proc.stop(false)
+	run.proc.stop(true)
+	time.Sleep(300 * time.Millisecond) // a killed one is reaped by then
+	if syscall.Kill(other, 0) != nil {
+		t.Fatal("a stop signaled the reaped client's process group")
 	}
 }
 

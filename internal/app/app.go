@@ -1545,11 +1545,6 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	if err != nil {
 		return failed(fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err))
 	}
-	exited := make(chan struct{})
-	go func() {
-		_ = started.Wait()
-		close(exited)
-	}()
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
 	status := cl.ClientStatus
 	stop := func(bool) {}
@@ -1558,24 +1553,13 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		// 1.26): the game runs while the run lasts and the plugin says
 		// "running", and stopping it ends the run (its namespace takes the
 		// game down). The run is the client: its exit clears the note.
-		stop = func(force bool) {
-			select {
-			case <-exited:
-				return // reaped: its pid may be another process's by now
-			default:
-			}
-			grace := isolatedStopGrace
-			if force {
-				grace = 0
-			}
-			killProcessTreeAfter(started, grace)
-		}
+		stop = started.stop
 		run.launch(stop)
 		status = func(time.Time) (*types.ClientStatus, error) { return cl.ClientStatus(asked) }
-		find = clientRunFind(run, started, exited, status)
-		opts = append(opts, session.WithClientRun(exited, stop))
+		find = clientRunFind(run, status)
+		opts = append(opts, session.WithClientRun(started.exited, stop))
 		go func() {
-			<-exited
+			<-started.exited
 			a.clearWineSession(game.ID)
 		}()
 	}
@@ -1597,10 +1581,10 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 // it) while the run lasts and the plugin's game.clientStatus says
 // "running", else 0. A status the plugin can't answer keeps the last one,
 // and so does a run whose plugin exited: the next one knows nothing of it.
-func clientRunFind(run *bridgeRun, cmd *exec.Cmd, exited <-chan struct{}, status func(time.Time) (*types.ClientStatus, error)) func() int {
+func clientRunFind(run *bridgeRun, status func(time.Time) (*types.ClientStatus, error)) func() int {
 	return func() int {
 		select {
-		case <-exited:
+		case <-run.proc.exited:
 			return 0
 		default:
 		}
@@ -1612,7 +1596,7 @@ func clientRunFind(run *bridgeRun, cmd *exec.Cmd, exited <-chan struct{}, status
 		if !run.playing.Load() {
 			return 0
 		}
-		return cmd.Process.Pid
+		return run.proc.cmd.Process.Pid
 	}
 }
 
