@@ -163,9 +163,8 @@ func startFakeClient(t *testing.T, port int, page *Page, noNamespace bool) *boxR
 }
 
 // startFakeClientLeaving is startFakeClient with what the client leaves
-// behind in its namespace, the leftover bound (0: the default) and the
-// stop command, if any.
-func startFakeClientLeaving(t *testing.T, port int, page *Page, noNamespace bool, leaves string, leftovers time.Duration, stop ...string) *boxRun {
+// behind in its namespace, and the leftover bound (0: the default).
+func startFakeClientLeaving(t *testing.T, port int, page *Page, noNamespace bool, leaves string, leftovers time.Duration) *boxRun {
 	t.Helper()
 	r := &boxRun{log: &syncBuffer{}, attached: make(chan struct{}), exited: make(chan struct{}), closed: make(chan struct{}), waited: make(chan error, 1)}
 	cmd := exec.Command(os.Args[0], fakeClientArg, strconv.Itoa(port), testShell)
@@ -185,7 +184,6 @@ func startFakeClientLeaving(t *testing.T, port int, page *Page, noNamespace bool
 		OnAttached:  func() { once.Do(func() { close(r.attached) }) },
 		OnExited:    func() { close(r.exited) },
 		OnClosed:    func() { close(r.closed) },
-		Stop:        stop,
 		helper:      os.Args[0],
 		noNamespace: noNamespace,
 		leftovers:   leftovers,
@@ -473,45 +471,6 @@ func TestIsolatedClientStoppedIsNoExit(t *testing.T) {
 	case <-r.exited:
 		t.Fatal("a stopped client was reported as exiting by itself")
 	default:
-	}
-}
-
-// On a stop, what the client left (Wine's server) is asked to quit by the
-// core's stop command, and gets to save first: nothing is left for the
-// kernel to kill, and the stop doesn't wait for its grace to run out. That
-// holds with the client still running, and once it left by itself.
-func TestIsolatedClientStopLetsTheServerSave(t *testing.T) {
-	requireIsolation(t)
-	for _, clientGone := range []bool{false, true} {
-		dir := t.TempDir()
-		saved, pid := filepath.Join(dir, "saved"), filepath.Join(dir, "pid")
-		server := fmt.Sprintf("trap '' TERM; trap 'sleep 0.5; echo done > \"%s\"; exit 0' USR1; echo $$ > '%s'; while :; do sleep 0.1; done", saved, pid)
-		r := startFakeClientLeaving(t, freePort(t), nil, false, server, 0, "sh", "-c", fmt.Sprintf("kill -USR1 $(cat '%s')", pid))
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if raw, _ := os.ReadFile(pid); len(raw) > 0 {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the server never started\nlog:\n%s", r.log)
-			}
-		}
-		if clientGone {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			if _, err := r.b.Call(ctx, "exitNow", nil, 5*time.Second); !exitedMidCall(err) {
-				t.Fatalf("exit mid-call: %v", err)
-			}
-			cancel()
-			<-r.exited
-		}
-		at := time.Now()
-		_ = syscall.Kill(-r.b.Cmd.Process.Pid, syscall.SIGTERM)
-		<-r.closed
-		if d := time.Since(at); d >= stopGrace {
-			t.Errorf("client gone %v: the stop took %v, its whole grace", clientGone, d)
-		}
-		if _, err := os.Stat(saved); err != nil {
-			t.Errorf("client gone %v: the server was killed before it saved: %v\nlog:\n%s", clientGone, err, r.log)
-		}
 	}
 }
 

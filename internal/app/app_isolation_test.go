@@ -5,12 +5,10 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -787,38 +785,5 @@ func TestBridgeRunClosedFollowsAttached(t *testing.T) {
 	defer mu.Unlock()
 	if strings.Join(order, ",") != "attached,closed" {
 		t.Fatalf("order %v, want attached then closed", order)
-	}
-}
-
-// A plain Wine run hands the namespace its wineserver's own stop, so the
-// registry is saved before the kernel ends what is left; any other isolated
-// run, or one whose runner names no server, hands nothing.
-func TestIsolatedPlainWineStopsItsServer(t *testing.T) {
-	env := []string{"WINESERVER=/old/wineserver", "WINEPREFIX=/p", "WINESERVER=/proton/files/bin/wineserver"}
-	for _, tc := range []struct {
-		name string
-		iso  stores.Isolation
-		env  []string
-		want []string
-	}{
-		{"plain Wine", stores.Isolation{PlainWine: true}, env, []string{"/proton/files/bin/wineserver", "-k"}},
-		{"no server", stores.Isolation{PlainWine: true}, env[1:2], nil},
-		{"umu", stores.Isolation{}, env, nil},
-	} {
-		var checks atomic.Int32
-		e := isolationEnv(t, wineClientIsolationManifest, nil, nil, &checks)
-		var got []string
-		e.a.isolatedStart = func(_ *exec.Cmd, o clientns.Options) (*clientns.Box, error) {
-			got = o.Stop
-			return nil, errors.New("not started")
-		}
-		cmd := exec.Command("true")
-		cmd.Env = tc.env
-		if _, _, err := e.a.startClientCommand(cmd, &tc.iso, "echo", "Echo", ""); err == nil {
-			t.Fatalf("%s: started", tc.name)
-		}
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s: stop command = %v, want %v", tc.name, got, tc.want)
-		}
 	}
 }

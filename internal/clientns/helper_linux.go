@@ -21,8 +21,8 @@ import (
 
 // networkTimeout bounds waiting for pasta to bring the namespace's network
 // up before the client starts. stopGrace bounds the helper's exit on a
-// stop: what the client left (Wine's server saving the prefix, asked to by
-// Options.Stop) gets that long to finish before the kernel kills it. leftoverGrace is
+// stop: what the client left (Wine's server saving the prefix) gets that
+// long to finish on its own before the kernel kills it. leftoverGrace is
 // that bound when the client exited by itself: it may have handed over to
 // its updater, which must not be killed in the middle of a copy.
 const (
@@ -39,9 +39,8 @@ const (
 // client and what it left behind are gone, on SIGTERM, or when the core
 // goes away (its stdin closes). When it exits, the kernel kills every
 // process left in the namespace. It never signals a process it didn't
-// start: on a stop it sends SIGTERM to the client's own process group and
-// runs the core's stop command, if any, then waits at most stopGrace for the
-// namespace to empty; once the client
+// start: on a stop it sends SIGTERM to the client's own process group, then
+// waits at most stopGrace for the namespace to empty; once the client
 // exited by itself it waits up to leftoverGrace, or for a stop. It returns
 // the client's exit code.
 // With resolvConfArg it first mounts the run's resolv.conf (see
@@ -81,7 +80,6 @@ type helper struct {
 	driver  *driver
 	ready   chan struct{} // closed and replaced whenever the driver changes
 	exit    chan int      // the client's exit code
-	stop    []string      // Options.Stop
 
 	leftovers time.Duration // leftoverGrace, unless the start says otherwise (tests)
 }
@@ -128,13 +126,10 @@ func (h *helper) run(in io.Reader) int {
 		case <-empty:
 		case s := <-sig:
 			h.logf("stopping on %v", s)
-			h.stopRest()
 		case <-eof:
 			h.logf("the core went away; stopping")
-			h.stopRest()
 		case <-time.After(leftovers):
 			h.logf("what the client left still runs after %v", leftovers)
-			h.stopRest()
 		}
 	}
 	if empty != nil {
@@ -148,37 +143,15 @@ func (h *helper) run(in io.Reader) int {
 }
 
 // stopClient sends SIGTERM to the client's process group while the client
-// runs, then stops what it leaves. The client leads its own session (see start), so the group holds
+// runs. The client leads its own session (see start), so the group holds
 // the client and what it started in it, all inside the namespace: no
 // process outside can join it. h.mu orders this with the reaper, so the
 // pid is never signaled once reaped.
 func (h *helper) stopClient() {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.client != 0 {
 		_ = syscall.Kill(-h.client, syscall.SIGTERM)
-	}
-	h.mu.Unlock()
-	h.stopRest()
-}
-
-// stopRest runs the core's stop command for what the client left. It ends
-// with the namespace like everything in it; the reaper collects it.
-func (h *helper) stopRest() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if len(h.stop) == 0 || h.empty == nil {
-		return
-	}
-	select {
-	case <-h.empty:
-		return // nothing is left
-	default:
-	}
-	cmd := exec.Command(h.stop[0], h.stop[1:]...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		h.logf("the stop command didn't start: %v", err)
 	}
 }
 
@@ -267,7 +240,6 @@ func (h *helper) start(raw json.RawMessage) (_ any, _ error, fatal bool) {
 	h.mu.Lock()
 	again := h.started
 	h.started = true
-	h.stop = p.Stop
 	h.leftovers = leftoverGrace
 	if p.LeftoverMs > 0 {
 		h.leftovers = time.Duration(p.LeftoverMs) * time.Millisecond

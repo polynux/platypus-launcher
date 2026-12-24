@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -105,12 +104,8 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	if start == nil {
 		start = clientns.Start
 	}
-	var stop []string
-	if iso.PlainWine {
-		stop = wineserverStop(cmd.Env)
-	}
 	if iso.Bridge == nil {
-		box, err := start(cmd, clientns.Options{Stop: stop})
+		box, err := start(cmd, clientns.Options{})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -120,7 +115,6 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "started", JobID: jobID})
 	box, err := start(cmd, clientns.Options{
 		Bridge: iso.Bridge,
-		Stop:   stop,
 		OnEvent: func(data string) {
 			a.bridgeNotify(source, "client.bridgeEvent", plugins.BridgeEvent{Run: run.id, Data: data})
 		},
@@ -144,23 +138,6 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	run.proc = newClientProc(box.Cmd, isolatedStopGrace) // before the box admits calls
 	run.setBox(box)
 	return run.proc, run, nil
-}
-
-// wineserverStop is the command that has a plain Wine run's server save the
-// prefix's registry, end its processes and quit, or nil when the runner
-// named no server. It finds the server through WINEPREFIX in env, which the
-// run's helper has too.
-func wineserverStop(env []string) []string {
-	server := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "WINESERVER="); ok {
-			server = v // the last one wins, as in the process
-		}
-	}
-	if server == "" {
-		return nil
-	}
-	return []string{server, "-k"}
 }
 
 // closeBridgeRun ends a bridge run: no new calls, every pending call

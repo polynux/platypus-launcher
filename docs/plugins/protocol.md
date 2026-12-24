@@ -1842,8 +1842,7 @@ and a `client.openSpec` answer:
   prefix, an updater the client handed over to), then the helper exits and
   the kernel kills every process left in the namespace; `pasta` goes with
   it. Stopping or canceling the run (a `job.cancel`, the shutdown), then or
-  before, sends SIGTERM to the client command's process group, asks a plain
-  Wine run's server to save the prefix and quit (`wineserver -k`), waits 5
+  before, sends SIGTERM to the client command's process group, waits 5
   seconds at most, and ends the namespace the same way. When the core
   exits, so does the helper, and the namespace with it. The helper never
   signals a process it didn't start; processes outside the namespace are
