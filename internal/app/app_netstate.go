@@ -22,6 +22,9 @@ func (a *App) GetNetState() types.NetState {
 	return types.NetState{Online: snap.Online, Since: snap.Since}
 }
 
+// emitNetState tells the UI about a change of the online state.
+func (a *App) emitNetState() { a.host.Emit("netstate", a.GetNetState()) }
+
 // netOnline reports whether the machine looks online. Tests without a
 // tracker (nil net) read as online.
 func (a *App) netOnline() bool {

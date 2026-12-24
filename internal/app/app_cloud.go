@@ -51,6 +51,15 @@ func (a *App) startCloud(ctx context.Context, dataDir string) {
 		Logf:      func(f string, args ...any) { a.host.Infof("cloud: "+f, args...) },
 	})
 	a.cloud.Resume()
+	if a.net != nil {
+		cloud := a.cloud
+		a.net.OnTransition(func(online bool) {
+			a.emitNetState()
+			if online {
+				cloud.Resume() // the pushes that waited for the network
+			}
+		})
+	}
 }
 
 // cloudEmit forwards a cloud event to the UI and logs its result (uploaded,

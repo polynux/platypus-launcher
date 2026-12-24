@@ -153,6 +153,7 @@ type Orchestrator struct {
 	closing  bool
 	last     map[string]types.CloudStatus
 	jobs     map[string]*job // by game id: at most one job per game
+	playing  map[string]bool // by game id: launched and not over yet
 	progress map[string]time.Time
 	state    fileState
 	wg       sync.WaitGroup
@@ -188,7 +189,7 @@ func New(o Options) *Orchestrator {
 		o.NewJobID = newJobID
 	}
 	c := &Orchestrator{
-		o: o, last: map[string]types.CloudStatus{}, jobs: map[string]*job{},
+		o: o, last: map[string]types.CloudStatus{}, jobs: map[string]*job{}, playing: map[string]bool{},
 		progress: map[string]time.Time{},
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())

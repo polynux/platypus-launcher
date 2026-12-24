@@ -469,7 +469,7 @@
     "savesBackup": "Sauvegarde",
     "savesTrigger": "Déclencheur",
     "savesFiles": "Fichiers",
-    "savesLeftOut": "{{files}} ({{skipped}} de côté)",
+    "savesLeftOut": "{{files}} ({{skipped}} non sauvegardés)",
     "savesSize": "Taille",
     "compatSource": "Source",
     "compatNote": "Note",

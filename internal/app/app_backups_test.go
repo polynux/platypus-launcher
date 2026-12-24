@@ -575,3 +575,84 @@ func TestOnlySkippedSaveFiles(t *testing.T) {
 		t.Errorf("uninstall note = %q, want 1 left out", done.Leftover)
 	}
 }
+
+// Canceling a restore while its safety backup still runs leaves the saves as
+// they are.
+func TestCanceledRestoreLeavesTheSavesAlone(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	save := e.saveVersions(t, installed, 2)
+	oldest := e.a.savebk.List(installed.ID)[1].ID
+	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.a.runCoreRestore(ctx, types.Job{ID: "canceled", GameID: installed.ID, Source: installed.Source, StoreGameID: installed.StoreAppID,
+		Title: installed.Title, InstallDir: installed.InstallDir, Destination: oldest})
+	if data, _ := os.ReadFile(save); string(data) != "played since" {
+		t.Fatalf("the canceled restore wrote %q", data)
+	}
+}
+
+// A custom save path can be a single file.
+func TestCustomSavePathThatIsAFile(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	_, save := e.customSaves(t, installed, "Saves")
+	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{save}); err != nil {
+		t.Fatal(err)
+	}
+	_, b := e.backupNow(t, installed)
+	if b.Files != 1 || b.Skipped != 0 {
+		t.Fatalf("backup = %+v, want the one file", b)
+	}
+	if err := os.Remove(save); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitJob(t, r.ID, jobs.StateDone)
+	if data, err := os.ReadFile(save); err != nil || string(data) != "v1" {
+		t.Fatalf("restored = %q, %v; want v1", data, err)
+	}
+}
+
+// Saves reached through a linked folder go back through it: Wine links
+// Documents and friends out of the prefix by default, and the backup reads
+// them there (issue #60).
+func TestRestoreThroughALinkedSaveFolder(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Documents")
+	linked := filepath.Join(e.a.homeDir(), "Documents")
+	if err := os.MkdirAll(filepath.Dir(linked), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{filepath.Join(linked, "deep", filepath.Base(save))}); err != nil {
+		t.Fatal(err)
+	}
+	_, b := e.backupNow(t, installed)
+	if b.Files != 1 {
+		t.Fatalf("backup = %+v, want the file behind the link", b)
+	}
+	if err := os.Remove(save); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitJob(t, r.ID, jobs.StateDone)
+	if data, err := os.ReadFile(save); err != nil || string(data) != "v1" {
+		t.Fatalf("restored = %q, %v; want v1", data, err)
+	}
+}

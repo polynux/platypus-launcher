@@ -38,9 +38,8 @@ const afterSessionWait = 60 * time.Second
 // coreBackups tracks the core-run backup/restore jobs, like coreMoves: one
 // run per job until its goroutine has unwound.
 type coreBackups struct {
-	mu      sync.Mutex
-	runs    map[string]*coreBackupRun
-	stopped map[string]bool
+	mu   sync.Mutex
+	runs map[string]*coreBackupRun
 }
 
 // coreBackupRun is one backup core runs. done closes once its goroutine ends.
@@ -52,10 +51,6 @@ type coreBackupRun struct {
 func (m *coreBackups) begin(id string, cancel context.CancelFunc) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.stopped[id] {
-		delete(m.stopped, id)
-		return fmt.Errorf("the backup was canceled before it started")
-	}
 	if _, busy := m.runs[id]; busy {
 		return fmt.Errorf("the earlier backup of this job is still stopping; try again in a moment")
 	}
@@ -81,12 +76,6 @@ func (m *coreBackups) end(id string) {
 func (m *coreBackups) stop(ctx context.Context, id string) {
 	m.mu.Lock()
 	r, ok := m.runs[id]
-	if !ok {
-		if m.stopped == nil {
-			m.stopped = map[string]bool{}
-		}
-		m.stopped[id] = true
-	}
 	m.mu.Unlock()
 	if !ok {
 		return
@@ -739,6 +728,9 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 	// Every restore takes a before-restore backup first; when that fails
 	// the restore is blocked and nothing is written.
 	safety := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var userPaths []string
 		if a.settings != nil {
 			userPaths = a.settings.GameSavePaths(game.ID)
@@ -748,6 +740,9 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 			UserPaths: userPaths, SteamID: steamID, GogID: gogID,
 			Restoring: j.Destination,
 		})
+		if ctx.Err() != nil {
+			return ctx.Err() // canceled during the backup: restore nothing
+		}
 		if errors.Is(err, savebackup.ErrNothingFound) {
 			return nil // nothing on disk to keep before restoring
 		}

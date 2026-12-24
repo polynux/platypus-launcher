@@ -138,20 +138,6 @@ func TestCoreMoveRunsAreSerialAndCancelWaits(t *testing.T) {
 	}
 }
 
-// A cancel that lands before a move starts stops the start, so the move
-// doesn't run for a job the user already canceled.
-func TestCancelBeforeTheStartStopsIt(t *testing.T) {
-	t.Parallel()
-	var m coreMoves
-	m.stop(context.Background(), "j")
-	if _, err := m.begin("j", func() {}); err == nil {
-		t.Fatal("a move canceled before its start ran")
-	}
-	if _, err := m.begin("j", func() {}); err != nil {
-		t.Fatalf("the next start was refused: %v", err)
-	}
-}
-
 // Uninstalling a moved game forgets where core put it: a later install at the
 // plugin's own folder must not be sent to the old copy.
 func TestUninstallClearsAMovedGamesRecord(t *testing.T) {

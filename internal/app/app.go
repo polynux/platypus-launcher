@@ -249,10 +249,7 @@ func NewAppWithOptions(o Options) *App {
 	a.optPluginsDir = o.PluginsDir
 	a.stores = stores.NewRegistry(a.pluginStores)
 	a.net = netstate.New()
-	a.net.OnTransition(func(online bool) {
-		snap := a.net.Snapshot()
-		a.host.Emit("netstate", types.NetState{Online: snap.Online, Since: snap.Since})
-	})
+	a.net.OnTransition(func(bool) { a.emitNetState() })
 	return a
 }
 
@@ -315,10 +312,7 @@ func (a *App) startup(ctx context.Context) {
 	// while one is (issue #44).
 	if a.net == nil {
 		a.net = netstate.New()
-		a.net.OnTransition(func(online bool) {
-			snap := a.net.Snapshot()
-			a.host.Emit("netstate", types.NetState{Online: snap.Online, Since: snap.Since})
-		})
+		a.net.OnTransition(func(bool) { a.emitNetState() })
 	}
 	a.net.SetClientConnected(true)
 	a.stats.changed = func() { a.host.Emit("playtime") }

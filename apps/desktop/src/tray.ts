@@ -97,6 +97,8 @@ export class TrayState {
   /** Whether `new Tray()` worked on this host (false: minimize, never hide). */
   trayAvailable = true;
   private running = new Map<string, string>();
+  /** The games now running had their one hide decision. */
+  private decided = false;
 
   /** Game ids currently running, for the menu. */
   games(): TrayGame[] {
@@ -135,7 +137,8 @@ export class TrayState {
       // Only the transition from "nothing runs" to "a game runs" hides: a
       // second game's start while hidden must not re-hide (flicker) or
       // re-minimize (taskbar flash) the window.
-      if (this.running.size !== 1) return 'none';
+      if (this.decided) return 'none';
+      this.decided = true;
       return hideActionForSessionStart(this.settingOn, state, this.trayAvailable);
     }
     this.running.delete(gameId);
@@ -146,6 +149,7 @@ export class TrayState {
   onSessionEnd(gameId: string): boolean {
     if (!gameId) return false;
     this.running.delete(gameId);
+    if (this.running.size === 0) this.decided = false;
     return shouldShowOnSessionEnd(this.running.size);
   }
 

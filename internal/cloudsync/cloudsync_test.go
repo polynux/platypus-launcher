@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ type call struct {
 type fakeBackend struct {
 	mu       sync.Mutex
 	offers   bool
+	asked    int // Offers calls
 	calls    []call
 	handlers map[string]func(ctx context.Context, params map[string]any) (any, error)
 }
@@ -32,7 +34,18 @@ func newBackend() *fakeBackend {
 	return &fakeBackend{offers: true, handlers: map[string]func(context.Context, map[string]any) (any, error){}}
 }
 
-func (f *fakeBackend) Offers(context.Context, string) bool { return f.offers }
+func (f *fakeBackend) Offers(context.Context, string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked++
+	return f.offers
+}
+
+func (f *fakeBackend) offered() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.asked
+}
 
 func (f *fakeBackend) Call(ctx context.Context, _ string, method string, params, result any) error {
 	raw, _ := json.Marshal(params)
@@ -1067,6 +1080,7 @@ func TestAnUncheckedLaunchAsksNothingAndStillOwesItsPush(t *testing.T) {
 			if ev := r.ev.find(types.CloudEvPrompt); ev != nil {
 				t.Fatalf("a dialog over the starting game: %+v", ev)
 			}
+			r.o.o.Online = func() bool { return true } // back by the time the game ends
 			r.be.answer("cloud.status", conflictStatus())
 			r.o.Exited(game.ID, r.o.Launching(game, cctx), false)
 			r.o.Wait()
@@ -1172,5 +1186,43 @@ func TestAFailedLaunchKeepsAnEarlierSessionsPush(t *testing.T) {
 	r.o.Wait()
 	if r.be.count("cloud.push") != 1 || len(r.o.PendingPushes()) != 0 {
 		t.Fatalf("the owed push didn't run: %v, owed %+v", r.be.methods(), r.o.PendingPushes())
+	}
+}
+
+// Offline, the plugin isn't even asked (that may start it), and the push after
+// the exit waits quietly for the network instead of failing.
+func TestAnOfflineSessionPushesOnceTheNetworkIsBack(t *testing.T) {
+	r := newRig(t, fakeSettings{})
+	var online atomic.Bool
+	r.o.o.Online = online.Load
+	r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Upload: 1}))
+	r.be.answer("cloud.push", status(types.CloudStateSynced, types.CloudCounts{}))
+	asked := r.be.offered()
+	if d := r.o.BeforeLaunch(context.Background(), game, cctx, false); !d.Proceed || !d.Unchecked {
+		t.Fatalf("%+v", d)
+	}
+	if n := r.be.offered() - asked; n != 0 {
+		t.Fatalf("the plugin was asked %d times while offline", n)
+	}
+	jobID := r.o.Launching(game, cctx)
+	// The network comes back for a moment while the game runs: its saves are
+	// still in use.
+	online.Store(true)
+	r.o.Resume()
+	r.o.Wait()
+	if n := r.be.count("cloud.status") + r.be.count("cloud.push"); n != 0 {
+		t.Fatalf("a running game's saves were touched: %v", r.be.methods())
+	}
+	online.Store(false)
+	r.o.Exited(game.ID, jobID, false)
+	r.o.Wait()
+	if kinds := r.ev.kinds(); len(kinds) != 0 {
+		t.Fatalf("an offline exit said something: %v", kinds)
+	}
+	online.Store(true)
+	r.o.Resume()
+	r.o.Wait()
+	if r.be.count("cloud.push") != 1 || r.ev.find(types.CloudEvPushed) == nil {
+		t.Fatalf("not pushed once online: %v, %v", r.be.methods(), r.ev.kinds())
 	}
 }

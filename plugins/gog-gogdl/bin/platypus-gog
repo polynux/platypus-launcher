@@ -1769,7 +1769,10 @@ def claim_new_dirs(meta, m):
     """Attributes to the job the folders that showed up since it began and that
     nothing else accounts for: not there before, not another job's, not installed.
     Only call it while the job's own run is alive or just ended: Platypus runs one
-    job at a time, but anything may install into the folder between runs."""
+    job at a time, but anything may install into the folder between runs. An install
+    makes one folder, early on: once it is known, later ones are someone else's."""
+    if m["dirs"]:
+        return
     taken = set(m["pre"]) | set(m["dirs"])
     for o in meta.values():
         if o is not m and o.get("installDir") == m["installDir"]:

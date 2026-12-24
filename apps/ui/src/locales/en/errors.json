@@ -113,7 +113,6 @@
     }
   },
   "move": {
-    "canceled": "The move was canceled before it started.",
     "chooseFolder": "Choose a folder to move {{title}} into.",
     "exists": "{{path}} already exists; choose another folder.",
     "insideGame": "{{path}} is inside the game's folder.",

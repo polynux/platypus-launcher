@@ -175,6 +175,8 @@ func TestEpicDiscardKeepsAGameInstalledAfterTheCancel(t *testing.T) {
 	}
 	j, _ := e.q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, e.folder)
 	waitFor(t, e.q, j.ID, started, "first progress")
+	// Copied in by the user while the download runs.
+	during := other("Copied During The Download")
 	if err := e.q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -194,8 +196,8 @@ func TestEpicDiscardKeepsAGameInstalledAfterTheCancel(t *testing.T) {
 	if err := e.q.Discard(context.Background(), j.ID); err != nil {
 		t.Fatalf("discard: %v", err)
 	}
-	if !exists(first) || !exists(second) {
-		t.Fatalf("the discard deleted another game (before the resume: kept %v, before the discard: kept %v)", exists(first), exists(second))
+	if !exists(during) || !exists(first) || !exists(second) {
+		t.Fatalf("the discard deleted another game (during the run: kept %v, before the resume: kept %v, before the discard: kept %v)", exists(during), exists(first), exists(second))
 	}
 	if exists(filepath.Join(e.folder, "UntitledGooseGame")) {
 		t.Fatal("the partial folder is still there")

@@ -42,7 +42,8 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 	limit := time.Now().Add(c.o.LaunchTimeout)
 	octx, cancel := context.WithDeadline(ctx, limit)
 	defer cancel()
-	if !c.o.Backend.Offers(octx, g.PluginID) && octx.Err() == nil {
+	// Asking may start the plugin, so not without a network.
+	if c.o.Online() && !c.o.Backend.Offers(octx, g.PluginID) && octx.Err() == nil {
 		return Decision{Proceed: true}
 	}
 	// A launch ends a post-exit sync still waiting for the game's files to settle.
@@ -216,6 +217,7 @@ func (c *Orchestrator) Confirm(gameID string) {
 func (c *Orchestrator) Launching(g Game, cc types.CloudContext) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.playing[g.ID] = true
 	p := Pending{GameID: g.ID, PluginID: g.PluginID, StoreID: g.StoreID, Title: g.Title, JobID: c.o.NewJobID(), Ctx: cc, Since: time.Now().Unix()}
 	if old := c.pendingFor(g.ID); old != nil {
 		p.Owed = true
@@ -233,6 +235,9 @@ func (c *Orchestrator) Launching(g Game, cc types.CloudContext) string {
 func (c *Orchestrator) Abandon(gameID, jobID string) {
 	c.mu.Lock()
 	p := c.pendingJob(gameID, jobID)
+	if p != nil {
+		delete(c.playing, gameID)
+	}
 	owed := p != nil && p.Owed
 	c.mu.Unlock()
 	if !owed {
@@ -251,6 +256,7 @@ func (c *Orchestrator) Exited(gameID, jobID string, failed bool) {
 		c.mu.Unlock()
 		return
 	}
+	delete(c.playing, gameID)
 	pending := *p
 	closing := c.closing
 	c.mu.Unlock()
@@ -266,15 +272,21 @@ func (c *Orchestrator) Exited(gameID, jobID string, failed bool) {
 	}
 }
 
-// Resume runs the pushes owed from an earlier run, one after another. Call it
-// once the plugins are discovered.
+// Resume runs the pushes still owed, one after another, but not those of games
+// that run now: their exit does it. Call it once the plugins are discovered,
+// and when the network is back.
 func (c *Orchestrator) Resume() {
 	c.mu.Lock()
 	if c.closing {
 		c.mu.Unlock()
 		return
 	}
-	todo := append([]Pending(nil), c.state.Pending...)
+	var todo []Pending
+	for _, p := range c.state.Pending {
+		if !c.playing[p.GameID] {
+			todo = append(todo, p)
+		}
+	}
 	c.wg.Add(1)
 	c.mu.Unlock()
 	go func() {
@@ -294,13 +306,17 @@ func (c *Orchestrator) Resume() {
 func (c *Orchestrator) Wait() { c.wg.Wait() }
 
 // startPostExit claims the game for its post-exit push and returns the work,
-// or nil when there is nothing to do now (mode off, a job already running,
-// Platypus quitting). The claim is made before the work runs, so
+// or nil when there is nothing to do now (mode off, no network, a job already
+// running, Platypus quitting). The claim is made before the work runs, so
 // a launch right after the exit already finds the push to cancel.
 func (c *Orchestrator) startPostExit(p Pending) (run func()) {
 	g := Game{ID: p.GameID, PluginID: p.PluginID, StoreID: p.StoreID, Title: p.Title}
 	if c.Mode(g) == types.CloudOff {
 		c.dropPending(g.ID, p.JobID)
+		return nil
+	}
+	if !c.o.Online() {
+		c.logf("%s: the push after the exit waits for the network", g.ID)
 		return nil
 	}
 	jctx, j, err := c.begin(c.ctx, g, "push", p.JobID)

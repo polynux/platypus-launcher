@@ -54,6 +54,22 @@ test('the first start hides, the second start while hidden does nothing', () => 
   assert.equal(s.onSessionEnd('g2'), true);
 });
 
+test('two games starting before their titles are known still hide the window, once', () => {
+  const s = new TrayState();
+  s.settingOn = true;
+  s.track('g1', 'starting');
+  s.track('g2', 'starting');
+  assert.equal(s.onSessionEvent('g1', 'Doom', 'starting'), 'hide');
+  assert.equal(s.onSessionEvent('g2', 'Quake', 'starting'), 'none');
+  // The user reopened the window: later events of the same run leave it.
+  assert.equal(s.onSessionEnd('g2'), false);
+  assert.equal(s.onSessionEvent('g1', 'Doom', 'stopping'), 'none');
+  assert.equal(s.onSessionEnd('g1'), true);
+  // The next game hides it again.
+  s.track('g3', 'starting');
+  assert.equal(s.onSessionEvent('g3', 'Hades', 'starting'), 'hide');
+});
+
 test('nothing hides when the switch is off, games are still tracked', () => {
   const s = new TrayState();
   s.settingOn = false;
