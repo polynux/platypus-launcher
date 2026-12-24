@@ -149,14 +149,16 @@ type Orchestrator struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu       sync.Mutex
-	closing  bool
-	last     map[string]types.CloudStatus
-	jobs     map[string]*job // by game id: at most one job per game
-	playing  map[string]bool // by game id: cleared to launch and not over yet
-	progress map[string]time.Time
-	state    fileState
-	wg       sync.WaitGroup
+	mu      sync.Mutex
+	closing bool
+	last    map[string]types.CloudStatus
+	jobs    map[string]*job // by game id: at most one job per game
+	playing map[string]bool // by game id: launched and not over yet
+	// launching marks a game from its check before the launch until Launching.
+	launching map[string]bool
+	progress  map[string]time.Time
+	state     fileState
+	wg        sync.WaitGroup
 }
 
 // New returns an orchestrator, loading the saved state.
@@ -189,7 +191,7 @@ func New(o Options) *Orchestrator {
 		o.NewJobID = newJobID
 	}
 	c := &Orchestrator{
-		o: o, last: map[string]types.CloudStatus{}, jobs: map[string]*job{}, playing: map[string]bool{},
+		o: o, last: map[string]types.CloudStatus{}, jobs: map[string]*job{}, playing: map[string]bool{}, launching: map[string]bool{},
 		progress: map[string]time.Time{},
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
@@ -314,7 +316,7 @@ func (c *Orchestrator) begin(parent context.Context, g Game, kind, jobID string)
 	if c.jobs[g.ID] != nil {
 		return nil, nil, ErrBusy
 	}
-	if kind == "push" && (c.playing[g.ID] || c.pendingJob(g.ID, jobID) == nil) {
+	if kind == "push" && (c.launching[g.ID] || c.playing[g.ID] || c.pendingJob(g.ID, jobID) == nil) {
 		return nil, nil, ErrBusy // the game runs again, or the push was done or replaced
 	}
 	ctx, cancel := context.WithCancel(parent)

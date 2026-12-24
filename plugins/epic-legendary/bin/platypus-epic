@@ -683,7 +683,9 @@ def follow_job(job_id, kind, app, proc):
             state["speed"] = float(m.group(1)) * MIB
             changed = True
         if changed:
-            noted = noted or note_job_dirs(job_id)
+            if not noted:
+                noted = True
+                note_job_dir(job_id)
             notify("job.progress", dict(state))
     rc = proc.wait()
     with jobs_lock:
@@ -818,20 +820,6 @@ def new_dirs(meta, m):
             if n not in taken and os.path.realpath(os.path.join(m["installDir"], n)) not in installed]
 
 
-def claim_new_dir(meta, m):
-    """Attributes to the job the folder it made: the only new one. With more than
-    one, nothing tells whose they are, so none is claimed: a leftover partial
-    download is better than a deleted game. True once that is settled, False while
-    no folder showed up. Only call it at the start of the job's own run: anything
-    may install into the folder later."""
-    if m["dirs"]:
-        return True
-    new = new_dirs(meta, m)
-    if len(new) == 1:
-        m["dirs"].append(new[0])
-    return bool(new)
-
-
 def job_started(job_id, app, kind, install_dir):
     if kind != "install" or not install_dir:
         return
@@ -841,30 +829,32 @@ def job_started(job_id, app, kind, install_dir):
         if m is None:
             meta[job_id] = {"app": app, "installDir": install_dir, "pre": list_dir(install_dir), "dirs": []}
         else:
-            # Resuming: what landed here since the last run isn't the job's.
-            m["pre"] = [n for n in list_dir(install_dir) if n not in m["dirs"]]
+            m["noted"] = True  # resuming: what landed here meanwhile isn't the job's
         try:
             save_meta(meta)
         except OSError as e:
             log("warn", f"couldn't record job {job_id}: {e}")
 
 
-def note_job_dirs(job_id):
-    """Notes the folder the run made, at its first progress (the store tools make
-    it before that). Recorded at once, so that a crash of the plugin doesn't lose
-    it. False when there is no folder yet: ask again at the next progress."""
+def note_job_dir(job_id):
+    """Attributes to the job the folder it made: the only new one at its first
+    progress (the store tools make it before that). With more than one, nothing
+    tells whose they are, and one that shows up later or before a resume may be
+    anyone's, so none is claimed: a leftover partial download is better than a
+    deleted game. Recorded at once, so that a crash of the plugin doesn't lose it."""
     with meta_lock:
         meta = load_meta()
         m = meta.get(job_id)
-        if m is None:
-            return True  # an update: it makes none
-        settled = claim_new_dir(meta, m)
+        if m is None or m.get("noted"):
+            return  # an update makes none; a resumed job had its chance
+        m["noted"] = True
+        new = new_dirs(meta, m)
+        if len(new) == 1:
+            m["dirs"] = new
         try:
-            if settled:
-                save_meta(meta)
+            save_meta(meta)
         except OSError:
             pass
-        return settled
 
 
 def job_finished(job_id):

@@ -237,9 +237,14 @@ func TestFinishPlacedEndsARestoreDone(t *testing.T) {
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
+	var ended []types.Job
+	q.SetOnEnded(func(j types.Job) { ended = append(ended, j) })
 	q.FinishPlaced(j.ID)
 	if got := q.List()[0]; got.State != StateDone || got.CanceledAt != 0 {
 		t.Fatalf("placed restore ended %+v", got)
+	}
+	if len(ended) != 1 || ended[0].State != StateDone {
+		t.Fatalf("ended hook saw %+v, want the done restore", ended)
 	}
 }
 

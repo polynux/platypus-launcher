@@ -685,9 +685,9 @@ func (q *Queue) Holding(gameID string, kinds ...string) (types.Job, bool) {
 // can't undo it, so the job ends done whatever state it was left in.
 func (q *Queue) FinishPlaced(id string) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	j := q.find(id)
 	if j == nil || j.Kind != KindMove && j.Kind != KindRestore {
+		q.mu.Unlock()
 		return
 	}
 	if finished := q.onFinished; finished != nil && j.Kind == KindMove {
@@ -698,6 +698,7 @@ func (q *Queue) FinishPlaced(id string) {
 		finished(job)
 		q.mu.Lock()
 		if j = q.find(id); j == nil {
+			q.mu.Unlock()
 			return
 		}
 	}
@@ -708,8 +709,13 @@ func (q *Queue) FinishPlaced(id string) {
 		j.Bytes = j.Total
 	}
 	j.UpdatedAt = q.now().UnixMilli()
+	ended, onEnded := *j, q.onEnded
 	q.trim()
 	q.changed(true)
+	q.mu.Unlock()
+	if onEnded != nil {
+		onEnded(ended)
+	}
 	q.signal()
 }
 

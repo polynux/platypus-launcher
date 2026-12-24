@@ -1271,3 +1271,36 @@ func TestResumeSkipsAGameLaunchedMeanwhile(t *testing.T) {
 		t.Fatalf("pushes after the exit = %d, want 1", n)
 	}
 }
+
+// A relaunch can overlap the end of the session before it. Whatever the order,
+// no push starts while the game is about to start, and a launch that stops at a
+// question doesn't leave the game marked as running.
+func TestARelaunchOverlappingTheLastExit(t *testing.T) {
+	r := newRig(t, fakeSettings{})
+	r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Upload: 1}))
+	r.be.answer("cloud.push", status(types.CloudStateSynced, types.CloudCounts{}))
+	first := r.o.Launching(game, cctx)
+	if d := r.o.BeforeLaunch(context.Background(), game, cctx, false); !d.Proceed || !d.Sync {
+		t.Fatalf("%+v", d)
+	}
+	r.o.Exited(game.ID, first, false) // the old session's exit hook, late
+	r.o.Wait()
+	if n := r.be.count("cloud.push"); n != 0 {
+		t.Fatalf("pushed %d times while the game was about to start", n)
+	}
+
+	second := r.o.Launching(game, cctx)
+	r.be.handlers["cloud.status"] = func(context.Context, map[string]any) (any, error) {
+		r.o.Exited(game.ID, second, false) // during the check of a relaunch
+		return conflictStatus(), nil
+	}
+	if d := r.o.BeforeLaunch(context.Background(), game, cctx, false); d.Proceed {
+		t.Fatalf("%+v", d)
+	}
+	r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Upload: 1}))
+	r.o.Resume()
+	r.o.Wait()
+	if n := r.be.count("cloud.push"); n != 1 {
+		t.Fatalf("the owed push ran %d times once no game ran, want 1", n)
+	}
+}

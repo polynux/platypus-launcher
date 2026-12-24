@@ -22,13 +22,12 @@ import (
 // set ("launch anyway": the cloud step is skipped for this launch only).
 func (c *Orchestrator) BeforeLaunch(ctx context.Context, g Game, cc types.CloudContext, anyway bool) Decision {
 	c.mu.Lock()
-	was := c.playing[g.ID]
-	c.playing[g.ID] = true // before the job below ends: no owed push slips in
+	c.launching[g.ID] = true // until Launching: no owed push slips in
 	c.mu.Unlock()
 	d := c.beforeLaunch(ctx, g, cc, anyway)
 	if !d.Proceed || !d.Sync {
 		c.mu.Lock()
-		c.playing[g.ID] = was
+		delete(c.launching, g.ID)
 		c.mu.Unlock()
 	}
 	// The prompt goes out once the job is over, so the UI's answer (resolve,
@@ -227,6 +226,7 @@ func (c *Orchestrator) Confirm(gameID string) {
 func (c *Orchestrator) Launching(g Game, cc types.CloudContext) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	delete(c.launching, g.ID)
 	c.playing[g.ID] = true
 	p := Pending{GameID: g.ID, PluginID: g.PluginID, StoreID: g.StoreID, Title: g.Title, JobID: c.o.NewJobID(), Ctx: cc, Since: time.Now().Unix()}
 	if old := c.pendingFor(g.ID); old != nil {
