@@ -593,8 +593,9 @@ func DedupeEqual(files []Enumerated, meta types.BackupMeta) bool {
 }
 
 // PruneOldest prunes oldest-first after a successful backup down to keep
-// versions, only Platypus-written zips, never the newest one.
-func PruneOldest(backupsRoot, gameID string, keep int) int {
+// versions, only Platypus-written zips, never the newest one nor spare: the
+// version a restore is about to read ("" when there is none).
+func PruneOldest(backupsRoot, gameID string, keep int, spare string) int {
 	if keep < 1 {
 		keep = 1
 	}
@@ -604,7 +605,11 @@ func PruneOldest(backupsRoot, gameID string, keep int) int {
 	}
 	// Never the newest one: even a keep of 0 keeps it.
 	pruned := 0
+	spare = strings.TrimSuffix(spare, ".zip")
 	for _, b := range list[keep:] {
+		if b.ID == spare {
+			continue
+		}
 		// list is newest-first; list[0] is newest and keep>=1, so the
 		// newest is never in this slice.
 		if os.Remove(filepath.Join(gameBackupDir(backupsRoot, gameID), b.ID+".zip")) == nil {

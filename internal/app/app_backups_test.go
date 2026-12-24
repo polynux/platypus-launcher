@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -309,5 +311,106 @@ func TestGetSavePathsListsManifestGlobFolder(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("paths = %+v, missing the SaveGames folder", paths)
+	}
+}
+
+// saveVersions backs up n versions of one save file, a minute apart, and
+// returns the file. The versions hold "v0" (the oldest), "v1", ….
+func (e *versionsEnv) saveVersions(t *testing.T, game types.Game, n int) string {
+	t.Helper()
+	saves := filepath.Join(e.root, "saves")
+	if err := os.MkdirAll(saves, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(game.ID, []string{saves}); err != nil {
+		t.Fatal(err)
+	}
+	save := filepath.Join(saves, "a.sav")
+	base := time.Now().Add(-time.Hour)
+	for i := range n {
+		at := base.Add(time.Duration(i) * time.Minute)
+		if err := os.WriteFile(save, fmt.Appendf(nil, "v%d", i), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(save, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, _, err := e.a.savebk.Backup(game, "manual", savebackup.BackupOptions{UserPaths: []string{saves}, Now: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return save
+}
+
+func hasBackup(list []types.SaveBackup, id string) bool {
+	return slices.ContainsFunc(list, func(b types.SaveBackup) bool { return b.ID == id })
+}
+
+// Restoring the oldest version of a full list works and keeps it: the
+// before-restore backup must not push the chosen version out.
+func TestRestoreOldestBackupKeepsIt(t *testing.T) {
+	t.Parallel()
+	for _, keep := range []int{1, 3, 10} {
+		t.Run(fmt.Sprintf("keep %d", keep), func(t *testing.T) {
+			t.Parallel()
+			e := backupsEnv(t)
+			if err := e.a.settings.SetKeepBackups(keep); err != nil {
+				t.Fatal(err)
+			}
+			installed := e.installedTiny(t)
+			save := e.saveVersions(t, installed, keep)
+			if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			list := e.a.savebk.List(installed.ID)
+			if len(list) != keep {
+				t.Fatalf("backups = %d, want %d", len(list), keep)
+			}
+			oldest := list[keep-1].ID
+			j, err := e.a.RestoreSaveBackup(installed, oldest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.waitJob(t, j.ID, jobs.StateDone)
+			if data, _ := os.ReadFile(save); string(data) != "v0" {
+				t.Errorf("restored = %q, want v0", data)
+			}
+			after := e.a.savebk.List(installed.ID)
+			if !hasBackup(after, oldest) {
+				t.Error("the restored backup is gone")
+			}
+			if after[0].Trigger != triggerBeforeRestore {
+				t.Errorf("newest backup = %+v, want the before-restore one", after[0])
+			}
+		})
+	}
+}
+
+// A backup made while a restore waits in the queue spares the version the
+// restore is going to need.
+func TestAfterSessionBackupSparesQueuedRestore(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	if err := e.a.settings.SetKeepBackups(2); err != nil {
+		t.Fatal(err)
+	}
+	installed := e.installedTiny(t)
+	save := e.saveVersions(t, installed, 2)
+	oldest := e.a.savebk.List(installed.ID)[1].ID
+	idle, err := jobs.Open(filepath.Join(e.root, "idle-jobs.json"), nil, nil) // never run: the restore stays queued
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.a.jobs = idle
+	if _, err := e.a.jobs.AddRestore(installed.Source, installed.ID, installed.StoreAppID, installed.Title, installed.InstallDir, oldest); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.a.backupAfterSession(installed)
+	list := e.a.savebk.List(installed.ID)
+	if list[0].Trigger != triggerAfterSession || !hasBackup(list, oldest) {
+		t.Errorf("backups = %+v, want the after-session one and %s", list, oldest)
 	}
 }

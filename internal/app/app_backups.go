@@ -714,6 +714,7 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		_, _, _, _, err := svc.Backup(game, triggerBeforeRestore, savebackup.BackupOptions{
 			Prefix:    prefix,
 			UserPaths: userPaths, SteamID: steamID, GogID: gogID,
+			Restoring: j.Destination,
 		})
 		if errors.Is(err, savebackup.ErrNothingFound) {
 			return nil // nothing on disk to keep before restoring
@@ -728,6 +729,16 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		return
 	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
+}
+
+// restoringBackup is the backup version a queued or running restore of the
+// game is going to read, or "".
+func (a *App) restoringBackup(gameID string) string {
+	if a.jobs == nil {
+		return ""
+	}
+	j, _ := a.jobs.Holding(gameID, jobs.KindRestore)
+	return j.Destination
 }
 
 // backupAfterSession runs after a session for games without cloud sync, on
@@ -763,6 +774,7 @@ func (a *App) backupAfterSession(game types.Game) {
 		_, _, _, _, err = a.saveService().Backup(game, triggerAfterSession, savebackup.BackupOptions{
 			Prefix:    prefix,
 			UserPaths: userPaths, SteamID: steamID, GogID: gogID,
+			Restoring: a.restoringBackup(game.ID),
 		})
 	}
 	if err != nil && !errors.Is(err, savebackup.ErrNothingFound) {

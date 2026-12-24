@@ -219,6 +219,9 @@ type BackupOptions struct {
 	GogID       string
 	ManifestTag string // ETag override for tests; "" uses the stored one
 	Now         time.Time
+	// Restoring is the version a queued or running restore reads: pruning
+	// never deletes it, whatever the keep limit.
+	Restoring string
 }
 
 // Backup backs up a game's saves under trigger. It returns the backup (with
@@ -271,7 +274,7 @@ func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*typ
 	}
 	warned := total > WarnBytes
 	keep := DefaultKeep(s.settings)
-	PruneOldest(s.backupsRoot(), game.ID, keep)
+	PruneOldest(s.backupsRoot(), game.ID, keep, o.Restoring)
 	s.emitEv(Event{Kind: EvDone, GameID: game.ID, BackupID: b.ID, Trigger: trigger, Files: b.Files, Bytes: b.Bytes, Warned: warned})
 	return b, warned, skipped, unresolved, nil
 }
@@ -317,8 +320,9 @@ func (s *Service) RestorePreview(gameID, backupID string, ctx Context) (types.Re
 	return pv, err
 }
 
-// Restore restores a backup, after taking a before-restore backup first. If
-// the safety backup fails, the restore is blocked.
+// Restore restores a backup, after taking a before-restore backup first (with
+// BackupOptions.Restoring set, so it can't prune the chosen one). If the
+// safety backup fails, the restore is blocked.
 func (s *Service) Restore(game types.Game, backupID string, ctx Context, safety func() error) (int, int, error) {
 	if safety != nil {
 		if err := safety(); err != nil {
