@@ -1882,7 +1882,7 @@ The bridge speaks notifications both ways, correlated by `callId` (a plugin
 can't send the core requests):
 
 ```
-client.bridgeState  { run, state, jobId? }                        core -> plugin: "started", "attached", "closed"
+client.bridgeState  { run, state, jobId? }                        core -> plugin: "started", "attached", "finishing", "closed"
 client.bridgeEvent  { run, data }                                 core -> plugin: a page called window.__platypus(data)
 client.bridgeCall   { callId, run?, function, args?, timeoutMs? } plugin -> core
 client.bridgeSwap   { callId, run?, timeoutMs? }                  plugin -> core
@@ -1894,8 +1894,16 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   id: `started` comes before the client starts (with the clientRun's `jobId`,
   if any), `attached` each time the core reached the DevTools and put the
   binding and the observer in place (again after the client restarted its
-  DevTools), and `closed` once, after the client exited. A call or swap names
-  its `run`, or goes to the plugin's newest run when it leaves `run` out.
+  DevTools), `finishing` at most once, when the client exited by itself (not
+  on a stop) and the run lasts for what it left behind, and `closed` once,
+  when the run is over. A call or swap names its `run`, or goes to the
+  plugin's newest run when it leaves `run` out. Ignore a `state` you don't
+  know.
+- **Finishing.** The client may have handed over to its updater, which must
+  not be killed in the middle of a copy: stop the run's timers, don't take
+  the silence for an expired session, start no second client, and wait for
+  `closed`. It always comes: the core bounds what the client left (5
+  minutes, see Lifetime). Often it follows at once.
 - **Events.** `window.__platypus(data)` (a string) is a function the core
   binds in every page under `target`: each call reaches the plugin as
   `client.bridgeEvent`, in the order the pages made them. A page elsewhere
@@ -1912,7 +1920,8 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   result before or after the events the call caused.
 - **Stop.** `client.bridgeStop` stops the run like a canceled command (its
   process group: the client, everything in the namespace, then `closed`)
-  and answers once it did. It is the backstop for a client that didn't quit
+  and answers once it did. On a `finishing` run it stops nothing: it answers
+  once the run ended, or `-32002` after `timeoutMs`. It is the backstop for a client that didn't quit
   when the plugin asked it to through its own UI; a plugin must not send it
   while a game the client started still runs. A `clientRun` job outlives a
   run stopped this way: its exit status says nothing, and the plugin still
@@ -1925,7 +1934,8 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   or with a negative `timeoutMs`.
 - **A launch's run.** The core stops the run of a launch whose game never
   started (the start timeout, or an idle client), and of one whose plugin
-  exited before its game ran. A run left with a running game by its plugin
+  exited before its game ran, unless it is `finishing`; the user's stop, and
+  a `job.cancel`, end a `finishing` run too. A run left with a running game by its plugin
   counts as that game until it ends or the user stops it.
 - **Exit.** Every call admitted before the client exited is answered before
   `closed`; calls after it get `-32002`.

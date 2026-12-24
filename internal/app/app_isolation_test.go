@@ -279,6 +279,101 @@ func TestIsolatedLaunchWhosePluginDies(t *testing.T) {
 	}
 }
 
+// exitedRuns is directRuns that also hands over each run's OnExited: the
+// client exiting by itself, the script being what it left.
+func exitedRuns(t *testing.T, e *fixturesEnv, script string) (<-chan *exec.Cmd, <-chan func()) {
+	t.Helper()
+	runs := directRuns(t, e, script)
+	start, exits := e.a.isolatedStart, make(chan func(), 4)
+	e.a.isolatedStart = func(cmd *exec.Cmd, o clientns.Options) (*clientns.Box, error) {
+		exits <- o.OnExited
+		return start(cmd, o)
+	}
+	return runs, exits
+}
+
+// A client that exited by itself leaves its updater running: the plugin
+// hears "finishing", and its client.bridgeStop waits for the updater
+// instead of killing it. The user's cancel still ends the run at once.
+func TestBridgeStopLeavesTheUpdater(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest,
+		map[string]string{"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_HOLD": "1"}, nil, &checks)
+	copied := filepath.Join(t.TempDir(), "copied")
+	runs, exits := exitedRuns(t, e, "sleep 1.5; echo y > "+copied+"; exec sleep 1")
+	setupEchoClient(t, e)
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	(<-exits)()
+	run := <-runs
+	_, states := waitBridge(t, e, 0, 2)
+	if len(states) != 2 || states[1].State != "finishing" || states[1].JobID != j.ID {
+		t.Fatalf("states = %+v, want started then finishing for the job", states)
+	}
+	e.a.bridgeRequest("echo", "client.bridgeStop", json.RawMessage(`{"callId":"s1"}`))
+	if results, _ := waitBridge(t, e, 1, 0); results["s1"].CallID == "" || results["s1"].Error != nil {
+		t.Fatalf("bridgeStop result = %+v, want a plain answer", results["s1"])
+	}
+	if _, err := os.Stat(copied); err != nil {
+		t.Fatalf("the plugin's stop killed the updater: %v", err)
+	}
+	if !gone(run.Process.Pid) {
+		t.Fatal("client.bridgeStop answered before the run ended")
+	}
+	if got := jobNow(e, j.ID); got.State != jobs.StateRunning {
+		t.Fatalf("job = %s %q, want it left to the plugin", got.State, got.Error)
+	}
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = os.Remove(copied)
+	if j, err = e.a.InstallGame(tinyInstallGame()); err != nil {
+		t.Fatalf("second InstallGame: %v", err)
+	}
+	(<-exits)()
+	run = <-runs
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(run.Process.Pid) {
+		t.Fatal("the canceled run is still alive")
+	}
+	if _, err := os.Stat(copied); err == nil {
+		t.Fatal("the user's cancel waited for the updater")
+	}
+}
+
+// A launch nobody follows any more (here its plugin died) leaves a client
+// that exited by itself its updater; the user's stop ends it at once.
+func TestLaunchGivenUpLeavesTheUpdater(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest, map[string]string{"ECHO_NO_FIND": "1"}, nil, &checks)
+	runs, exits := exitedRuns(t, e, "")
+	setupEchoClient(t, e)
+	game := wineGame()
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	(<-exits)()
+	run := <-runs
+	waitSessionState(t, e, game.ID, "starting")
+	_ = e.a.plugins.Call(context.Background(), "echo", "crash", nil, nil)
+	time.Sleep(time.Second)
+	if syscall.Kill(run.Process.Pid, 0) != nil {
+		t.Fatal("giving up on the launch killed the updater")
+	}
+	if err := e.a.StopGame(game.ID); err != nil {
+		t.Fatalf("StopGame: %v", err)
+	}
+	if !gone(run.Process.Pid) {
+		t.Fatal("Stop left the run alive")
+	}
+	waitSessionState(t, e, game.ID, "stopped")
+}
+
 // A game launched while the tracker already follows it: the second client
 // run ends, the first one goes on.
 func TestRefusedLaunchEndsItsRun(t *testing.T) {

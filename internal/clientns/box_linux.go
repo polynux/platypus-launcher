@@ -159,6 +159,10 @@ func Start(cmd *exec.Cmd, o Options) (*Box, error) {
 			if o.OnAttached != nil {
 				o.OnAttached()
 			}
+		case "exited":
+			if o.OnExited != nil {
+				o.OnExited()
+			}
 		case "event":
 			var p struct {
 				Data string `json:"data"`

@@ -115,6 +115,9 @@ func (h *helper) run(in io.Reader) int {
 	h.mu.Lock()
 	d, empty, leftovers := h.driver, h.empty, h.leftovers
 	h.mu.Unlock()
+	if empty != nil && !stopped {
+		h.notify("exited", nil)
+	}
 	if d != nil {
 		d.Close()
 	}

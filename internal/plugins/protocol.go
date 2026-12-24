@@ -506,7 +506,8 @@ type BridgeError struct {
 
 // BridgeState is the client.bridgeState notification (protocol 1.26): an
 // isolated run with a bridge "started", "attached" (DevTools reached, the
-// observer in place) or "closed" (the client exited).
+// observer in place), "finishing" (the client exited by itself, what it left
+// still runs) or "closed" (the run is over).
 type BridgeState struct {
 	Run   string `json:"run"`
 	State string `json:"state"`

@@ -123,6 +123,12 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 				a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "attached", JobID: jobID})
 			})
 		},
+		OnExited: func() {
+			run.finishing.Store(true)
+			run.whenBoxed(func() {
+				a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "finishing", JobID: jobID})
+			})
+		},
 		OnClosed: func() { a.closeBridgeRun(run, jobID) },
 	})
 	if err != nil {
@@ -210,7 +216,17 @@ func (a *App) bridgeRequest(source, method string, params json.RawMessage) {
 			// run like a canceled command (the helper's process group; the
 			// helper takes the namespace down). The plugin ends its job.
 			run.stopped.Store(true)
-			run.proc.stop(false)
+			if !run.finishing.Load() {
+				run.proc.stop(false)
+				break
+			}
+			// The client did quit: what it left (its updater, say) ends the
+			// run in its own time.
+			select {
+			case <-run.proc.exited:
+			case <-ctx.Done():
+				err = ctx.Err()
+			}
 		case "client.bridgeSwap":
 			err = box.Swap(ctx, timeout)
 		default:
@@ -249,20 +265,29 @@ type bridgeRun struct {
 	closed bool
 	calls  sync.WaitGroup
 
-	// stopped: the plugin stopped the run (client.bridgeStop).
-	stopped atomic.Bool
-	// A run that starts a game (startClient): stop ends it, playing is the
-	// plugin's last word on the game, and orphaned says the plugin that
-	// drove it is gone.
-	stop              func(force bool)
+	// stopped: the plugin stopped the run (client.bridgeStop). finishing:
+	// the client exited by itself, and only the user cuts short what it
+	// left.
+	stopped, finishing atomic.Bool
+	// A run that starts a game (startClient): playing is the plugin's last
+	// word on the game, and orphaned says the plugin that drove it is gone.
+	game              string // under mu
 	playing, orphaned atomic.Bool
 }
 
-// launch makes r the run of a game launch, which stop ends.
-func (r *bridgeRun) launch(stop func(force bool)) {
+// launches makes r the run that starts game.
+func (r *bridgeRun) launches(game string) {
 	r.mu.Lock()
-	r.stop = stop
+	r.game = game
 	r.mu.Unlock()
+}
+
+// giveUp ends a launch's run nobody needs any more, unless its client
+// already exited by itself.
+func (r *bridgeRun) giveUp() {
+	if !r.finishing.Load() {
+		r.proc.stop(false)
+	}
 }
 
 // orphan is a launch's run losing the plugin that drove it: nothing would
@@ -270,14 +295,14 @@ func (r *bridgeRun) launch(stop func(force bool)) {
 // which only its own end or the user stops.
 func (r *bridgeRun) orphan() {
 	r.mu.Lock()
-	stop := r.stop
+	game := r.game
 	r.mu.Unlock()
-	if stop == nil {
+	if game == "" {
 		return
 	}
 	r.orphaned.Store(true)
 	if !r.playing.Load() {
-		go stop(false)
+		go r.giveUp()
 	}
 }
 

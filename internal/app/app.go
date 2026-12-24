@@ -1547,17 +1547,17 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	}
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
 	status := cl.ClientStatus
-	stop := func(bool) {}
+	giveUp := func() {}
 	if find == nil {
 		// An isolated client run reports its game over its bridge (protocol
 		// 1.26): the game runs while the run lasts and the plugin says
 		// "running", and stopping it ends the run (its namespace takes the
 		// game down). The run is the client: its exit clears the note.
-		stop = started.stop
-		run.launch(stop)
+		giveUp = run.giveUp
+		run.launches(game.ID)
 		status = func(time.Time) (*types.ClientStatus, error) { return cl.ClientStatus(asked) }
 		find = clientRunFind(run, status)
-		opts = append(opts, session.WithClientRun(started.exited, stop))
+		opts = append(opts, session.WithClientRun(started.exited, started.stop, giveUp))
 		go func() {
 			<-started.exited
 			a.clearWineSession(game.ID)
@@ -1570,7 +1570,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		opts = append(opts, session.WithClientStatus(status), session.WithClientNotices(a.settings == nil || a.settings.ClientNotices()))
 	}
 	if !a.sessions.WatchClient(game.ID, cl.Client, find, cl.StartTimeout, opts...) {
-		go stop(false)
+		go giveUp()
 		return failed(apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title}))
 	}
 	return "Asked " + cl.Client + " to start " + game.Title, nil

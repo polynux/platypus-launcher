@@ -52,6 +52,9 @@ type Options struct {
 	OnEvent func(data string)
 	// OnAttached runs each time the helper (re)attaches to the DevTools.
 	OnAttached func()
+	// OnExited runs once when the client exited by itself, not on a stop:
+	// what it left still runs, until OnClosed.
+	OnExited func()
 	// OnClosed runs once, after the helper exited and pasta stopped.
 	OnClosed func()
 
@@ -71,7 +74,8 @@ type CallResult struct {
 
 // The core ⇄ helper pipe speaks JSON-RPC, one object per line: the helper
 // says hello once inside its namespaces; the core asks it to start the
-// client, then to call and swap; the helper notifies attached and event.
+// client, then to call and swap; the helper notifies attached, event and
+// exited.
 
 // startParams is the core's start request: the client command (its env and
 // working dir are the helper's own) and the bridge to drive, if any.

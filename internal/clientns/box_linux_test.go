@@ -152,6 +152,7 @@ type boxRun struct {
 	mu       sync.Mutex
 	events   []string
 	attached chan struct{}
+	exited   chan struct{} // the client exited by itself
 	closed   chan struct{}
 	waited   chan error
 }
@@ -165,7 +166,7 @@ func startFakeClient(t *testing.T, port int, page *Page, noNamespace bool) *boxR
 // behind in its namespace, and the leftover bound (0: the default).
 func startFakeClientLeaving(t *testing.T, port int, page *Page, noNamespace bool, leaves string, leftovers time.Duration) *boxRun {
 	t.Helper()
-	r := &boxRun{log: &syncBuffer{}, attached: make(chan struct{}), closed: make(chan struct{}), waited: make(chan error, 1)}
+	r := &boxRun{log: &syncBuffer{}, attached: make(chan struct{}), exited: make(chan struct{}), closed: make(chan struct{}), waited: make(chan error, 1)}
 	cmd := exec.Command(os.Args[0], fakeClientArg, strconv.Itoa(port), testShell)
 	if !noNamespace {
 		// Outside a namespace nothing would stop the orphan.
@@ -181,6 +182,7 @@ func startFakeClientLeaving(t *testing.T, port int, page *Page, noNamespace bool
 			r.mu.Unlock()
 		},
 		OnAttached:  func() { once.Do(func() { close(r.attached) }) },
+		OnExited:    func() { close(r.exited) },
 		OnClosed:    func() { close(r.closed) },
 		helper:      os.Args[0],
 		noNamespace: noNamespace,
@@ -435,6 +437,11 @@ func TestIsolatedClientIsConfinedAndDiesWithIt(t *testing.T) {
 		t.Fatalf("exit mid-call: %v", err)
 	}
 	select {
+	case <-r.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the core never heard the client exit")
+	}
+	select {
 	case <-r.closed:
 		t.Fatal("the run closed over what the client left running")
 	case <-time.After(time.Second):
@@ -449,6 +456,19 @@ func TestIsolatedClientIsConfinedAndDiesWithIt(t *testing.T) {
 		t.Fatal("the helper didn't report the client's exit")
 	}
 	waitGone(t, "after the stop", ns, unshare, helper, pasta)
+}
+
+// A client the core stopped didn't exit by itself.
+func TestIsolatedClientStoppedIsNoExit(t *testing.T) {
+	requireIsolation(t)
+	r := startFakeClient(t, freePort(t), nil, false)
+	_ = syscall.Kill(-r.b.Cmd.Process.Pid, syscall.SIGTERM)
+	<-r.closed
+	select {
+	case <-r.exited:
+		t.Fatal("a stopped client was reported as exiting by itself")
+	default:
+	}
 }
 
 // A client that exits to hand over to its updater doesn't take it down:

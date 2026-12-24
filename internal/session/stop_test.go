@@ -329,7 +329,7 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 	exited := make(chan struct{})
 	stops := make(chan bool, 2)
 	if !tr.WatchClient("g8", "Ubisoft Connect", func() int { return 0 }, time.Hour,
-		WithClientRun(exited, func(force bool) { stops <- force; close(exited) })) {
+		WithClientRun(exited, func(force bool) { stops <- force; close(exited) }, func() { t.Error("a stop by the user gave up on the run") })) {
 		t.Fatal("WatchClient refused")
 	}
 	rec.waitState(t, "starting", 5*time.Second)
@@ -353,7 +353,7 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 	held := make(chan struct{})
 	again := make(chan bool, 4)
 	if !tr.WatchClient("g10", "Ubisoft Connect", func() int { return 0 }, time.Hour,
-		WithClientRun(held, func(force bool) { again <- force })) {
+		WithClientRun(held, func(force bool) { again <- force }, func() {})) {
 		t.Fatal("WatchClient refused")
 	}
 	for _, force := range []bool{false, false, true} {
@@ -385,7 +385,7 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 		return &types.ClientStatus{State: "idle", Label: "Ubisoft Connect needs you to sign in again."}, nil
 	}
 	if !tr.WatchClient("g9", "Ubisoft Connect", func() int { return 0 }, time.Hour,
-		WithClientStatus(status), WithClientRun(gone, func(bool) {})) {
+		WithClientStatus(status), WithClientRun(gone, func(bool) {}, func() {})) {
 		t.Fatal("WatchClient refused")
 	}
 	close(gone)
@@ -417,19 +417,16 @@ func TestGivingUpEndsTheClientRun(t *testing.T) {
 				polls++
 				return &st, nil
 			}
-			stops := make(chan bool, 4)
+			gaveUp := make(chan struct{}, 4)
 			if !tr.WatchClient("g11", "Ubisoft Connect", func() int { return 0 }, tc.timeout, WithClientStatus(status),
-				WithClientRun(make(chan struct{}), func(force bool) { stops <- force })) {
+				WithClientRun(make(chan struct{}), func(bool) { t.Error("the run was ended like a stop by the user") }, func() { gaveUp <- struct{}{} })) {
 				t.Fatal("WatchClient refused")
 			}
 			if ev := rec.waitState(t, "failed", 5*time.Second); !strings.Contains(ev.Message, tc.want) {
 				t.Fatalf("failed = %+v, want %q", ev, tc.want)
 			}
 			select {
-			case force := <-stops:
-				if force {
-					t.Fatal("the run was ended by force")
-				}
+			case <-gaveUp:
 			case <-time.After(5 * time.Second):
 				t.Fatal("the tracker gave up and left the client run alive")
 			}
