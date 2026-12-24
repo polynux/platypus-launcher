@@ -192,8 +192,9 @@ async function handleSessionEvent(data: unknown): Promise<void> {
   const e = data as { game_id?: string; state?: string } | null;
   const gameId = typeof e?.game_id === 'string' ? e.game_id : '';
   const state = typeof e?.state === 'string' ? e.state : '';
-  if (!gameId || !state) return;
-  await refreshTraySetting();
+  // Quitting stops the games: their events must not bring the window or the
+  // tray icon back.
+  if (!gameId || !state || quitting) return;
   if (state === 'stopped' || state === 'failed') {
     gameTitles.delete(gameId);
     if (trayState.onSessionEnd(gameId)) {
@@ -205,7 +206,12 @@ async function handleSessionEvent(data: unknown): Promise<void> {
     }
     return;
   }
+  // Before the lookups below: closing the window must already know the game
+  // runs, and a game that ends during them must not come back.
+  trayState.track(gameId, state);
+  await refreshTraySetting();
   const title = await resolveGameTitle(gameId);
+  if (quitting || !trayState.isTracked(gameId)) return;
   const action = trayState.onSessionEvent(gameId, title, state);
   const w = BrowserWindow.getAllWindows()[0];
   if (!w) return;
@@ -530,7 +536,15 @@ function createWindow(): StoreViews {
   // Remember the window for the next run (clamped to the displays then).
   // Saved on close for a window the user closes, and again in before-quit:
   // app.exit() never delivers close, so a SIGTERM quit would lose it.
-  win.on('close', () => saveWindowState(statePath, win));
+  // While a game runs, closing only hides the window: quitting would stop it.
+  win.on('close', (e) => {
+    if (trayState.onWindowClose(quitting) !== 'none') {
+      e.preventDefault();
+      hideWindowForGame(win);
+      return;
+    }
+    saveWindowState(statePath, win);
+  });
   // The embedded store view (issue #17): one native view per store plugin,
   // over the UI's content area. The open call checks the plugin against the
   // core's list: known, enabled (ready), with a storefront.
@@ -562,9 +576,12 @@ app.on('second-instance', () => {
 });
 
 app.on('before-quit', (e) => {
-  if (quitting || !core) return;
-  quitting = true;
+  if (!core) return;
+  // A second quit (the window closed meanwhile) waits for the first one: the
+  // core may still be giving a game time to save.
   e.preventDefault();
+  if (quitting) return;
+  quitting = true;
   destroyTray();
   for (const w of BrowserWindow.getAllWindows()) {
     saveWindowState(path.join(app.getPath('userData'), 'window-state.json'), w);
