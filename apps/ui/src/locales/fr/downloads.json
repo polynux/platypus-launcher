@@ -115,6 +115,13 @@
     "failedPrefix": "Échec : {{error}}",
     "failedNoSpace": "Pas assez de place sur {{dir}}",
     "failedSystemFolder": "Platypus ne peut pas lancer de jeux depuis les dossiers système comme {{path}}",
-    "failedSafetyCheck": "Le téléchargement a échoué à un contrôle de sécurité"
+    "failedSafetyCheck": "Le téléchargement a échoué à un contrôle de sécurité",
+    "failedNothingRestored": "Rien n’a été restauré : les fichiers de cette sauvegarde sont hors des dossiers de sauvegarde actuels du jeu. Ajoutez leur dossier dans Emplacements de sauvegarde, puis réessayez",
+    "failedNothingBackedUp_one": "Rien n’a été sauvegardé : le seul fichier de sauvegarde trouvé est un lien ou est illisible",
+    "failedNothingBackedUp_other": "Rien n’a été sauvegardé : les {{count}} fichiers de sauvegarde trouvés sont des liens ou sont illisibles",
+    "backupLeftOut_one": "{{count}} fichier de sauvegarde laissé de côté : un lien, ou un fichier illisible",
+    "backupLeftOut_other": "{{count}} fichiers de sauvegarde laissés de côté : des liens, ou des fichiers illisibles",
+    "restoreLeftOut_one": "{{count}} fichier non restauré : hors des dossiers de sauvegarde actuels du jeu, ou derrière un lien",
+    "restoreLeftOut_other": "{{count}} fichiers non restaurés : hors des dossiers de sauvegarde actuels du jeu, ou derrière un lien"
   }
 }

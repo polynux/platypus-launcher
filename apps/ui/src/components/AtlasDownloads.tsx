@@ -8,7 +8,7 @@ import type { Game, Job } from '../types';
 import { ATLAS_PAGE, Cover, EmptyState, cx, relTime } from './ui';
 import { Button } from './ds/button';
 import { formatBytes, heroImages } from '../lib/games';
-import { plainError, friendlyCoreError } from '../lib/plainError';
+import { plainError, friendlyCoreError, saveSkippedNote } from '../lib/plainError';
 import { useThemeLayout } from '../lib/theme';
 import { BUILTIN_LAYOUTS } from '../gen/builtinLayouts';
 import { ThemeLayout } from '../lib/layout';
@@ -215,6 +215,8 @@ export function AtlasDownloads({ jobs, games, onAction, onClear, onOpenGame }: A
                   if (plain !== raw) return t('downloads:atlas.failed');
                   return t('downloads:atlas.failedPrefix', { error: plain });
                 })();
+                const finishedLabel = t(j.auto && j.kind === 'update' ? 'downloads:atlas.finished.autoUpdate' : FINISHED_KEY[j.kind]);
+                const skipped = j.state === 'done' ? saveSkippedNote(j.leftover, t) : null;
                 return (
                 <li key={j.id} className="col-span-full grid grid-cols-subgrid items-center gap-3 py-1.5">
                   <button onClick={() => onOpenGame(j.game_id)} className="flex min-w-0 items-center gap-2.5 rounded-lg px-1 py-1 text-left hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
@@ -222,10 +224,10 @@ export function AtlasDownloads({ jobs, games, onAction, onClear, onOpenGame }: A
                     <span className="truncate text-[13px] font-semibold">{byId.get(j.game_id)?.title ?? j.title}</span>
                   </button>
                   <span
-                    className={cx('truncate text-[12.5px]', j.state === 'failed' ? 'text-danger' : 'text-text-muted')}
-                    title={j.state === 'failed' && raw !== '' ? raw : undefined}
+                    className={cx('truncate text-[12.5px]', j.state === 'failed' ? 'text-danger' : skipped ? 'text-attention' : 'text-text-muted')}
+                    title={j.state === 'failed' && raw !== '' ? raw : skipped ?? undefined}
                   >
-                    {j.state === 'failed' ? failedLabel : j.state === 'done' ? t(j.auto && j.kind === 'update' ? 'downloads:atlas.finished.autoUpdate' : FINISHED_KEY[j.kind]) : t(STATE_KEY[j.state])}
+                    {j.state === 'failed' ? failedLabel : j.state === 'done' ? (skipped ? `${finishedLabel}. ${skipped}` : finishedLabel) : t(STATE_KEY[j.state])}
                   </span>
                   <span className="text-[12px] tabular-nums text-text-muted">{j.total > 0 ? formatBytes(j.total) : ''}</span>
                   <span className="text-[12px] text-text-muted">{relTime(j.updated_at)}</span>

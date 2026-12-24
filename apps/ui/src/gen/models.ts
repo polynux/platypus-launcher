@@ -781,6 +781,7 @@ export namespace types {
     kept: number;
     files: number;
     bytes: number;
+    skipped?: number;
   }
 
   export interface RunnerEnv {
@@ -804,6 +805,7 @@ export namespace types {
     bytes: number;
     size: number;
     unchanged?: boolean;
+    skipped?: number;
   }
 
   export interface SaveGate {

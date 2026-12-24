@@ -1194,7 +1194,7 @@ export function BackupTable({ game, onNotify, onCount, reloadKey, emptyText }: {
                   {formatDate(b.created_at, locale)} {formatClock(b.created_at * 1000, locale)}
                 </td>
                 <td className={TBL_CELL}>{b.trigger}</td>
-                <td className={TBL_NUM}>{b.files}</td>
+                <td className={TBL_NUM}>{b.skipped ? t('game:storeTab.savesLeftOut', { files: b.files, skipped: b.skipped }) : b.files}</td>
                 <td className={TBL_NUM}>{formatBytes(b.size)}</td>
                 <td className={TBL_CELL}>
                   {confirm?.id === b.id ? (

@@ -469,6 +469,7 @@
     "savesBackup": "Backup",
     "savesTrigger": "Trigger",
     "savesFiles": "Files",
+    "savesLeftOut": "{{files}} ({{skipped}} left out)",
     "savesSize": "Size",
     "compatSource": "Source",
     "compatNote": "Note",

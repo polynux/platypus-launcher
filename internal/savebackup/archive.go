@@ -57,6 +57,24 @@ func restoreRoot(label string, meta types.BackupMeta, ctx Context) (string, bool
 	return r, ok && r != ""
 }
 
+// restoreTarget is where a restore writes one file of a backup, or false when
+// it must not: outside the game's current roots, or over a symlink.
+func restoreTarget(mf types.SaveFile, meta types.BackupMeta, ctx Context) (string, bool) {
+	root, ok := restoreRoot(mf.Root, meta, ctx)
+	if !ok {
+		return "", false
+	}
+	abs := filepath.Join(root, mf.Path)
+	if err := checkInside(abs, ctx); err != nil {
+		return "", false
+	}
+	// Never follow a symlinked destination: refuse the file.
+	if st, err := os.Lstat(abs); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+		return "", false
+	}
+	return abs, true
+}
+
 // fileSHA256 hashes a file without reading it whole into memory.
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
@@ -90,7 +108,7 @@ func Enumerate(patterns []resolvedPattern, ctx Context) (files []Enumerated, ski
 		}
 		for _, m := range matches {
 			if err := checkInside(m, ctx); err != nil {
-				skipped++
+				skipped += skipOnce(m, seen)
 				continue
 			}
 			st, err := os.Lstat(m)
@@ -98,7 +116,7 @@ func Enumerate(patterns []resolvedPattern, ctx Context) (files []Enumerated, ski
 				continue
 			}
 			if st.Mode()&fs.ModeSymlink != 0 {
-				skipped++ // never follow symlinks
+				skipped += skipOnce(m, seen) // never follow symlinks
 				continue
 			}
 			if !st.Mode().IsRegular() {
@@ -110,7 +128,7 @@ func Enumerate(patterns []resolvedPattern, ctx Context) (files []Enumerated, ski
 					bytes += b
 					continue
 				}
-				skipped++
+				skipped += skipOnce(m, seen)
 				continue
 			}
 			key := rp.Root + "\x00" + relTo(m, ctx, rp)
@@ -140,11 +158,11 @@ type Enumerated struct {
 func walkDirInto(dir string, rp resolvedPattern, ctx Context, seen, resolved map[string]bool, files *[]Enumerated) (n, skipped int, bytes int64) {
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			skipped++
+			skipped += skipOnce(p, seen)
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			skipped++
+			skipped += skipOnce(p, seen)
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -154,12 +172,12 @@ func walkDirInto(dir string, rp resolvedPattern, ctx Context, seen, resolved map
 			return nil
 		}
 		if err := checkInside(p, ctx); err != nil {
-			skipped++
+			skipped += skipOnce(p, seen)
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil || !info.Mode().IsRegular() {
-			skipped++
+			skipped += skipOnce(p, seen)
 			return nil
 		}
 		rel := relTo(p, ctx, rp)
@@ -177,6 +195,17 @@ func walkDirInto(dir string, rp resolvedPattern, ctx Context, seen, resolved map
 		return nil
 	})
 	return n, skipped, bytes
+}
+
+// skipOnce counts a path left out: 1 the first time, 0 when an overlapping
+// pattern meets it again.
+func skipOnce(abs string, seen map[string]bool) int {
+	key := "skipped\x00" + abs
+	if seen[key] {
+		return 0
+	}
+	seen[key] = true
+	return 1
 }
 
 // resolvedKey reports whether abs resolves to an already-seen file, marking
@@ -281,11 +310,12 @@ const (
 // users/<login>) still resolve because the OS follows those while the walk
 // itself stays put (issue #60).
 func expandGlob(pattern string) ([]string, error) {
-	if !strings.ContainsAny(pattern, "*?[") {
-		if _, err := os.Lstat(pattern); err != nil {
-			return nil, nil
-		}
+	// A path on disk is itself, even when its name holds glob characters.
+	if _, err := os.Lstat(pattern); err == nil {
 		return []string{pattern}, nil
+	}
+	if !strings.ContainsAny(pattern, "*?[") {
+		return nil, nil
 	}
 	segs := strings.Split(filepath.Clean(pattern), string(filepath.Separator))
 	first := len(segs)
@@ -469,7 +499,7 @@ func WriteBackup(backupsRoot string, game types.Game, trigger string, files []En
 		return nil, total, err
 	}
 	id := strings.TrimSuffix(name, ".zip")
-	return &types.SaveBackup{ID: id, GameID: game.ID, CreatedAt: now.Unix(), Trigger: trigger, Files: len(metas), Bytes: total, Size: st.Size()}, total, nil
+	return &types.SaveBackup{ID: id, GameID: game.ID, CreatedAt: now.Unix(), Trigger: trigger, Files: len(metas), Bytes: total, Size: st.Size(), Skipped: skipped}, total, nil
 }
 
 // VersionForMeta is the backup metadata version.
@@ -522,7 +552,7 @@ func ListBackups(backupsRoot, gameID string) []types.SaveBackup {
 		out = append(out, types.SaveBackup{
 			ID: strings.TrimSuffix(e.Name(), ".zip"), GameID: gameID,
 			CreatedAt: meta.CreatedAt, Trigger: meta.Trigger,
-			Files: len(meta.Files), Bytes: meta.Bytes, Size: size,
+			Files: len(meta.Files), Bytes: meta.Bytes, Size: size, Skipped: meta.Skipped,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -593,8 +623,9 @@ func DedupeEqual(files []Enumerated, meta types.BackupMeta) bool {
 }
 
 // PruneOldest prunes oldest-first after a successful backup down to keep
-// versions, only Platypus-written zips, never the newest one.
-func PruneOldest(backupsRoot, gameID string, keep int) int {
+// versions, only Platypus-written zips, never the newest one nor spare: the
+// version a restore is about to read ("" when there is none).
+func PruneOldest(backupsRoot, gameID string, keep int, spare string) int {
 	if keep < 1 {
 		keep = 1
 	}
@@ -604,7 +635,11 @@ func PruneOldest(backupsRoot, gameID string, keep int) int {
 	}
 	// Never the newest one: even a keep of 0 keeps it.
 	pruned := 0
+	spare = strings.TrimSuffix(spare, ".zip")
 	for _, b := range list[keep:] {
+		if b.ID == spare {
+			continue
+		}
 		// list is newest-first; list[0] is newest and keep>=1, so the
 		// newest is never in this slice.
 		if os.Remove(filepath.Join(gameBackupDir(backupsRoot, gameID), b.ID+".zip")) == nil {
@@ -624,15 +659,16 @@ func PreviewRestore(backupsRoot, gameID, backupID string, ctx Context) (types.Re
 		return pv, meta, fmt.Errorf("unknown backup %q", backupID)
 	}
 	for _, f := range meta.Files {
-		root, ok := restoreRoot(f.Root, meta, ctx)
-		if !ok {
-			continue
-		}
 		// Zip-slip check on the stored relative path.
 		if !safeRel(f.Path) {
+			pv.Skipped++
 			continue
 		}
-		abs := filepath.Join(root, f.Path)
+		abs, ok := restoreTarget(f, meta, ctx)
+		if !ok {
+			pv.Skipped++
+			continue
+		}
 		sum, err := fileSHA256(abs)
 		if err != nil {
 			pv.Added++
@@ -651,15 +687,16 @@ func PreviewRestore(backupsRoot, gameID, backupID string, ctx Context) (types.Re
 
 // Restore writes a backup's files to disk. Only files in the backup are
 // written; extra files are never deleted. Zip-slip paths are refused. It
-// returns overwritten/added counts.
-func Restore(backupsRoot, gameID, backupID string, ctx Context) (overwritten, added int, err error) {
+// returns overwritten/added counts and how many files it left out, with
+// ErrNothingRestored when it placed none.
+func Restore(backupsRoot, gameID, backupID string, ctx Context) (overwritten, added, skipped int, err error) {
 	zipPath, ok := backupZip(backupsRoot, gameID, backupID)
 	if !ok {
-		return 0, 0, fmt.Errorf("unknown backup %q", backupID)
+		return 0, 0, 0, fmt.Errorf("unknown backup %q", backupID)
 	}
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	defer zr.Close()
 	var meta types.BackupMeta
@@ -671,29 +708,21 @@ func Restore(backupsRoot, gameID, backupID string, ctx Context) (overwritten, ad
 		}
 		rc, err := f.Open()
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		derr := json.NewDecoder(rc).Decode(&meta)
 		rc.Close()
 		if derr != nil {
-			return 0, 0, derr
+			return 0, 0, 0, derr
 		}
 	}
 	for _, mf := range meta.Files {
 		if !safeRel(mf.Path) {
-			return overwritten, added, fmt.Errorf("backup holds an unsafe path; restore refused")
+			return overwritten, added, skipped, fmt.Errorf("backup holds an unsafe path; restore refused")
 		}
-		root, ok := restoreRoot(mf.Root, meta, ctx)
+		abs, ok := restoreTarget(mf, meta, ctx)
 		if !ok {
-			continue
-		}
-		abs := filepath.Join(root, mf.Path)
-		if err := checkInside(abs, ctx); err != nil {
-			continue
-		}
-		// Never follow a symlinked destination: refuse the file.
-		st, statErr := os.Lstat(abs)
-		if statErr == nil && st.Mode()&fs.ModeSymlink != 0 {
+			skipped++
 			continue
 		}
 		entry, ok := entries[filepath.ToSlash(filepath.Join(mf.Root, mf.Path))]
@@ -701,13 +730,15 @@ func Restore(backupsRoot, gameID, backupID string, ctx Context) (overwritten, ad
 			entry, ok = entries[filepath.Join(mf.Root, mf.Path)]
 		}
 		if !ok {
+			skipped++
 			continue
 		}
+		_, statErr := os.Lstat(abs)
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			return overwritten, added, err
+			return overwritten, added, skipped, err
 		}
 		if err := extractTo(entry, abs); err != nil {
-			return overwritten, added, err
+			return overwritten, added, skipped, err
 		}
 		if statErr == nil {
 			overwritten++
@@ -716,7 +747,10 @@ func Restore(backupsRoot, gameID, backupID string, ctx Context) (overwritten, ad
 		}
 		_ = os.Chtimes(abs, time.Now(), time.Unix(mf.Mtime, 0))
 	}
-	return overwritten, added, nil
+	if overwritten+added == 0 {
+		return 0, 0, skipped, ErrNothingRestored
+	}
+	return overwritten, added, skipped, nil
 }
 
 // extractTo streams one zip entry to path through a temporary file and a

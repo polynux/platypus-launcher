@@ -55,7 +55,27 @@ export function friendlyCoreError(
   if (m && m.index !== undefined && lower(m[0])) {
     return { text: t('downloads:atlas.failedSafetyCheck'), at: m.index };
   }
+  m = text.match(/nothing was restored: none of this backup's files/);
+  if (m && m.index !== undefined) {
+    return { text: t('downloads:atlas.failedNothingRestored'), at: m.index };
+  }
+  m = text.match(/nothing was backed up: all (\d+) save files/);
+  if (m && m.index !== undefined) {
+    return { text: t('downloads:atlas.failedNothingBackedUp', { count: Number(m[1]) }), at: m.index };
+  }
   return null;
+}
+
+/** What a save backup or restore left out, from a job's `leftover` note
+ *  (internal/app/app_backups.go) as a translated sentence; null for any other
+ *  leftover. */
+export function saveSkippedNote(
+  leftover: string | null | undefined,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string | null {
+  const m = (leftover ?? '').match(/^the (backup|restore) left out (\d+) /);
+  if (!m) return null;
+  return t(m[1] === 'backup' ? 'downloads:atlas.backupLeftOut' : 'downloads:atlas.restoreLeftOut', { count: Number(m[2]) });
 }
 
 /** An error toast's title and optional raw description (audit F4, pure for
