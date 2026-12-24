@@ -270,6 +270,13 @@ func stage1Notify(method string, p params) {
 	}
 }
 
+// s1Running says whether a hidden run is still up.
+func s1Running() bool {
+	s1.Lock()
+	defer s1.Unlock()
+	return len(s1.runs) > 0
+}
+
 func s1Find(id string) *s1Run {
 	s1.Lock()
 	defer s1.Unlock()

@@ -86,6 +86,14 @@ func scanProcesses() []proc {
 	return procs
 }
 
+// forgetProcesses makes the next scan a fresh one: a start must not be
+// refused for a client that quit a moment ago.
+func forgetProcesses() {
+	procMu.Lock()
+	procAt = time.Time{}
+	procMu.Unlock()
+}
+
 // prefixForms is every path a process's WINEPREFIX may name this prefix
 // by: the prefix and its pfx/ (umu and Proton run Wine there; in a
 // Platypus-made prefix pfx is a symlink to the prefix itself), lexically

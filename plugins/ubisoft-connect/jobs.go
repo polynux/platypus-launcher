@@ -136,12 +136,18 @@ func startClientCommand(p params, action string) (any, error) {
 	if action == "uninstall" && installDir(prefix, app) == "" {
 		return nil, errorf(-32000, app+" is not installed in Ubisoft Connect")
 	}
-	if action != "update" && stage1Start(prefix, action+" of "+app) {
-		s1AddJob(string(jobID), p["jobId"], app, action, prefix)
-		return clientRunAnswer{
-			ClientRun:          clientRun{Exe: upcExeWindows, Args: stage1Args, Isolation: stage1Isolation()},
-			ClientOwnsLocation: true,
-		}, nil
+	if action != "update" {
+		stage1, err := stage1Start(prefix, action+" of "+app)
+		if err != nil {
+			return nil, err
+		}
+		if stage1 {
+			s1AddJob(string(jobID), p["jobId"], app, action, prefix)
+			return clientRunAnswer{
+				ClientRun:          clientRun{Exe: upcExeWindows, Args: stage1Args, Isolation: stage1Isolation()},
+				ClientOwnsLocation: true,
+			}, nil
+		}
 	}
 	// Snapshot the state and register the cancel before answering, so the
 	// watch only ends on a change from this answer on and a cancel can

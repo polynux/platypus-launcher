@@ -9,6 +9,7 @@ package main_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -757,6 +758,58 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		fc.waitSend("MessageShutdown")
 		waitFor(t, "the core to stop the client", 5*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
 	})
+}
+
+// While the client still runs, a start is refused with what to do about it:
+// quit the visible one, wait for the last hidden run. Never the catalogue
+// error of the visible path (the client's caches are encrypted here), and
+// never a second client.
+func TestStage1ClientStillRuns(t *testing.T) {
+	sess, fc, prefix := stage1Start(t, nil)
+	if err := sess.Notify("locale.changed", map[string]string{"locale": "fr-FR"}); err != nil {
+		t.Fatal(err)
+	}
+	encryptCaches(t, sess, prefix)
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	cmd := exec.Command("bash", "-c", "exec -a upc.exe sleep 30")
+	cmd.Env = append(os.Environ(), "WINEPREFIX="+prefix)
+	if err := cmd.Start(); err != nil {
+		t.Skipf("can't spawn the fake client: %v", err)
+	}
+	quit := func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }
+	t.Cleanup(quit)
+	time.Sleep(200 * time.Millisecond) // bash becomes the client
+	refused := func(want string) {
+		t.Helper()
+		for method, params := range map[string]map[string]any{
+			"game.launchSpec": {"id": "635"},
+			"game.install":    {"id": "111", "jobId": "open-1"},
+			"game.uninstall":  {"id": "635", "jobId": "open-2"},
+		} {
+			var raw json.RawMessage
+			if err := sess.Call(method, params, &raw); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s = %s, %v; want an error with %q", method, raw, err, want)
+			}
+		}
+	}
+	refused("Ubisoft Connect est ouvert : quittez-le")
+
+	fc.state("r1", "started", "") // a hidden run, not over yet
+	waitFor(t, "the hidden run", 5*time.Second, func() bool {
+		return strings.Contains(strings.Join(fc.logs(), "\n"), "stage 1 run r1")
+	})
+	refused("termine encore sa session précédente")
+	fc.state("r1", "closed", "")
+
+	// Gone: the next start runs, with no stale process list in the way.
+	quit()
+	var spec struct {
+		Exe string `json:"exe"`
+	}
+	call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, &spec)
+	if spec.Exe != upcExe {
+		t.Fatalf("launch spec = %+v, want the isolated upc.exe", spec)
+	}
 }
 
 // The core's launch time is taken once its run started, which can be well

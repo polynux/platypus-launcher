@@ -134,15 +134,21 @@ func launchSpec(p params) (any, error) {
 		return nil, errorf(-32000, app+" is not installed in Ubisoft Connect")
 	}
 	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect", Prefix: "client", StartTimeout: startTimeout}
-	preview := p.truthy("preview")
-	if (preview && stage1Why(prefix) == "") || (!preview && stage1Start(prefix, "launch of "+app)) {
-		ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
-		if !preview {
-			s1AddLaunch(app, prefix)
+	if p.truthy("preview") {
+		if stage1Why(prefix) == "" {
+			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
+			return ans, nil
 		}
-		return ans, nil
-	}
-	if !preview {
+	} else {
+		stage1, err := stage1Start(prefix, "launch of "+app)
+		if err != nil {
+			return nil, err
+		}
+		if stage1 {
+			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
+			s1AddLaunch(app, prefix)
+			return ans, nil
+		}
 		s1ForgetLaunch(app)
 	}
 	exe := gameExeName(prefix, app)

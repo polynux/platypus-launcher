@@ -133,8 +133,9 @@ with no DevTools flag and logs one line saying why, when: the core speaks
 below 1.26; `unshare` or `pasta` is missing or unprivileged user namespaces
 are off (the plugin mirrors the core's check from PATH and sysctls: it can't
 ask the core, and the core's own check stays authoritative); `upc.exe` or
-`user.reg` is missing; the client already runs; a wineserver still runs; or
-the registry can't be written. `game.update` always takes the visible path
+`user.reg` is missing; or the registry can't be written. A client that still
+runs refuses the start instead, with a message: quit the visible one, or wait
+for the last hidden run (or a lingering wineserver) to finish. `game.update` always takes the visible path
 (no bridge flow for it is verified yet).
 
 Bridge payloads carry tickets, session ids and emails: the observer passes

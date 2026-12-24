@@ -145,17 +145,22 @@ func stage1Why(prefix string) string {
 
 // stage1Start says whether this start runs stage 1, readying the prefix
 // for it. When it can't, the start keeps today's visible uplay:// command
-// with no DevTools flag, and one log line says why.
-func stage1Start(prefix, what string) bool {
+// with no DevTools flag, and one log line says why. A client that still
+// runs refuses the start instead (busy): the user has to quit it, or wait.
+func stage1Start(prefix, what string) (bool, error) {
 	why := stage1Why(prefix)
 	if why == "" {
-		why = prepareStage1(prefix)
+		var busy error
+		if why, busy = prepareStage1(prefix); busy != nil {
+			logf("info", "stage 1: the "+what+" waits for the client to quit ("+why+")")
+			return false, busy
+		}
 	}
 	if why != "" {
 		logf("info", "stage 1 off for the "+what+" ("+why+"): using Ubisoft Connect's visible client")
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
 // dxvkDLLs are the d3d DLLs DXVK replaces.
@@ -222,28 +227,35 @@ const hookWineserverGrace = "PLATYPUS_UBISOFT_WINESERVER_GRACE"
 // prepareStage1 readies the prefix for one stage-1 start, while the client
 // isn't running: the per-exe registry settings (required) and the
 // realigned libcef (best effort: without it the client only uses more
-// memory). It returns why stage 1 can't run this time, or "".
-func prepareStage1(prefix string) string {
+// memory). It returns why stage 1 can't run this time, or "", and the
+// user's message when that is a client still running: the visible one, or
+// the last hidden run (syncing saves), whose end takes a moment.
+func prepareStage1(prefix string) (why string, busy error) {
+	finishing := errorf(-32000, tr("client_finishing"))
+	forgetProcesses()
 	if clientRunning(prefix) {
-		return "Ubisoft Connect is already running in the prefix"
+		if s1Running() {
+			return "the last hidden run is still ending", finishing
+		}
+		return "Ubisoft Connect is already running in the prefix", errorf(-32000, tr("client_open"))
 	}
 	wine := winePrefixDir(prefix)
 	deadline := time.Now().Add(seconds(envSeconds(hookWineserverGrace, 5)))
 	for {
 		running, err := wineserverRunning(wine)
 		if err != nil {
-			return "can't tell whether a wineserver runs: " + err.Error()
+			return "can't tell whether a wineserver runs: " + err.Error(), nil
 		}
 		if !running {
 			break
 		}
 		if time.Now().After(deadline) {
-			return "a wineserver still runs for the prefix"
+			return "a wineserver still runs for the prefix", finishing
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	if changed, err := applyRegSettings(wine, stage1Settings()); err != nil {
-		return "can't set the client's Wine settings: " + err.Error()
+		return "can't set the client's Wine settings: " + err.Error(), nil
 	} else if changed {
 		logf("info", "stage 1: client Wine settings written to user.reg")
 	}
@@ -254,10 +266,10 @@ func prepareStage1(prefix string) string {
 	// the client since the checks above.
 	if running, err := wineserverRunning(wine); err != nil {
 		logf("warning", "stage 1: libcef left as is, can't tell whether a wineserver runs: "+err.Error())
-		return ""
+		return "", nil
 	} else if running || clientRunning(prefix) {
 		logf("warning", "stage 1: libcef left as is, the client's prefix is in use")
-		return ""
+		return "", nil
 	}
 	dir := pyDir(upcPath(prefix))
 	if what, err := prepareLibcef(dir); err != nil {
@@ -265,5 +277,5 @@ func prepareStage1(prefix string) string {
 	} else {
 		logf("info", "stage 1: "+what)
 	}
-	return ""
+	return "", nil
 }
