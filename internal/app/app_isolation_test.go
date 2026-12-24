@@ -266,6 +266,10 @@ func TestIsolatedLaunchWhosePluginDies(t *testing.T) {
 	waitSessionState(t, e, game.ID, "running")
 	_ = e.a.plugins.Call(context.Background(), "echo", "crash", nil, nil)
 	setStatus("idle")
+	// The open window hears it, not only the next one to ask.
+	if ev := waitSessionState(t, e, game.ID, "running"); !strings.Contains(ev.Message, "Echo's plugin stopped") {
+		t.Fatalf("running = %+v, want what the plugin's death means", ev)
+	}
 	time.Sleep(5 * time.Second) // past two status polls
 	if syscall.Kill(run.Process.Pid, 0) != nil || !e.a.isRunning(game.ID) {
 		t.Fatal("the plugin's death ended a running game")

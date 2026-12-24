@@ -574,7 +574,8 @@ export function AppContent() {
         if (isLiveState(e.state)) {
           setSessionFailures((prev) => { const { [e.game_id]: _, ...rest } = prev; return rest; });
           setSessions((prev) => ({ ...prev, [e.game_id]: e }));
-          if (e.state === 'running') {
+          // A message on a game known to run is news about it, not a start.
+          if (e.state === 'running' && !(e.message && sessionStart.current[e.game_id] !== undefined)) {
             sessionStart.current[e.game_id] = Date.now();
             if (!isListDetail) notify(t('game:nowRunning', { title }), 'busy');
             log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStarted', { title }), meta: e.pid ? t('activity:log.sessionPid', { pid: e.pid }) : undefined });

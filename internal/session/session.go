@@ -75,6 +75,8 @@ type entry struct {
 	state          string
 	pid            int
 	message        string
+	note           string // see Note
+	noteTold       bool
 	clientStatus   *types.ClientStatus
 	clientStatusFn func(time.Time) (*types.ClientStatus, error)
 	// clientNotices is whether the client's status reaches the UI (issue
@@ -209,7 +211,7 @@ func (t *Tracker) setRunning(gameID string, pid int) (stopping bool) {
 			return true
 		}
 		e.state = "running"
-		e.message = ""
+		e.message = e.note
 	}
 	return false
 }
@@ -223,10 +225,30 @@ func (t *Tracker) setMessage(gameID, message string) {
 	}
 }
 
-// Note leaves message on a tracked game for Snapshot, which the UI reads
-// again when its window gets the focus. No event: a second "running" would
-// read as another start.
-func (t *Tracker) Note(gameID, message string) { t.setMessage(gameID, message) }
+// Note leaves message on a game a store client runs, or is about to, for as
+// long as it runs. WatchClient tells it with a second "running" event: the
+// message it carries, which a start never does, says it is no other start.
+func (t *Tracker) Note(gameID, message string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if e, ok := t.active[gameID]; ok {
+		e.note = message
+		if e.state == "running" {
+			e.message = message
+		}
+	}
+}
+
+// takeNote is a running game's note, once, or "".
+func (t *Tracker) takeNote(e *entry) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if e.note == "" || e.noteTold || e.stopping {
+		return ""
+	}
+	e.noteTold = true
+	return e.note
+}
 
 // WithClientStatus polls a store-neutral status source while a client launch is pending.
 func WithClientStatus(status func(time.Time) (*types.ClientStatus, error)) StartOption {
@@ -381,6 +403,9 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			t.emit(types.SessionEvent{GameID: gameID, State: "running", PID: pid})
 		}
 		for find() != 0 {
+			if note := t.takeNote(e); note != "" {
+				t.emit(types.SessionEvent{GameID: gameID, State: "running", PID: pid, Message: note})
+			}
 			time.Sleep(pollEvery)
 		}
 		stoppedByUser := t.userStopped(e)

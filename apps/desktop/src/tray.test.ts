@@ -54,6 +54,13 @@ test('the first start hides, the second start while hidden does nothing', () => 
   assert.equal(s.onSessionEnd('g2'), true);
 });
 
+test('news about a running game never hides the window again', () => {
+  const s = new TrayState();
+  s.settingOn = true;
+  assert.equal(s.onSessionEvent('g1', 'Doom', 'running'), 'hide');
+  assert.equal(s.onSessionEvent('g1', 'Doom', 'running'), 'none');
+});
+
 test('nothing hides when the switch is off, games are still tracked', () => {
   const s = new TrayState();
   s.settingOn = false;

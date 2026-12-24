@@ -109,7 +109,9 @@ export class TrayState {
   onSessionEvent(gameId: string, title: string, state: string): TrayWindowAction {
     if (!gameId) return 'none';
     if (isRunningState(state)) {
-      if (!this.running.has(gameId)) this.running.set(gameId, title || gameId);
+      // A game already running only tells something new about itself.
+      if (this.running.has(gameId)) return 'none';
+      this.running.set(gameId, title || gameId);
       // Only the transition from "nothing runs" to "a game runs" hides: a
       // second game's start while hidden must not re-hide (flicker) or
       // re-minimize (taskbar flash) the window.

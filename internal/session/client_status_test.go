@@ -184,3 +184,46 @@ func TestSnapshotKeepsClientStatusWhenNoticesOn(t *testing.T) {
 		}
 	}
 }
+
+// A note reaches the UI as one "running" event after the start's, whenever it
+// was left: just before the game was found, or while it runs. It stays for
+// late subscribers.
+func TestNoteReachesTheRunningGame(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		rec := newRecorder()
+		tr := NewTracker(rec.emit)
+		tr.pollEvery = 10 * time.Millisecond
+		var pid atomic.Int32
+		if !tr.WatchClient("noted", "Echo", func() int { return int(pid.Load()) }, time.Minute) {
+			t.Fatal("WatchClient refused launch")
+		}
+		if early {
+			tr.Note("noted", "press Stop")
+		}
+		pid.Store(322170)
+		if ev := rec.waitState(t, "running", 5*time.Second); ev.Message != "" {
+			t.Fatalf("early %v: the start says %q", early, ev.Message)
+		}
+		if !early {
+			tr.Note("noted", "press Stop")
+		}
+		if ev := rec.waitState(t, "running", 5*time.Second); ev.Message != "press Stop" || ev.PID != 322170 {
+			t.Fatalf("early %v: running = %+v, want the note", early, ev)
+		}
+		if live := tr.Snapshot(); len(live) != 1 || live[0].Message != "press Stop" {
+			t.Fatalf("early %v: sessions = %+v, want the note kept", early, live)
+		}
+		pid.Store(0)
+		for stopped := false; !stopped; {
+			select {
+			case ev := <-rec.ch:
+				if ev.State == "running" {
+					t.Fatalf("early %v: the note was told twice", early)
+				}
+				stopped = ev.State == "stopped"
+			case <-time.After(10 * time.Second):
+				t.Fatal("the game never stopped")
+			}
+		}
+	}
+}
