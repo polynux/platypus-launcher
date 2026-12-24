@@ -27,7 +27,7 @@ interface GeneralProps extends Props {
   onDirty?: (dirty: boolean) => void;
   /** Inside a tab of the game settings: no title row or close button of its own. */
   embedded?: boolean;
-  /** The game's executable changed (or its bit did): the library should reload. */
+  /** The core changed the game (its executable or bit, a preset's settings): the library should reload. */
   onChanged?: () => void;
 }
 
@@ -455,7 +455,7 @@ export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDi
                   game={game}
                   current={current}
                   dirty={dirty}
-                  onApplied={(saved) => applySaved({ ...game.settings, ...saved })}
+                  onApplied={(saved) => { applySaved({ ...game.settings, ...saved }); onChanged?.(); }}
                 />
               </div>
             )}
