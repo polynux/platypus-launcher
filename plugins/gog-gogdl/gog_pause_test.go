@@ -197,3 +197,45 @@ func TestGogDiscardRejectsBadJobIDs(t *testing.T) {
 		}
 	}
 }
+
+// A game that landed in the same folder after the cancel belongs to someone
+// else (another store, the user): neither a discard nor a resume claims it.
+func TestGogDiscardKeepsAGameInstalledAfterTheCancel(t *testing.T) {
+	slowGogdl(t)
+	m, q, store, folder := setup(t)
+	login(t, m)
+	game := firstGame(t, store)
+	other := func(name string) string {
+		p := filepath.Join(folder, name, "game.exe")
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+		return p
+	}
+	j, _ := q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, folder)
+	waitFor(t, q, j.ID, started, "first progress")
+	if err := q.Cancel(context.Background(), j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, q, j.ID, inState(jobs.StateCanceled), "canceled")
+	time.Sleep(time.Second) // gogdl stops
+	first := other("Installed After Cancel")
+	if err := q.Resume(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, q, j.ID, started, "progress after resume")
+	if err := q.Cancel(context.Background(), j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, q, j.ID, inState(jobs.StateCanceled), "canceled again")
+	time.Sleep(time.Second)
+	second := other("Installed Before Discard")
+	if err := q.Discard(context.Background(), j.ID); err != nil {
+		t.Fatalf("discard: %v", err)
+	}
+	if !exists(first) || !exists(second) {
+		t.Fatalf("the discard deleted another game (before the resume: kept %v, before the discard: kept %v)", exists(first), exists(second))
+	}
+	if exists(filepath.Join(folder, "SuperGame")) {
+		t.Fatal("the partial folder is still there")
+	}
+}

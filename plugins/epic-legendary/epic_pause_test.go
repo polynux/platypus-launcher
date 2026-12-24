@@ -159,3 +159,45 @@ func TestEpicDiscardRejectsBadJobIDs(t *testing.T) {
 		}
 	}
 }
+
+// A game that landed in the same folder after the cancel belongs to someone
+// else (another store, the user): neither a discard nor a resume claims it.
+func TestEpicDiscardKeepsAGameInstalledAfterTheCancel(t *testing.T) {
+	slowLegendary(t)
+	e := setup(t)
+	e.login(t)
+	game := e.library(t)["Goose"]
+	other := func(name string) string {
+		p := filepath.Join(e.folder, name, "game.exe")
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+		return p
+	}
+	j, _ := e.q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, e.folder)
+	waitFor(t, e.q, j.ID, started, "first progress")
+	if err := e.q.Cancel(context.Background(), j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, e.q, j.ID, inState(jobs.StateCanceled), "canceled")
+	time.Sleep(time.Second) // legendary stops
+	first := other("Installed After Cancel")
+	if err := e.q.Resume(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, e.q, j.ID, started, "progress after resume")
+	if err := e.q.Cancel(context.Background(), j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, e.q, j.ID, inState(jobs.StateCanceled), "canceled again")
+	time.Sleep(time.Second)
+	second := other("Installed Before Discard")
+	if err := e.q.Discard(context.Background(), j.ID); err != nil {
+		t.Fatalf("discard: %v", err)
+	}
+	if !exists(first) || !exists(second) {
+		t.Fatalf("the discard deleted another game (before the resume: kept %v, before the discard: kept %v)", exists(first), exists(second))
+	}
+	if exists(filepath.Join(e.folder, "UntitledGooseGame")) {
+		t.Fatal("the partial folder is still there")
+	}
+}
