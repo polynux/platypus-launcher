@@ -25,6 +25,7 @@ func TestRedeemSlowLogonNeverSendsTheCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout := os.Stdout
+	t.Cleanup(func() { os.Stdout = stdout; w.Close(); r.Close() })
 	os.Stdout = w
 	start := time.Now()
 	err = runRedeem(context.Background(), request{RefreshToken: testToken(testSelfID), Key: "FAKE-CODE"})
@@ -76,6 +77,7 @@ func TestRedeemVerdict(t *testing.T) {
 		{"failed header, pending receipt", nil, failed(2, reply(0, 22)), "unconfirmed"},
 		{"timeout header, refusal", nil, failed(16, reply(14, 2)), "unconfirmed"},
 		{"login header, pending receipt", nil, failed(27, reply(0, 22)), "unconfirmed"},
+		{"rate limit header, bought receipt", nil, failed(84, reply(0, 1)), "unconfirmed"},
 		{"rate limit header", nil, failed(84, nil), "refused"},
 		{"failed header, refusal", nil, failed(2, reply(15, 2)), "refused"},
 	}

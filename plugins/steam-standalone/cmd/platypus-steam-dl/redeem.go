@@ -73,9 +73,10 @@ func runRedeem(ctx context.Context, req request) error {
 
 // redeemVerdict reads the reply: "granted" with the titles, "refused" with
 // Steam's EPurchaseResultDetail (and its own message, when it sends one), or
-// "unconfirmed" when the code may have been used up: no clear refusal, or a
-// receipt that says pending, timed out or bought next to one. Steam can send the refusal
-// under a failed reply header, so the body counts first.
+// "unconfirmed" when the code may have been used up. Steam can send a refusal
+// under a failed reply header, so a detail in the body wins over a login or
+// rate-limit header. A timeout, or a receipt that says pending or bought next
+// to a refusal, stays unconfirmed.
 func redeemVerdict(body []byte, callError error) (map[string]any, error) {
 	eresult := eresultOK
 	if callError != nil {
