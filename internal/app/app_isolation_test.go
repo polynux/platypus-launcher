@@ -20,6 +20,8 @@ import (
 	"platypus/internal/clientns"
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
+	"platypus/internal/stores"
+	"platypus/internal/types"
 )
 
 // wineClientIsolationManifest is wineClientManifest speaking protocol 1.26:
@@ -153,28 +155,9 @@ func TestIsolatedLaunchFollowsTheClient(t *testing.T) {
 	setStatus("updating")
 	e := isolationEnv(t, wineClientIsolationManifest,
 		map[string]string{"ECHO_NO_FIND": "1", "ECHO_CLIENT_STATUS_FILE": status}, nil, &checks)
-	runs := make(chan *exec.Cmd, 2)
-	e.a.isolatedStart = func(cmd *exec.Cmd, _ clientns.Options) (*clientns.Box, error) {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		if err := cmd.Start(); err != nil {
-			return nil, err
-		}
-		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
-		runs <- cmd
-		return &clientns.Box{Cmd: cmd}, nil
-	}
+	runs := directRuns(t, e, "")
 	setupEchoClient(t, e)
 	game := wineGame()
-	gone := func(pid int) bool {
-		deadline := time.Now().Add(15 * time.Second)
-		for time.Now().Before(deadline) {
-			if syscall.Kill(pid, 0) != nil {
-				return true
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		return false
-	}
 
 	if _, err := e.a.LaunchGame(game); err != nil {
 		t.Fatalf("LaunchGame: %v", err)
@@ -209,6 +192,174 @@ func TestIsolatedLaunchFollowsTheClient(t *testing.T) {
 	waitSessionState(t, e, game.ID, "stopped")
 	if syscall.Kill(run.Process.Pid, 0) != nil {
 		t.Fatal("the game's end killed the client run")
+	}
+}
+
+// directRuns starts e's isolated client runs with no namespace, each as its
+// own process group (script instead of the client's command when set), and
+// hands them over.
+func directRuns(t *testing.T, e *fixturesEnv, script string) <-chan *exec.Cmd {
+	t.Helper()
+	runs := make(chan *exec.Cmd, 4)
+	e.a.isolatedStart = func(cmd *exec.Cmd, _ clientns.Options) (*clientns.Box, error) {
+		if script != "" {
+			cmd = exec.Command("sh", "-c", script)
+		}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+		runs <- cmd
+		return &clientns.Box{Cmd: cmd}, nil
+	}
+	return runs
+}
+
+// gone waits for a process to end and be reaped.
+func gone(pid int) bool {
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if syscall.Kill(pid, 0) != nil {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
+// A plugin that dies during a launch takes the client run with it: nothing
+// else would ask the client to quit. Under a running game the run stays,
+// whatever the plugin's next process says, until the user stops it.
+func TestIsolatedLaunchWhosePluginDies(t *testing.T) {
+	var checks atomic.Int32
+	status := filepath.Join(t.TempDir(), "status")
+	setStatus := func(s string) {
+		if err := os.WriteFile(status, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setStatus("updating")
+	e := isolationEnv(t, wineClientIsolationManifest,
+		map[string]string{"ECHO_NO_FIND": "1", "ECHO_CLIENT_STATUS_FILE": status}, nil, &checks)
+	runs := directRuns(t, e, "")
+	setupEchoClient(t, e)
+	game := wineGame()
+
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	run := <-runs
+	waitSessionState(t, e, game.ID, "starting")
+	_ = e.a.plugins.Call(context.Background(), "echo", "crash", nil, nil)
+	waitSessionState(t, e, game.ID, "failed")
+	if !gone(run.Process.Pid) {
+		t.Fatal("the dead plugin's client run is still alive")
+	}
+
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("second LaunchGame: %v", err)
+	}
+	run = <-runs
+	setStatus("running")
+	waitSessionState(t, e, game.ID, "running")
+	_ = e.a.plugins.Call(context.Background(), "echo", "crash", nil, nil)
+	setStatus("idle")
+	time.Sleep(5 * time.Second) // past two status polls
+	if syscall.Kill(run.Process.Pid, 0) != nil || !e.a.isRunning(game.ID) {
+		t.Fatal("the plugin's death ended a running game")
+	}
+	if err := e.a.StopGame(game.ID); err != nil {
+		t.Fatalf("StopGame: %v", err)
+	}
+	waitSessionState(t, e, game.ID, "stopped")
+	if !gone(run.Process.Pid) {
+		t.Fatal("Stop left the client run alive")
+	}
+}
+
+// Every status question of an isolated launch counts from before its run
+// started: a namespace slow to start doesn't make the plugin's answer look
+// older than the launch.
+func TestIsolatedLaunchAsksSinceItsStart(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest, nil, nil, &checks)
+	bridgeSeen(t, e) // starts echo
+	runs := directRuns(t, e, "sleep 1")
+	start := e.a.isolatedStart
+	var began time.Time
+	e.a.isolatedStart = func(cmd *exec.Cmd, o clientns.Options) (*clientns.Box, error) {
+		began = time.Now()
+		time.Sleep(200 * time.Millisecond)
+		return start(cmd, o)
+	}
+	var mu sync.Mutex
+	var asked []time.Time
+	game := wineGame()
+	_, err := e.a.startClient(game, exec.Command("true"), &stores.ClientLaunch{
+		Client: "Echo client",
+		Wine:   &stores.WineClientLaunch{Isolation: &stores.Isolation{Bridge: &clientns.Bridge{Port: 9222, Target: "https://client.example/"}}},
+		ClientStatus: func(since time.Time) (*types.ClientStatus, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			asked = append(asked, since)
+			return &types.ClientStatus{State: "idle", Label: "Sign in again."}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("startClient: %v", err)
+	}
+	<-runs
+	if ev := waitSessionState(t, e, game.ID, "failed"); ev.Message != "Sign in again." {
+		t.Fatalf("failed = %+v, want the plugin's reason", ev)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, since := range asked {
+		if since.After(began) {
+			t.Fatalf("the plugin was asked since %v, after the run began at %v", since, began)
+		}
+	}
+}
+
+// A run its plugin stopped (client.bridgeStop) exits like any stopped one,
+// 143: the job waits for the plugin's own word on it, and fails when none
+// comes.
+func TestJobOutlivesTheRunItsPluginStopped(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest,
+		map[string]string{"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_HOLD": "1"}, nil, &checks)
+	runs := directRuns(t, e, "trap 'exit 143' TERM; sleep 30 & wait")
+	setupEchoClient(t, e)
+	stopped := func(callID string) types.Job {
+		t.Helper()
+		j, err := e.a.InstallGame(tinyInstallGame())
+		if err != nil {
+			t.Fatalf("InstallGame: %v", err)
+		}
+		run := <-runs
+		time.Sleep(200 * time.Millisecond) // the shell sets its trap
+		e.a.bridgeRequest("echo", "client.bridgeStop", json.RawMessage(`{"callId":"`+callID+`"}`))
+		if !gone(run.Process.Pid) {
+			t.Fatal("client.bridgeStop left the run alive")
+		}
+		return j
+	}
+
+	j := stopped("s1")
+	time.Sleep(500 * time.Millisecond)
+	if got := jobNow(e, j.ID); got.State != jobs.StateRunning {
+		t.Fatalf("after the plugin stopped its run: %s %q, want a running job", got.State, got.Error)
+	}
+	e.a.pluginNotify("echo", "job.failed", json.RawMessage(`{"jobId":"`+j.ID+`","error":"sign in again"}`))
+	if got := e.waitJob(t, j.ID, jobs.StateFailed); got.Error != "sign in again" {
+		t.Fatalf("job error = %q, want the plugin's", got.Error)
+	}
+
+	e.a.pluginEndWait = 300 * time.Millisecond
+	j = stopped("s2")
+	if got := e.waitJob(t, j.ID, jobs.StateFailed); !strings.Contains(got.Error, "never ended the install") {
+		t.Fatalf("job error = %q, want the silent plugin named", got.Error)
 	}
 }
 

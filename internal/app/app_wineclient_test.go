@@ -130,6 +130,7 @@ func wineClientEnvWith(t *testing.T, env map[string]string, manifest string) *fi
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: st,
 		Home: root, Env: merged,
 		OnNotify: a.pluginNotify,
+		OnExit:   func(id string, _ error) { a.failClientRuns(id) },
 	})
 	t.Cleanup(a.plugins.Shutdown)
 	installEchoApp(t, pluginsDir)

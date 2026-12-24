@@ -94,6 +94,8 @@ type App struct {
 	// isolatedStart starts an isolated client run: clientns.Start when nil.
 	// Tests that must not create namespaces run the command directly.
 	isolatedStart func(*exec.Cmd, clientns.Options) (*clientns.Box, error)
+	// pluginEndWait overrides the pluginEndWait constant (tests).
+	pluginEndWait time.Duration
 	// wineMu guards wineSessions: game ids running through a wine client, by
 	// source, so SetupClient refuses while the client runs (issue #191).
 	wineMu       sync.Mutex
@@ -1539,7 +1541,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	// An isolated run reports its game from when it started: its namespace
 	// can take seconds to come up.
 	asked := time.Now()
-	started, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
+	started, run, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
 	if err != nil {
 		return failed(fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err))
 	}
@@ -1549,19 +1551,29 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		close(exited)
 	}()
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
+	status := cl.ClientStatus
+	stop := func(bool) {}
 	if find == nil {
 		// An isolated client run reports its game over its bridge (protocol
 		// 1.26): the game runs while the run lasts and the plugin says
 		// "running", and stopping it ends the run (its namespace takes the
 		// game down). The run is the client: its exit clears the note.
-		find = clientRunFind(started, exited, asked, cl.ClientStatus)
-		opts = append(opts, session.WithClientRun(exited, func(force bool) {
+		stop = func(force bool) {
+			select {
+			case <-exited:
+				return // reaped: its pid may be another process's by now
+			default:
+			}
 			grace := isolatedStopGrace
 			if force {
 				grace = 0
 			}
 			killProcessTreeAfter(started, grace)
-		}))
+		}
+		run.launch(stop)
+		status = func(time.Time) (*types.ClientStatus, error) { return cl.ClientStatus(asked) }
+		find = clientRunFind(run, started, exited, status)
+		opts = append(opts, session.WithClientRun(exited, stop))
 		go func() {
 			<-exited
 			a.clearWineSession(game.ID)
@@ -1570,10 +1582,11 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	// The status is always polled: it is what keeps a client that updates or
 	// compiles shaders from being called a failed launch. "Store client
 	// notices" off only hides it from the user (issue #149).
-	if cl.ClientStatus != nil {
-		opts = append(opts, session.WithClientStatus(cl.ClientStatus), session.WithClientNotices(a.settings == nil || a.settings.ClientNotices()))
+	if status != nil {
+		opts = append(opts, session.WithClientStatus(status), session.WithClientNotices(a.settings == nil || a.settings.ClientNotices()))
 	}
 	if !a.sessions.WatchClient(game.ID, cl.Client, find, cl.StartTimeout, opts...) {
+		go stop(false)
 		return failed(apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title}))
 	}
 	return "Asked " + cl.Client + " to start " + game.Title, nil
@@ -1582,22 +1595,24 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 // clientRunFind follows a game an isolated client run reports over its
 // bridge: it is the run's pid (so a stop ends the run, and the game with
 // it) while the run lasts and the plugin's game.clientStatus says
-// "running", else 0. A status the plugin can't answer keeps the last one.
-func clientRunFind(run *exec.Cmd, exited <-chan struct{}, asked time.Time, status func(time.Time) (*types.ClientStatus, error)) func() int {
-	running := false
+// "running", else 0. A status the plugin can't answer keeps the last one,
+// and so does a run whose plugin exited: the next one knows nothing of it.
+func clientRunFind(run *bridgeRun, cmd *exec.Cmd, exited <-chan struct{}, status func(time.Time) (*types.ClientStatus, error)) func() int {
 	return func() int {
 		select {
 		case <-exited:
 			return 0
 		default:
 		}
-		if st, err := status(asked); err == nil {
-			running = st != nil && st.State == "running"
+		if !run.orphaned.Load() {
+			if st, err := status(time.Time{}); err == nil {
+				run.playing.Store(st != nil && st.State == "running")
+			}
 		}
-		if !running {
+		if !run.playing.Load() {
 			return 0
 		}
-		return run.Process.Pid
+		return cmd.Process.Pid
 	}
 }
 

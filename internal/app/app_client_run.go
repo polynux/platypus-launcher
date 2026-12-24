@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"platypus/internal/apperr"
@@ -133,11 +134,53 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 		return err
 	}
 	go func() {
-		defer a.clientRunEnd(j.ID, cr)
-		defer cancel()
-		a.runClientRun(runCtx, j, answer, run)
+		stopped := func() bool {
+			defer a.clientRunEnd(j.ID, cr)
+			defer cancel()
+			return a.runClientRun(runCtx, j, answer, run)
+		}()
+		if stopped {
+			a.awaitPluginEnd(j)
+		}
 	}()
 	return nil
+}
+
+// pluginEndWait is how long a plugin that stopped its client run itself
+// (client.bridgeStop, protocol 1.26) gets to end the job.
+const pluginEndWait = 2 * time.Minute
+
+// awaitPluginEnd fails a job whose plugin stopped the client run and then
+// never ended the job. A later attempt of the job isn't touched.
+func (a *App) awaitPluginEnd(j types.Job) {
+	wait := a.pluginEndWait
+	if wait == 0 {
+		wait = pluginEndWait
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		list := a.jobs.List()
+		i := slices.IndexFunc(list, func(k types.Job) bool { return k.ID == j.ID })
+		if i < 0 || list[i].State != jobs.StateRunning || list[i].Attempts != j.Attempts {
+			return
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	name := j.Source
+	if p, ok := a.plugins.Plugin(j.Source); ok {
+		name = p.Manifest.Name
+	}
+	enNoun, _ := clientRunNoun(j.Kind)
+	a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{
+		JobID: j.ID, Error: fmt.Sprintf("%s stopped its client but never ended %s; try again", name, enNoun),
+	})
 }
 
 // clientRunVerb names what a clientRun job does, for hold messages.
@@ -166,8 +209,10 @@ func clientRunNoun(kind string) (en, fr string) {
 
 // failClientRuns fails every running clientRun job of a plugin that exited,
 // and stops the core-run commands (issue #212): the dead plugin's watch can
-// never end them, so requeueing would leave the jobs in limbo.
+// never end them, so requeueing would leave the jobs in limbo. The isolated
+// launches it drove end too (protocol 1.26).
 func (a *App) failClientRuns(source string) {
+	a.bridges.orphan(source)
 	live := a.clientRunJobs(source)
 	for _, j := range live {
 		a.clientRuns.stop(a.ctx, j.ID)
@@ -188,8 +233,9 @@ func (a *App) failClientRuns(source string) {
 // runClientRun wraps the validated client command for the pinned client
 // prefix and runs it to exit, logging to the client's session log. A cancel
 // kills the command and stops the prefix's wineserver. The job itself is
-// left running: the plugin ends it from its own watch.
-func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.InstallAnswer, run *stores.ClientRun) {
+// left running: the plugin ends it from its own watch. stopped says the
+// plugin stopped the command itself (client.bridgeStop).
+func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.InstallAnswer, run *stores.ClientRun) (stopped bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: fmt.Sprintf("client command failed: %v", r)})
@@ -264,12 +310,13 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		phase = "uninstalling"
 	}
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: phase})
-	if err := a.runClientCommand(ctx, j, run, wrapped); err != nil {
+	stopped, err = a.runClientCommand(ctx, j, run, wrapped)
+	if err != nil {
 		fail(err)
-		return
 	}
 	// The command exited; the job stays running until the plugin's watch
 	// ends it with job.done / job.failed.
+	return stopped
 }
 
 // wrapClientRun wraps the validated client command for the client's pinned
@@ -291,8 +338,10 @@ func (a *App) wrapClientRun(j types.Job, clientDir string, run *stores.ClientRun
 // runClientCommand runs the wrapped client command to exit, logging to the
 // client's session log, isolated when the answer asks for it (protocol
 // 1.26). A cancel kills the command tree (an isolated run's helper, whose
-// exit ends its namespace) and stops the prefix's wineserver.
-func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.ClientRun, wrapped *prepared) error {
+// exit ends its namespace) and stops the prefix's wineserver. A command the
+// plugin stopped (client.bridgeStop) exits as a stopped one does (143): that
+// is no failure, and stopped says so.
+func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.ClientRun, wrapped *prepared) (stopped bool, err error) {
 	lw, err := a.sessions.OpenSessionLog(stores.ClientGameID(j.Source), wrapped.shown(), run.Redact)
 	if err != nil {
 		lw = nullWriter{}
@@ -310,18 +359,21 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 	if p, ok := a.plugins.Plugin(j.Source); ok {
 		name = p.Manifest.Name
 	}
-	started, err := a.startClientCommand(cmd, run.Isolation, j.Source, name, j.ID)
+	started, bridge, err := a.startClientCommand(cmd, run.Isolation, j.Source, name, j.ID)
 	if err != nil {
-		return fmt.Errorf("client command: %w", err)
+		return false, fmt.Errorf("client command: %w", err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- started.Wait() }()
 	select {
 	case err := <-done:
-		if err != nil {
-			return fmt.Errorf("client command: %w", err)
+		if bridge != nil && bridge.stopped.Load() {
+			return true, nil
 		}
-		return nil
+		if err != nil {
+			return false, fmt.Errorf("client command: %w", err)
+		}
+		return false, nil
 	case <-ctx.Done():
 		if run.Isolation != nil {
 			killProcessTreeAfter(started, isolatedStopGrace)
@@ -334,6 +386,6 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 		if !a.wineClientRunning(j.Source) {
 			a.stopClientWineserver(wrapped)
 		}
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 }

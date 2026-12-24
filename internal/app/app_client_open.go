@@ -236,7 +236,7 @@ func (a *App) OpenClient(source string) (string, error) {
 	// Note the wine session before the process can exit: an instant exit
 	// still clears it in the waiter, never leaving Running stuck.
 	a.noteWineSession(game.ID, source)
-	started, err := a.startClientCommand(cmd, open.Isolation, source, name, "")
+	started, _, err := a.startClientCommand(cmd, open.Isolation, source, name, "")
 	if err != nil {
 		a.clearWineSession(game.ID)
 		_ = lw.Close()

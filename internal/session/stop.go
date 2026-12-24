@@ -44,9 +44,10 @@ func WithStopHook(hook func(force bool)) StartOption {
 
 // WithClientRun ties a client-watched launch to the client run that starts
 // its game (an isolated client, protocol 1.26): a stop asked before the
-// game appeared ends the run with stop, run off the caller's goroutine, and
-// the run exiting (exited closes) before the game appeared ends the launch
-// at once instead of at its start timeout.
+// game appeared, or the tracker giving up on the game, ends the run with
+// stop, run off the caller's goroutine, and the run exiting (exited closes)
+// before the game appeared ends the launch at once instead of at its start
+// timeout.
 func WithClientRun(exited <-chan struct{}, stop func(force bool)) StartOption {
 	return func(e *entry) { e.runExited, e.runStop = exited, stop }
 }

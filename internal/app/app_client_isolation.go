@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"platypus/internal/apperr"
@@ -35,16 +36,16 @@ const (
 // run gets a run id and the plugin hears client.bridgeState. Isolation
 // never falls back to the host network: a plugin below 1.26, a missing tool
 // or blocked user namespaces refuse the start. jobID names the clientRun
-// job, if any.
-func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, client, jobID string) (*exec.Cmd, error) {
+// job, if any. The returned run is nil without a bridge.
+func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, client, jobID string) (*exec.Cmd, *bridgeRun, error) {
 	if iso == nil {
 		if err := cmd.Start(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return cmd, nil
+		return cmd, nil, nil
 	}
 	if !a.plugins.Runtime(source).Speaks(plugins.IsolationVersion) {
-		return nil, fmt.Errorf("%s asked for an isolated client but speaks an older protocol", client)
+		return nil, nil, fmt.Errorf("%s asked for an isolated client but speaks an older protocol", client)
 	}
 	check := a.isolationCheck
 	if check == nil {
@@ -53,17 +54,17 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	if err := check(); err != nil {
 		var u *clientns.Unavailable
 		if !errors.As(err, &u) {
-			return nil, err
+			return nil, nil, err
 		}
 		if u.Detail != "" {
 			a.warnf("isolation for %s: %s", source, u.Detail)
 		}
 		if u.Tool != "" {
-			return nil, apperr.New("client.isolationTool",
+			return nil, nil, apperr.New("client.isolationTool",
 				fmt.Sprintf("%s needs %s to run its client isolated; install it and try again", client, u.Tool),
 				map[string]string{"client": client, "tool": u.Tool})
 		}
-		return nil, apperr.New("client.isolationBlocked",
+		return nil, nil, apperr.New("client.isolationBlocked",
 			fmt.Sprintf("%s can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does)", client),
 			map[string]string{"client": client})
 	}
@@ -74,9 +75,9 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	if iso.Bridge == nil {
 		box, err := start(cmd, clientns.Options{})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return box.Cmd, nil
+		return box.Cmd, nil, nil
 	}
 	run := a.bridges.add(source)
 	a.bridgeNotify(source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "started", JobID: jobID})
@@ -94,10 +95,10 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	})
 	if err != nil {
 		a.closeBridgeRun(run, jobID)
-		return nil, err
+		return nil, nil, err
 	}
 	run.setBox(box)
-	return box.Cmd, nil
+	return box.Cmd, run, nil
 }
 
 // closeBridgeRun ends a bridge run: no new calls, every pending call
@@ -174,7 +175,8 @@ func (a *App) bridgeRequest(source, method string, params json.RawMessage) {
 		case "client.bridgeStop":
 			// The client didn't quit when the plugin asked it to: stop the
 			// run like a canceled command (the helper's process group; the
-			// helper takes the namespace down).
+			// helper takes the namespace down). The plugin ends its job.
+			run.stopped.Store(true)
 			if box.Cmd != nil {
 				killProcessTreeAfter(box.Cmd, isolatedStopGrace)
 			}
@@ -214,6 +216,37 @@ type bridgeRun struct {
 	held   []func()      // what waits for box (whenBoxed)
 	closed bool
 	calls  sync.WaitGroup
+
+	// stopped: the plugin stopped the run (client.bridgeStop).
+	stopped atomic.Bool
+	// A run that starts a game (startClient): stop ends it, playing is the
+	// plugin's last word on the game, and orphaned says the plugin that
+	// drove it is gone.
+	stop              func(force bool)
+	playing, orphaned atomic.Bool
+}
+
+// launch makes r the run of a game launch, which stop ends.
+func (r *bridgeRun) launch(stop func(force bool)) {
+	r.mu.Lock()
+	r.stop = stop
+	r.mu.Unlock()
+}
+
+// orphan is a launch's run losing the plugin that drove it: nothing would
+// ask its client to quit, so the run ends, except under a running game,
+// which only its own end or the user stops.
+func (r *bridgeRun) orphan() {
+	r.mu.Lock()
+	stop := r.stop
+	r.mu.Unlock()
+	if stop == nil {
+		return
+	}
+	r.orphaned.Store(true)
+	if !r.playing.Load() {
+		go stop(false)
+	}
 }
 
 // setBox gives the run its box and runs what waited for it. Those run
@@ -296,6 +329,18 @@ func (t *bridgeTracker) remove(r *bridgeRun) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.runs, r.id)
+}
+
+// orphan ends the launches of a source whose plugin exited (see
+// bridgeRun.orphan).
+func (t *bridgeTracker) orphan(source string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.runs {
+		if r.source == source {
+			r.orphan()
+		}
+	}
 }
 
 // find returns the source's run with that id, or its newest run when id is

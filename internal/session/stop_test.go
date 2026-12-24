@@ -394,6 +394,49 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 	}
 }
 
+// A launch the tracker gives up on takes its client run with it: at the
+// start timeout, and once the client went idle without starting the game,
+// whose last word is then the reason.
+func TestGivingUpEndsTheClientRun(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		timeout    time.Duration
+		states     []types.ClientStatus
+	}{
+		{"start timeout", "never started the game", 50 * time.Millisecond, []types.ClientStatus{{State: "launching"}}},
+		{"idle", "The game didn't start", time.Hour,
+			[]types.ClientStatus{{State: "updating"}, {State: "idle", Label: "The game didn't start"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := newRecorder()
+			tr := NewTracker(rec.emit)
+			tr.pollEvery, tr.idleGrace = 10*time.Millisecond, 50*time.Millisecond
+			polls := 0
+			status := func(time.Time) (*types.ClientStatus, error) {
+				st := tc.states[min(polls, len(tc.states)-1)]
+				polls++
+				return &st, nil
+			}
+			stops := make(chan bool, 4)
+			if !tr.WatchClient("g11", "Ubisoft Connect", func() int { return 0 }, tc.timeout, WithClientStatus(status),
+				WithClientRun(make(chan struct{}), func(force bool) { stops <- force })) {
+				t.Fatal("WatchClient refused")
+			}
+			if ev := rec.waitState(t, "failed", 5*time.Second); !strings.Contains(ev.Message, tc.want) {
+				t.Fatalf("failed = %+v, want %q", ev, tc.want)
+			}
+			select {
+			case force := <-stops:
+				if force {
+					t.Fatal("the run was ended by force")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the tracker gave up and left the client run alive")
+			}
+		})
+	}
+}
+
 func TestWatchClientIdleWithoutWorkUsesOriginalTimeout(t *testing.T) {
 	events := make(chan types.SessionEvent, 8)
 	tr := NewTracker(func(e types.SessionEvent) { events <- e })

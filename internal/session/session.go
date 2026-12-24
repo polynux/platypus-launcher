@@ -281,6 +281,24 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 		var started time.Time
 		worked := false
 		var idleSince time.Time
+		// giveUp ends a launch whose game never appeared. A client run tied
+		// to it ends too (nothing else would stop it), and its last status
+		// says why better than message. A stop already ended the run.
+		giveUp := func(message string) {
+			if t.userStopped(e) {
+				t.emit(types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
+				return
+			}
+			if e.runStop != nil {
+				if e.clientStatusFn != nil {
+					if st, err := e.clientStatusFn(asked); err == nil && st != nil && st.State == "idle" && st.Label != "" {
+						message = st.Label
+					}
+				}
+				go e.runStop(false)
+			}
+			t.emit(types.SessionEvent{GameID: gameID, State: "failed", Message: message})
+		}
 		for pid == 0 {
 			if pid = find(); pid != 0 {
 				break
@@ -288,18 +306,8 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			select {
 			case <-e.runExited:
 				// The client run ended before the game appeared: nothing
-				// will start it now. The client's last status says why.
-				if t.userStopped(e) {
-					t.emit(types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
-					return
-				}
-				message := client + " exited before it started the game."
-				if e.clientStatusFn != nil {
-					if st, err := e.clientStatusFn(asked); err == nil && st != nil && st.State == "idle" && st.Label != "" {
-						message = st.Label
-					}
-				}
-				t.emit(types.SessionEvent{GameID: gameID, State: "failed", Message: message})
+				// will start it now.
+				giveUp(client + " exited before it started the game.")
 				return
 			default:
 			}
@@ -349,20 +357,11 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 				}
 			}
 			if worked && !idleSince.IsZero() && time.Since(idleSince) >= t.idleGrace {
-				if t.userStopped(e) {
-					t.emit(types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
-				} else {
-					t.emit(types.SessionEvent{GameID: gameID, State: "failed", Message: client + " finished its work but didn't start the game. Press Play again."})
-				}
+				giveUp(client + " finished its work but didn't start the game. Press Play again.")
 				return
 			}
 			if time.Now().After(deadline) {
-				if t.userStopped(e) {
-					t.emit(types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
-					return
-				}
-				message := client + " never started the game. Check the " + client + " window for an update, a prompt or an error."
-				t.emit(types.SessionEvent{GameID: gameID, State: "failed", Message: message})
+				giveUp(client + " never started the game. Check the " + client + " window for an update, a prompt or an error.")
 				return
 			}
 			time.Sleep(t.pollEvery)
