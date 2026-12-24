@@ -1914,13 +1914,19 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   process group: the client, everything in the namespace, then `closed`)
   and answers once it did. It is the backstop for a client that didn't quit
   when the plugin asked it to through its own UI; a plugin must not send it
-  while a game the client started still runs.
+  while a game the client started still runs. A `clientRun` job outlives a
+  run stopped this way: its exit status says nothing, and the plugin still
+  ends the job (within 2 minutes, or it fails).
 - **Timeouts.** `timeoutMs` defaults to 30000 and is capped at 600000.
 - **Errors.** `error` is `{ code, message }`: `-32002` when there is no run,
   the client is still starting, the DevTools never came up, the call timed
   out, or the client exited during the call; `-32000` when the page function
   threw (the message is the page's); `-32602` for a call without `function`
   or with a negative `timeoutMs`.
+- **A launch's run.** The core stops the run of a launch whose game never
+  started (the start timeout, or an idle client), and of one whose plugin
+  exited before its game ran. A run left with a running game by its plugin
+  counts as that game until it ends or the user stops it.
 - **Exit.** Every call admitted before the client exited is answered before
   `closed`; calls after it get `-32002`.
 - **Logs.** Bridge payloads (events, call arguments and values, the page)
