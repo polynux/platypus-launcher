@@ -683,12 +683,9 @@ def follow_job(job_id, kind, app, proc):
             state["speed"] = float(m.group(1)) * MIB
             changed = True
         if changed:
-            if not noted:
-                noted = True
-                note_job_dirs(job_id)
+            noted = noted or note_job_dirs(job_id)
             notify("job.progress", dict(state))
     rc = proc.wait()
-    note_job_dirs(job_id)  # before a waiting discard sees the job gone
     with jobs_lock:
         canceled = jobs.pop(job_id, {}).get("canceled", False)
     if canceled:
@@ -809,24 +806,30 @@ def installed_dirs():
     return [os.path.realpath(g["install_path"]) for g in installed_games().values() if g.get("install_path")]
 
 
-def claim_new_dirs(meta, m):
-    """Attributes to the job the folders that showed up since it began and that
-    nothing else accounts for: not there before, not another job's, not installed.
-    Only call it while the job's own run is alive or just ended: Platypus runs one
-    job at a time, but anything may install into the folder between runs. An install
-    makes one folder, early on: once it is known, later ones are someone else's."""
-    if m["dirs"]:
-        return
-    taken = set(m["pre"]) | set(m["dirs"])
+def new_dirs(meta, m):
+    """The folders that showed up in the job's install folder since it began and
+    that nothing else accounts for: not another job's, not installed."""
+    taken = set(m["pre"])
     for o in meta.values():
         if o is not m and o.get("installDir") == m["installDir"]:
             taken |= set(o.get("dirs", []))
     installed = installed_dirs()
-    for name in list_dir(m["installDir"]):
-        path = os.path.realpath(os.path.join(m["installDir"], name))
-        if name in taken or path in installed:
-            continue
-        m["dirs"].append(name)
+    return [n for n in list_dir(m["installDir"])
+            if n not in taken and os.path.realpath(os.path.join(m["installDir"], n)) not in installed]
+
+
+def claim_new_dir(meta, m):
+    """Attributes to the job the folder it made: the only new one. With more than
+    one, nothing tells whose they are, so none is claimed: a leftover partial
+    download is better than a deleted game. True once that is settled, False while
+    no folder showed up. Only call it at the start of the job's own run: anything
+    may install into the folder later."""
+    if m["dirs"]:
+        return True
+    new = new_dirs(meta, m)
+    if len(new) == 1:
+        m["dirs"].append(new[0])
+    return bool(new)
 
 
 def job_started(job_id, app, kind, install_dir):
@@ -847,18 +850,21 @@ def job_started(job_id, app, kind, install_dir):
 
 
 def note_job_dirs(job_id):
-    """Notes the folders the run made: at its first progress, so that a crash
-    of the plugin doesn't lose them, and when it ends without finishing."""
+    """Notes the folder the run made, at its first progress (the store tools make
+    it before that). Recorded at once, so that a crash of the plugin doesn't lose
+    it. False when there is no folder yet: ask again at the next progress."""
     with meta_lock:
         meta = load_meta()
         m = meta.get(job_id)
         if m is None:
-            return
-        claim_new_dirs(meta, m)
+            return True  # an update: it makes none
+        settled = claim_new_dir(meta, m)
         try:
-            save_meta(meta)
+            if settled:
+                save_meta(meta)
         except OSError:
             pass
+        return settled
 
 
 def job_finished(job_id):

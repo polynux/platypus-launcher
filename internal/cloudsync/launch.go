@@ -21,7 +21,16 @@ import (
 // event went out; the user's answer comes back as another launch with anyway
 // set ("launch anyway": the cloud step is skipped for this launch only).
 func (c *Orchestrator) BeforeLaunch(ctx context.Context, g Game, cc types.CloudContext, anyway bool) Decision {
+	c.mu.Lock()
+	was := c.playing[g.ID]
+	c.playing[g.ID] = true // before the job below ends: no owed push slips in
+	c.mu.Unlock()
 	d := c.beforeLaunch(ctx, g, cc, anyway)
+	if !d.Proceed || !d.Sync {
+		c.mu.Lock()
+		c.playing[g.ID] = was
+		c.mu.Unlock()
+	}
 	// The prompt goes out once the job is over, so the UI's answer (resolve,
 	// another launch) never meets a busy game.
 	if !d.Proceed && d.Prompt != "" {
@@ -43,7 +52,8 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 	octx, cancel := context.WithDeadline(ctx, limit)
 	defer cancel()
 	// Asking may start the plugin, so not without a network.
-	if c.o.Online() && !c.o.Backend.Offers(octx, g.PluginID) && octx.Err() == nil {
+	online := c.o.Online()
+	if online && !c.o.Backend.Offers(octx, g.PluginID) && octx.Err() == nil {
 		return Decision{Proceed: true}
 	}
 	// A launch ends a post-exit sync still waiting for the game's files to settle.
@@ -73,7 +83,7 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 	}
 	defer c.end(g, j)
 	unchecked := Decision{Proceed: true, Sync: true, Unchecked: true}
-	if !c.o.Online() {
+	if !online {
 		return unchecked
 	}
 	if anyway {
@@ -281,12 +291,7 @@ func (c *Orchestrator) Resume() {
 		c.mu.Unlock()
 		return
 	}
-	var todo []Pending
-	for _, p := range c.state.Pending {
-		if !c.playing[p.GameID] {
-			todo = append(todo, p)
-		}
-	}
+	todo := append([]Pending(nil), c.state.Pending...)
 	c.wg.Add(1)
 	c.mu.Unlock()
 	go func() {
@@ -306,8 +311,8 @@ func (c *Orchestrator) Resume() {
 func (c *Orchestrator) Wait() { c.wg.Wait() }
 
 // startPostExit claims the game for its post-exit push and returns the work,
-// or nil when there is nothing to do now (mode off, no network, a job already
-// running, Platypus quitting). The claim is made before the work runs, so
+// or nil when there is nothing to do now (mode off, no network, the game or a
+// job of it already running, Platypus quitting). The claim is made before the work runs, so
 // a launch right after the exit already finds the push to cancel.
 func (c *Orchestrator) startPostExit(p Pending) (run func()) {
 	g := Game{ID: p.GameID, PluginID: p.PluginID, StoreID: p.StoreID, Title: p.Title}

@@ -238,7 +238,7 @@ func (a *App) MoveGame(game types.Game, parent string) (types.Job, error) {
 // runs in its own goroutine and reports through the queue like a plugin job.
 // A move that starts fresh checks the room again: the queue checked when the
 // game was queued, and the disk may have filled since.
-func (a *App) startCoreMove(j types.Job) error {
+func (a *App) startCoreMove(start context.Context, j types.Job) error {
 	if !movePartlyDone(j.Destination) {
 		need, free, err := moveSpace(j.InstallDir, j.Destination)
 		if err != nil {
@@ -252,6 +252,12 @@ func (a *App) startCoreMove(j types.Job) error {
 	run, err := a.moves.begin(j.ID, cancel)
 	if err != nil {
 		cancel()
+		return err
+	}
+	if err := start.Err(); err != nil {
+		// Canceled before the run was registered, when stop found none.
+		cancel()
+		a.moves.end(j.ID, run)
 		return err
 	}
 	go func() {
@@ -299,7 +305,7 @@ func (a *App) runCoreMove(ctx context.Context, j types.Job) {
 	a.tellPluginRelocated(j)
 	// The game is at its destination: the job is done whatever the queue
 	// was told meanwhile (a cancel after the move was placed is too late).
-	a.jobs.FinishMove(j.ID)
+	a.jobs.FinishPlaced(j.ID)
 }
 
 // recordMove writes where the game is now, before the old folder goes. A

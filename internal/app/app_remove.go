@@ -493,11 +493,17 @@ func (a *App) RemoveGame(gameID string, opts types.RemoveOptions) (types.Job, er
 // startCoreRemove runs a removal core does itself. It returns at once; the
 // deletion runs in its own goroutine and reports through the queue like a
 // plugin job. A removal canceled before its run starts never deletes.
-func (a *App) startCoreRemove(j types.Job) error {
+func (a *App) startCoreRemove(start context.Context, j types.Job) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	run, err := a.removes.begin(j.ID, cancel)
 	if err != nil {
 		cancel()
+		return err
+	}
+	if err := start.Err(); err != nil {
+		// Canceled before the run was registered, when stop found none.
+		cancel()
+		a.removes.end(j.ID, run)
 		return err
 	}
 	go func() {

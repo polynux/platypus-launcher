@@ -597,10 +597,16 @@ func (a *App) UninstallGameWithoutBackup(game types.Game) (types.Job, error) {
 
 // startCoreBackup runs a backup job in its own goroutine and reports through
 // the queue like a plugin job.
-func (a *App) startCoreBackup(j types.Job) error {
+func (a *App) startCoreBackup(start context.Context, j types.Job) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	if err := a.backups.begin(j.ID, cancel); err != nil {
 		cancel()
+		return err
+	}
+	if err := start.Err(); err != nil {
+		// Canceled before the run was registered, when stop found none.
+		cancel()
+		a.backups.end(j.ID)
 		return err
 	}
 	go func() {
@@ -691,10 +697,16 @@ func allSkippedError(n int) error {
 }
 
 // startCoreRestore runs a restore job in its own goroutine.
-func (a *App) startCoreRestore(j types.Job) error {
+func (a *App) startCoreRestore(start context.Context, j types.Job) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	if err := a.backups.begin(j.ID, cancel); err != nil {
 		cancel()
+		return err
+	}
+	if err := start.Err(); err != nil {
+		// Canceled before the run was registered, when stop found none.
+		cancel()
+		a.backups.end(j.ID)
 		return err
 	}
 	go func() {
@@ -759,7 +771,7 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 	if skipped > 0 {
 		a.jobs.SetLeftover(j.ID, restoreSkippedNote(skipped))
 	}
-	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
+	a.jobs.FinishPlaced(j.ID)
 }
 
 // restoringBackup is the backup version a queued or running restore of the

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,21 +56,6 @@ func TestNextWindowOpen(t *testing.T) {
 	}
 }
 
-// markAuto marks a queued job as one Platypus started by itself, the only
-// kind the update window holds.
-func markAuto(t *testing.T, q *Queue, id string) {
-	t.Helper()
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, j := range q.jobs {
-		if j.ID == id {
-			j.Auto = true
-			return
-		}
-	}
-	t.Fatalf("no job %s", id)
-}
-
 // An auto update queued outside the window waits; an install behind it starts.
 func TestUpdateWaitsForWindow(t *testing.T) {
 	b := &fakeBackend{size: plugins.InstallSize{DownloadBytes: 100, DiskBytes: 200}}
@@ -78,11 +64,10 @@ func TestUpdateWaitsForWindow(t *testing.T) {
 	q.SetClock(func() time.Time { return now })
 	q.SetUpdateWindow(settings.UpdateWindow{Enabled: true, Start: "03:00", End: "06:00"})
 	dir := filepath.Join(t.TempDir(), "Games", "echo")
-	up, err := q.Add(KindUpdate, "echo", "p.echo.tiny", "tiny", "Tiny", dir)
+	up, err := q.AddAuto("echo", "p.echo.tiny", "tiny", "Tiny", dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	markAuto(t, q, up.ID)
 	inst, err := q.Add(KindInstall, "echo", "p.echo.other", "other", "Other", dir)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +84,7 @@ func TestUpdateWaitsForWindow(t *testing.T) {
 	q.Notify("echo", "job.done", plugins.JobUpdate{JobID: inst.ID})
 	waitState(t, q, inst.ID, StateDone)
 	// Inside the window it starts.
-	now = time.Date(2026, 11, 17, 4, 0, 0, 0, time.Local)
+	q.SetClock(func() time.Time { return time.Date(2026, 11, 17, 4, 0, 0, 0, time.Local) })
 	q.SetUpdateWindow(settings.UpdateWindow{Enabled: true, Start: "03:00", End: "06:00"})
 	if got := waitState(t, q, up.ID, StateRunning); got.Kind != KindUpdate {
 		t.Fatalf("window job = %+v", got)
@@ -111,11 +96,10 @@ func TestUpdateStartsWithWindowOff(t *testing.T) {
 	b := &fakeBackend{size: plugins.InstallSize{DownloadBytes: 100, DiskBytes: 200}}
 	q, _ := newQueue(t, b)
 	dir := filepath.Join(t.TempDir(), "Games", "echo")
-	up, err := q.Add(KindUpdate, "echo", "p.echo.tiny", "tiny", "Tiny", dir)
+	up, err := q.AddAuto("echo", "p.echo.tiny", "tiny", "Tiny", dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	markAuto(t, q, up.ID)
 	waitState(t, q, up.ID, StateRunning)
 }
 
@@ -148,11 +132,10 @@ func TestWindowWakeRearms(t *testing.T) {
 	q.SetUpdateWindow(settings.UpdateWindow{Enabled: true,
 		Start: startAt.Format("15:04"), End: startAt.Add(time.Minute).Format("15:04")})
 	dir := filepath.Join(t.TempDir(), "Games", "echo")
-	up, err := q.Add(KindUpdate, "echo", "p.echo.tiny", "tiny", "Tiny", dir)
+	_, err := q.AddAuto("echo", "p.echo.tiny", "tiny", "Tiny", dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	markAuto(t, q, up.ID)
 	deadline := time.Now().Add(3 * time.Second)
 	var first time.Time
 	for time.Now().Before(deadline) {
@@ -186,12 +169,13 @@ func TestAutoUpdateWaitsForRunningGame(t *testing.T) {
 	b := &fakeBackend{size: plugins.InstallSize{DownloadBytes: 100, DiskBytes: 200}}
 	q, _ := newQueue(t, b)
 	dir := filepath.Join(t.TempDir(), "Games", "echo")
+	var running atomic.Bool
+	running.Store(true)
+	q.SetGameRunning(func(id string) bool { return id == "p.echo.tiny" && running.Load() })
 	up, err := q.AddAuto("echo", "p.echo.tiny", "tiny", "Tiny", dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := true
-	q.SetGameRunning(func(id string) bool { return id == up.GameID && running })
 
 	// The waiting auto update doesn't block the user's own update.
 	manual, err := q.Add(KindUpdate, "echo", "p.echo.other", "other", "Other", dir)
@@ -212,7 +196,7 @@ func TestAutoUpdateWaitsForRunningGame(t *testing.T) {
 	q.Notify("echo", "job.done", plugins.JobUpdate{JobID: manual.ID})
 	waitState(t, q, manual.ID, StateDone)
 
-	running = false
+	running.Store(false)
 	q.Wake()
 	if got := waitState(t, q, up.ID, StateRunning); got.Kind != KindUpdate {
 		t.Fatalf("window job = %+v", got)

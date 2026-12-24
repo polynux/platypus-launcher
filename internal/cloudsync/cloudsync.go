@@ -153,7 +153,7 @@ type Orchestrator struct {
 	closing  bool
 	last     map[string]types.CloudStatus
 	jobs     map[string]*job // by game id: at most one job per game
-	playing  map[string]bool // by game id: launched and not over yet
+	playing  map[string]bool // by game id: cleared to launch and not over yet
 	progress map[string]time.Time
 	state    fileState
 	wg       sync.WaitGroup
@@ -313,6 +313,9 @@ func (c *Orchestrator) begin(parent context.Context, g Game, kind, jobID string)
 	}
 	if c.jobs[g.ID] != nil {
 		return nil, nil, ErrBusy
+	}
+	if kind == "push" && (c.playing[g.ID] || c.pendingJob(g.ID, jobID) == nil) {
+		return nil, nil, ErrBusy // the game runs again, or the push was done or replaced
 	}
 	ctx, cancel := context.WithCancel(parent)
 	stop := context.AfterFunc(c.ctx, cancel) // Shutdown ends every job, whoever started it

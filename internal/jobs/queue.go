@@ -680,17 +680,17 @@ func (q *Queue) Holding(gameID string, kinds ...string) (types.Job, bool) {
 	return types.Job{}, false
 }
 
-// FinishMove marks a move done once the game is at its destination. A cancel
-// or pause that came after the game was placed can't undo that, so the job
-// ends done whatever state it was left in.
-func (q *Queue) FinishMove(id string) {
+// FinishPlaced marks a move done once the game is at its destination, or a
+// restore once its files are written. A cancel or pause that came after that
+// can't undo it, so the job ends done whatever state it was left in.
+func (q *Queue) FinishPlaced(id string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	j := q.find(id)
-	if j == nil || j.Kind != KindMove {
+	if j == nil || j.Kind != KindMove && j.Kind != KindRestore {
 		return
 	}
-	if finished := q.onFinished; finished != nil {
+	if finished := q.onFinished; finished != nil && j.Kind == KindMove {
 		// Before the job reads as done, like Notify's job.done.
 		job := *j
 		end(&job, StateDone, "")

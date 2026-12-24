@@ -205,7 +205,7 @@
       "queued": "Sauvegarde en file d’attente.",
       "empty": "Pas encore de sauvegardes.",
       "files": "fichiers",
-      "leftOut": "{{count}} non sauvegardés",
+      "leftOut": "{{count}} omis",
       "restoreLeftOut_one": "{{count}} fichier ne peut pas être restauré : il est hors des dossiers de sauvegarde actuels du jeu, ou derrière un lien.",
       "restoreLeftOut_other": "{{count}} fichiers ne peuvent pas être restaurés : ils sont hors des dossiers de sauvegarde actuels du jeu, ou derrière un lien.",
       "restore": "Restaurer…",

@@ -1226,3 +1226,48 @@ func TestAnOfflineSessionPushesOnceTheNetworkIsBack(t *testing.T) {
 		t.Fatalf("not pushed once online: %v, %v", r.be.methods(), r.ev.kinds())
 	}
 }
+
+// Owed pushes run one after another. A game launched meanwhile, or just about
+// to start, is left alone: its exit pushes it.
+func TestResumeSkipsAGameLaunchedMeanwhile(t *testing.T) {
+	r := newRig(t, fakeSettings{})
+	var online atomic.Bool
+	r.o.o.Online = online.Load
+	other := Game{ID: "p.echo.big", PluginID: "echo", StoreID: "big", Title: "Echo Big"}
+	for _, g := range []Game{game, other} {
+		if d := r.o.BeforeLaunch(context.Background(), g, cctx, false); !d.Proceed {
+			t.Fatalf("%+v", d)
+		}
+		r.o.Exited(g.ID, r.o.Launching(g, cctx), false)
+	}
+	r.be.answer("cloud.status", status(types.CloudStatePending, types.CloudCounts{Upload: 1}))
+	started, release := make(chan struct{}), make(chan struct{})
+	var others atomic.Int32
+	r.be.handlers["cloud.push"] = func(_ context.Context, p map[string]any) (any, error) {
+		if p["id"] == other.StoreID {
+			others.Add(1)
+		} else {
+			close(started)
+			<-release
+		}
+		return status(types.CloudStateSynced, types.CloudCounts{}), nil
+	}
+	online.Store(true)
+	r.o.Resume()
+	<-started
+	if d := r.o.BeforeLaunch(context.Background(), other, cctx, false); !d.Proceed || !d.Sync {
+		t.Fatalf("%+v", d)
+	}
+	r.o.Resume() // between the check and the start of the game
+	close(release)
+	r.o.Wait()
+	jobID := r.o.Launching(other, cctx)
+	if n := others.Load(); n != 0 {
+		t.Fatalf("the launched game's saves were pushed %d times", n)
+	}
+	r.o.Exited(other.ID, jobID, false)
+	r.o.Wait()
+	if n := others.Load(); n != 1 {
+		t.Fatalf("pushes after the exit = %d, want 1", n)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -593,6 +594,52 @@ func TestCanceledRestoreLeavesTheSavesAlone(t *testing.T) {
 		Title: installed.Title, InstallDir: installed.InstallDir, Destination: oldest})
 	if data, _ := os.ReadFile(save); string(data) != "played since" {
 		t.Fatalf("the canceled restore wrote %q", data)
+	}
+}
+
+// lateCancel is canceled from the second look at it on.
+type lateCancel struct {
+	context.Context
+	looks atomic.Int32
+}
+
+func (c *lateCancel) Err() error {
+	if c.looks.Add(1) > 1 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// A cancel during the safety backup restores nothing, and one that reached the
+// queue before the run was registered keeps it from starting.
+func TestRestoreCanceledDuringTheSafetyBackupOrTheStart(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	save := e.saveVersions(t, installed, 2)
+	oldest := e.a.savebk.List(installed.ID)[1].ID
+	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	job := types.Job{ID: "canceled", GameID: installed.ID, Source: installed.Source, StoreGameID: installed.StoreAppID,
+		Title: installed.Title, InstallDir: installed.InstallDir, Destination: oldest}
+	ctx := &lateCancel{Context: context.Background()}
+	e.a.runCoreRestore(ctx, job)
+	if e.a.savebk.List(installed.ID)[0].Trigger != triggerBeforeRestore {
+		t.Fatal("the safety backup never ran")
+	}
+	for name, start := range map[string]func(context.Context, types.Job) error{
+		"restore": e.a.startCoreRestore, "backup": e.a.startCoreBackup, "move": e.a.startCoreMove, "remove": e.a.startCoreRemove,
+	} {
+		if err := start(ctx, job); err == nil {
+			t.Errorf("a canceled %s started", name)
+		}
+		if e.a.backups.active(job.ID) || e.a.moves.active(job.ID) || e.a.removes.active(job.ID) {
+			t.Errorf("the canceled %s is still registered", name)
+		}
+	}
+	if data, _ := os.ReadFile(save); string(data) != "played since" {
+		t.Fatalf("a canceled restore wrote %q", data)
 	}
 }
 
