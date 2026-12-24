@@ -363,6 +363,25 @@ func TestJobOutlivesTheRunItsPluginStopped(t *testing.T) {
 	}
 }
 
+// Stopping an isolated client opened from the card leaves the namespace
+// helper its own grace (the prefix's registry being saved) before SIGKILL.
+func TestIsolatedOpenStopWaitsForTheHelper(t *testing.T) {
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest, nil, nil, &checks)
+	saved := filepath.Join(t.TempDir(), "saved")
+	runs := directRuns(t, e, "trap 'sleep 4; echo y > "+saved+"; exit 0' TERM; sleep 30 & wait")
+	setupEchoClient(t, e)
+	if _, err := e.a.OpenClient("echo"); err != nil {
+		t.Fatalf("OpenClient: %v", err)
+	}
+	<-runs
+	time.Sleep(200 * time.Millisecond) // the shell sets its trap
+	e.a.stopOpenClient("echo")
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatalf("the helper was killed before it finished: %v", err)
+	}
+}
+
 // A plugin that settled below 1.26 can't ask for isolation: its spec is
 // refused before the system check, never run on the host network.
 func TestIsolationRefusedBelow126(t *testing.T) {

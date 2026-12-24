@@ -245,10 +245,14 @@ func (a *App) OpenClient(source string) (string, error) {
 	runCtx, cancel := context.WithCancel(a.ctx)
 	run := &openRun{cancel: cancel, done: make(chan struct{})}
 	a.clientOpens.add(source, run)
-	go a.waitOpenClient(runCtx, run, source, game.ID, started, lw, wrapped)
+	stop := killProcessTree
+	if open.Isolation != nil {
+		stop = func(cmd *exec.Cmd) { killProcessTreeAfter(cmd, isolatedStopGrace) }
+	}
+	go a.waitOpenClient(runCtx, run, source, game.ID, started, stop, lw, wrapped)
 	return fmt.Sprintf("Opened %s (PID %d)", name, started.Process.Pid), nil
 }
-func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID string, cmd *exec.Cmd, lw io.Closer, wrapped *prepared) {
+func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID string, cmd *exec.Cmd, stop func(*exec.Cmd), lw io.Closer, wrapped *prepared) {
 	// Liveness first: a stop (or the shutdown) waits on done, so it
 	// always closes, even if the lines below panic.
 	defer close(run.done)
@@ -259,7 +263,7 @@ func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID s
 	case <-done:
 		// The user closed the client (or it exited on its own).
 	case <-ctx.Done():
-		killProcessTree(cmd)
+		stop(cmd)
 		<-done
 	}
 	// Exit always clears the note (even an instant one), before asking
