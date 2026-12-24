@@ -756,6 +756,7 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
 			t.Errorf("status = %s %q, want idle with what never came: no game runs", state, label)
 		}
+		startsRefused(t, sess, "doesn't stop")
 	})
 	t.Run("a game runs after all", func(t *testing.T) {
 		sess, fc := start(t)
@@ -787,6 +788,18 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 635})
 		fc.waitSend("MessageShutdown")
 		waitFor(t, "the core to stop the client", 5*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
+	})
+	// A refusal before the game's session doesn't outlive it: once the
+	// session ended with no play end and the client stays silent, the run
+	// is stopped as above.
+	t.Run("refused, then the session ended", func(t *testing.T) {
+		_, fc := start(t)
+		fc.waitSend("MessageShutdown")
+		fc.event("r1", "MessageShutdownFailedGameRunning", nil)
+		fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
+		time.Sleep(300 * time.Millisecond)
+		fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 635})
+		waitFor(t, "the core to stop the client", 10*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
 	})
 }
 

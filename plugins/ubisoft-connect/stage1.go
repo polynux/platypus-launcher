@@ -308,13 +308,13 @@ func s1Busy() string {
 	for _, r := range s1.runs {
 		st, launch := s1.status[r.launch]
 		switch {
-		case r.stuck.Load():
-			return "client_stuck"
 		case r.finishing.Load():
 		case r.job != nil && s1.jobs[r.job.key] == r.job:
 			return "client_job"
 		case launch && st.State != "idle":
 			return "client_game"
+		case r.stuck.Load():
+			return "client_stuck"
 		}
 		msg = "client_finishing"
 	}
@@ -452,6 +452,12 @@ func (r *s1Run) observe(ev s1Event) {
 	case "MessagePlaySessionEnded":
 		if g != "" {
 			r.playing[g] = false
+		}
+		// A refusal from before the session ended is stale: the client is
+		// asked again and can refuse again.
+		r.refused = false
+		for _, session := range r.playing {
+			r.refused = r.refused || session
 		}
 		if g == r.launch {
 			setLaunchStatus(r.launch, "idle", "")
@@ -791,7 +797,8 @@ func (r *s1Run) shutdown() s1Quit {
 		return quitStuck // the core is stopping the run
 	}
 	if r.refused {
-		return quitRefused // its last word: a game runs
+		logf("info", "stage 1 run "+r.id+": no answer, but the client last said a game runs")
+		return quitRefused
 	}
 	for _, session := range r.playing {
 		if session {
