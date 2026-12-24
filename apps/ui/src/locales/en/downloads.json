@@ -85,6 +85,11 @@
   },
   "backedUp": "Backed up {{title}}",
   "restored": "Restored {{title}}",
+  "moved": "Moved {{title}}",
+  "verified": "Verified {{title}}",
+  "removed": "Removed {{title}}",
+  "setUp": "Set up {{title}}",
+  "synced": "Synced the Workshop items of {{title}}",
   "atlas": {
     "state": { "paused": "Paused", "queued": "Queued" },
     "queueSub_one": "{{count}} in the queue.",

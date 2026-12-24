@@ -78,6 +78,13 @@ const CORE_KIND_TO_TYPE: Record<string, ActivityEvent['type']> = {
   move: 'download', uninstall: 'remove', cloud: 'cloud', achievement: 'unlock', add: 'add',
 };
 
+/** What the notice of a finished job says, by kind (downloads.json). */
+const JOB_DONE_KEY: Record<string, string> = {
+  install: 'installed', update: 'updated', uninstall: 'uninstalled', verify: 'verified', move: 'moved',
+  backup: 'backedUp', restore: 'restored', remove: 'removed', workshop: 'synced',
+  'runner-install': 'installed', 'client-setup': 'setUp',
+};
+
 /** One persisted feed row as the UI shows it (issues #145, #151). Exported
  *  for tests: it is the same converter the App uses, with the same i18n. */
 export function toActivityRow(
@@ -699,19 +706,19 @@ export function AppContent() {
         const prev = jobStates.current.get(j.id);
         jobStates.current.set(j.id, j.state);
         if (initial || prev === j.state) continue;
-        const verbKey = j.kind === 'uninstall' ? 'uninstalled' : j.kind === 'update' ? 'updated' : j.kind === 'backup' ? 'backedUp' : j.kind === 'restore' ? 'restored' : 'installed';
-        const action = t(j.kind === 'uninstall' ? 'activity:log.jobVerbUninstalled' : j.kind === 'update' ? 'activity:log.jobVerbUpdated' : j.kind === 'backup' ? 'activity:log.jobVerbBackedUp' : j.kind === 'restore' ? 'activity:log.jobVerbRestored' : 'activity:log.jobVerbInstalled');
         if (j.state === 'done') {
           refresh = true;
           // Optimistic flip so the game page updates before the refresh
           // round-trip (FE-4); the refresh reconciles afterwards.
           setGames((prev) => optimisticGamesAfterJob(prev, j));
           if (j.auto) autoFailToasted.current.delete(j.game_id);
-          notify(t(`downloads:${verbKey}`, { title: j.title }));
-          // Finished installs, updates, uninstalls, verifies and moves also
-          // arrive on the persisted feed (issue #145): only the rest log here.
-          if (!['install', 'update', 'uninstall', 'verify', 'move'].includes(j.kind)) {
-            log({ type: 'download', game: j.game_id, detail: t('activity:log.jobDone', { action, title: j.title }), meta: j.source });
+          const done = t(`downloads:${JOB_DONE_KEY[j.kind] ?? 'installed'}`, { title: j.title });
+          notify(done);
+          // Finished installs, updates, uninstalls, verifies, moves and Workshop
+          // syncs also arrive on the persisted feed (issue #145): only the rest
+          // log here.
+          if (!['install', 'update', 'uninstall', 'verify', 'move', 'workshop'].includes(j.kind)) {
+            log({ type: 'download', game: j.game_id, detail: done, meta: j.source });
           }
         } else if (j.state === 'failed') {
           const auto = j.auto === true && j.kind === 'update';
@@ -1279,7 +1286,7 @@ export function AppContent() {
           <div className="p-7"><EmptyState label={t('nav:notFound')}>{t('nav:goneDetail')}</EmptyState></div>
         );
       case 'activity':
-        return <ActivityView events={activity} games={games} onOpenGame={openGame} />;
+        return <ActivityView events={allActivity} games={games} onOpenGame={openGame} />;
       case 'fixes':
         return <FixesView games={games} jobs={jobs} runners={runners} onOpenGame={openGame} onJobAction={jobAction} onJob={(kind, game) => runJob(kind, game)} onAllowFolder={(game) => allowFolder(game, game.install_dir)} onResetPrefix={resetPrefix} onSaveSettings={saveRunner} onOpenRunners={() => setView({ name: 'runners' })} />;
       case 'runners':

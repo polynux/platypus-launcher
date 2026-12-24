@@ -85,6 +85,11 @@
   },
   "backedUp": "{{title}} sauvegardé",
   "restored": "{{title}} restauré",
+  "moved": "{{title}} déplacé",
+  "verified": "{{title}} vérifié",
+  "removed": "{{title}} retiré",
+  "setUp": "{{title}} configuré",
+  "synced": "Objets du Workshop de {{title}} synchronisés",
   "atlas": {
     "state": { "paused": "En pause", "queued": "En attente" },
     "queueSub_one": "{{count}} dans la file.",

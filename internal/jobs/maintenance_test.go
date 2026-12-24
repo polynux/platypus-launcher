@@ -208,11 +208,18 @@ func TestFinishMoveEndsAPlacedMoveDone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var finished []types.Job
+	q.SetOnFinished(func(j types.Job) { finished = append(finished, j) })
 	waitState(t, q, j.ID, StateRunning)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
 	q.FinishMove(j.ID)
+	// Like a move the plugin did: the feed, the library and the disk sizes
+	// hear about it.
+	if len(finished) != 1 || finished[0].ID != j.ID || finished[0].State != StateDone {
+		t.Fatalf("finished hook saw %+v, want the done move", finished)
+	}
 	got := q.List()[0]
 	if got.State != StateDone || got.CanceledAt != 0 || got.Error != "" {
 		t.Fatalf("placed move ended %+v", got)

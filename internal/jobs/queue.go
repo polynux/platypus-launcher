@@ -690,6 +690,17 @@ func (q *Queue) FinishMove(id string) {
 	if j == nil || j.Kind != KindMove {
 		return
 	}
+	if finished := q.onFinished; finished != nil {
+		// Before the job reads as done, like Notify's job.done.
+		job := *j
+		end(&job, StateDone, "")
+		q.mu.Unlock()
+		finished(job)
+		q.mu.Lock()
+		if j = q.find(id); j == nil {
+			return
+		}
+	}
 	j.State, j.Error, j.Speed, j.Phase = StateDone, "", 0, ""
 	j.CanceledAt, j.CleanedAt = 0, 0
 	j.Percent = 100

@@ -60,8 +60,6 @@
   "jobFailed": "{{kind}} of {{title}} failed",
   "sideloaded": "Sideloaded {{title}}",
   "removed": "Removed {{title}} from library",
-  "jobVerbBackedUp": "backed up",
-  "jobVerbRestored": "restored",
   "jobVerbVerified": "verified",
   "jobVerbMoved": "moved",
   "added": "Added {{title}}",
