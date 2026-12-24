@@ -339,6 +339,7 @@ func (q *Queue) next(ctx context.Context) {
 	}
 	job.State = StateRunning
 	job.Attempts++
+	job.Starts++
 	job.Error = ""
 	if job.Phase == "" {
 		job.Phase = "starting"

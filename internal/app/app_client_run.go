@@ -162,7 +162,7 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 // canceled, paused, ended or started again since.
 func (a *App) jobStillRuns(j types.Job) bool {
 	return slices.ContainsFunc(a.jobs.List(), func(k types.Job) bool {
-		return k.ID == j.ID && k.State == jobs.StateRunning && k.Attempts == j.Attempts
+		return k.ID == j.ID && k.State == jobs.StateRunning && k.Starts == j.Starts
 	})
 }
 

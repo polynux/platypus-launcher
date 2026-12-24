@@ -784,6 +784,10 @@ type Job struct {
 	Attempts    int     `json:"attempts"`
 	CreatedAt   int64   `json:"created_at"` // unix ms
 	UpdatedAt   int64   `json:"updated_at"`
+	// Starts counts the job's starts since Platypus started. Unlike
+	// Attempts, a Retry or Resume never resets it: it tells one start of
+	// the job from a later one.
+	Starts int `json:"-"`
 	// CanceledAt is when the user canceled the job (unix ms). Its partial
 	// download is deleted CleanupAfter later; until then it can be resumed.
 	CanceledAt int64 `json:"canceled_at,omitempty"`

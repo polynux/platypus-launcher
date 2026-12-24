@@ -163,6 +163,42 @@ func TestClientRunCanceledBeforeItsAnswer(t *testing.T) {
 	waitClientRunOver(t, e)
 }
 
+// Cancel, then Retry: what an earlier start of the job left behind (a late
+// answer, the wait for its plugin's word) never touches the new one, though
+// both are the job's first attempt.
+func TestClientRunRetryIsAnotherStart(t *testing.T) {
+	e := clientRunEnv(t, map[string]string{"ECHO_CLIENT_RUN_HOLD": "1", "ECHO_CLIENT_RUN_SLEEP": "30"})
+	setupEchoClient(t, e)
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	first := waitRunning(t, e, j.ID)
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitClientRunOver(t, e)
+	if err := e.a.RetryJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	second := waitRunning(t, e, j.ID)
+	if first.Attempts != second.Attempts {
+		t.Fatalf("attempts %d then %d: Retry no longer starts counting afresh", first.Attempts, second.Attempts)
+	}
+	if e.a.jobStillRuns(first) || !e.a.jobStillRuns(second) {
+		t.Fatal("the canceled start passes for the retried one")
+	}
+	e.a.pluginEndWait = 300 * time.Millisecond
+	e.a.awaitPluginEnd(first)
+	if got := jobNow(e, j.ID); got.State != jobs.StateRunning {
+		t.Fatalf("the canceled start ended the retried job: %s %q", got.State, got.Error)
+	}
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitClientRunOver(t, e)
+}
+
 // clientOwnsLocation skips the job's installDir: the game lands in the
 // client prefix instead, and the folders the queue created for the job are
 // removed again while still empty, parents included.
