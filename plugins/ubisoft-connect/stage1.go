@@ -122,8 +122,9 @@ type s1Run struct {
 	// stuck: nothing ended the run, not even the core's stop.
 	stuck atomic.Bool
 	// refused: the client refused to quit because a game runs, until every
-	// game it tracks ended (MessagePlayEnd). No stop goes through then,
-	// whether or not a game session was seen.
+	// game it tracks ended (MessagePlayEnd), or a tracked session ended
+	// with none left. No stop goes through then, whether or not a game
+	// session was seen.
 	refused bool
 
 	closed bool
@@ -450,14 +451,17 @@ func (r *s1Run) observe(ev s1Event) {
 			setLaunchStatus(r.launch, "running", "")
 		}
 	case "MessagePlaySessionEnded":
+		was := r.playing[g]
 		if g != "" {
 			r.playing[g] = false
 		}
-		// A refusal from before the session ended is stale: the client is
-		// asked again and can refuse again.
-		r.refused = false
-		for _, session := range r.playing {
-			r.refused = r.refused || session
+		// A refusal from before a tracked session ended is stale once no
+		// session is left: the client is asked again and can refuse again.
+		if was {
+			for _, session := range r.playing {
+				was = was && !session
+			}
+			r.refused = r.refused && !was
 		}
 		if g == r.launch {
 			setLaunchStatus(r.launch, "idle", "")

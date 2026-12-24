@@ -756,6 +756,11 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
 			t.Errorf("status = %s %q, want idle with what never came: no game runs", state, label)
 		}
+		waitFor(t, "the stuck run", 5*time.Second, func() bool {
+			var raw json.RawMessage
+			err := sess.Call("game.launchSpec", map[string]any{"id": "635"}, &raw)
+			return err != nil && strings.Contains(err.Error(), "doesn't stop")
+		})
 		startsRefused(t, sess, "doesn't stop")
 	})
 	t.Run("a game runs after all", func(t *testing.T) {
@@ -800,6 +805,20 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 635})
 		waitFor(t, "the core to stop the client", 10*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
+	})
+	// Another game's session ending doesn't lift a refusal about a game the
+	// run never tracked.
+	t.Run("refused, another game's session ended", func(t *testing.T) {
+		_, fc := start(t)
+		fc.waitSend("MessageShutdown")
+		fc.event("r1", "MessageShutdownFailedGameRunning", nil)
+		fc.event("r1", "MessagePlaySessionEnded", map[string]any{"myGameId": 999})
+		waitFor(t, "the client asked again", 10*time.Second, func() bool { return fc.sendCount("MessageShutdown") >= 2 })
+		time.Sleep(time.Second) // past its shutdown timeout
+		if _, stops := fc.counts(); stops != 0 {
+			t.Fatal("the run was stopped while the client says a game runs")
+		}
+		fc.state("r1", "closed", "")
 	})
 }
 
