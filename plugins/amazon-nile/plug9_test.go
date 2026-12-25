@@ -35,15 +35,19 @@ import io
 sent = []
 ha.notify = lambda m, p: sent.append((m, p))
 class P:
-    stdout = io.StringIO("[100.0/400.0MiB (25%, 25.0 MiB/s)] DLing file\n")
+    stdout = io.StringIO("INFO [PROGRESS]:\t  + Download\t- 25.00 MiB/s\n"
+        "INFO [PROGRESS]:\t = Progress: 22.36 16802208/75133843, Running for: 00:00:01, ETA: 00:00:04\n")
     def wait(self): return 0
+ha.subprocess.Popen = lambda *a, **k: P()
+ha.installed_games = lambda: {"g": {"path": sys.argv[1], "size": 0}}
+ha.notes_path = lambda: sys.argv[1] + "/games.json"
 ha.jobs["j"] = {"proc": None, "canceled": False}
-ha.follow_job("j", P())
-prog = [p for m, p in sent if m == "job.progress"]
-print(prog[0].get("speed"))
-`)
-	if got != "26214400.0" {
-		t.Fatalf("speed = %q, want 25 MiB/s in bytes/s", got)
+ha.follow_install("j", "g", [["install", "g"]])
+p = [p for m, p in sent if m == "job.progress"][0]
+print(p["percent"], p["bytes"], p["total"], p["speed"])
+`, t.TempDir())
+	if got != "22.36 16802208 75133843 26214400.0" {
+		t.Fatalf("progress = %q, want the percent, bytes and speed nile logs", got)
 	}
 }
 

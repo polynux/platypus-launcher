@@ -167,7 +167,7 @@ export const LauncherApi = {
 
   // Opens a wine-client store by itself (protocol 1.25), tracked like a
   // client session so a later game launch reuses the running client.
-  openClient: (source: string) => call<string>('OpenClient', () => App.OpenClient(source)),
+  openClient: (source: string) => call<Notice>('OpenClient', () => App.OpenClient(source)),
 
   // Runs a store's client once, hidden, so its plugin reads the library again
   // (protocol 1.27). It answers once the client is asked to start; "client"

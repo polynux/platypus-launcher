@@ -64,7 +64,7 @@ beforeEach(() => {
   api.refreshClientLibrary.mockReset();
   api.refreshClientLibrary.mockResolvedValue(undefined);
   notify.mockReset();
-  api.openClient.mockResolvedValue('Opened Ubisoft Connect (PID 1)');
+  api.openClient.mockResolvedValue({ message: 'core text', code: 'client.opened', params: { client: 'Ubisoft Connect', pid: '1' } });
   api.setupClient.mockResolvedValue({ id: 'job-1' });
 });
 

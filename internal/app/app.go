@@ -101,12 +101,12 @@ type App struct {
 	isolatedStart func(*exec.Cmd, clientns.Options) (*clientns.Box, error)
 	// pluginEndWait overrides the pluginEndWait constant (tests).
 	pluginEndWait time.Duration
-	// wineMu guards wineSessions: game ids running through a wine client, by
-	// source, so SetupClient refuses while the client runs (issue #191).
-	wineMu       sync.Mutex
-	wineSessions map[string]string
-	custom       customStore // the user's titles and art (app_customize.go)
-	ledger       *ledger.Ledger
+	// wineMu guards wineNotes: the wine clients running now, so SetupClient
+	// refuses while one does (issue #191).
+	wineMu    sync.Mutex
+	wineNotes map[*wineNote]bool
+	custom    customStore // the user's titles and art (app_customize.go)
+	ledger    *ledger.Ledger
 	// artwork is the online art lookup for sideloaded games (issue #36).
 	// Nil means the live Steam endpoints; tests inject an httptest client.
 	artwork *onlineart.Client
@@ -1043,13 +1043,18 @@ func freshMarkerTime(prefix string) (time.Time, bool) {
 
 // sourceWarning describes a source that failed to list. The plugin's message
 // is shown as is; its error code only tells a login problem (-32001) from a
-// temporary "unavailable right now" (-32002).
+// temporary "unavailable right now" (-32002). What the core itself refused
+// (a plugin to approve again) is translatable.
 func sourceWarning(source string, err error) types.SourceWarning {
-	return types.SourceWarning{
+	w := types.SourceWarning{
 		Source: source, Message: err.Error(),
 		NeedsAuth:   plugins.IsAuthRequired(err),
 		Unavailable: plugins.IsUnavailable(err),
 	}
+	if apperr.CodeOf(err) != "" {
+		w.Notice = &types.Notice{Message: err.Error(), Code: apperr.CodeOf(err), Params: apperr.ParamsOf(err)}
+	}
+	return w
 }
 
 // GetGameDetails returns summary, screenshots and achievements for the game
@@ -1483,7 +1488,6 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (type
 func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (types.Notice, error) {
 	var sessLog io.WriteCloser
 	if cl.Wine != nil {
-		extra = append(extra, session.WithOnExit(func(session.ExitInfo) { a.clearWineSession(game.ID) }))
 		if lw, err := a.sessions.OpenSessionLog(game.ID, redactedCommand(cmd, cl.Wine.Redact), cl.Wine.Redact); err == nil {
 			sessLog = lw
 			cmd.Stdout, cmd.Stderr = lw, lw
@@ -1494,14 +1498,13 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	if cl.Wine != nil {
 		iso = cl.Wine.Isolation
 	}
+	freeClient := func() {}
 	// failed undoes what a start that didn't happen left behind.
 	failed := func(err error) (types.Notice, error) {
 		if sessLog != nil {
 			_ = sessLog.Close()
 		}
-		if cl.Wine != nil {
-			a.clearWineSession(game.ID)
-		}
+		freeClient()
 		return types.Notice{}, err
 	}
 	find := cl.Find
@@ -1510,7 +1513,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	}
 	if cl.Wine != nil {
 		// Noted before the client can exit, so its exit always clears it.
-		a.noteWineSession(game.ID, game.Source)
+		freeClient = a.noteWineClient(game.Source)
 		// Again now that the launch is noted: a library refresh starts by itself.
 		if err := a.launchHeldByClient(game); err != nil {
 			return failed(err)
@@ -1521,9 +1524,21 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	asked := time.Now()
 	started, run, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
 	if err != nil {
-		return failed(fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err))
+		return failed(clientFailed(strings.ToLower(cl.Client)+" client", cl.Client, err))
 	}
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
+	if cl.Wine != nil {
+		opts = append(opts, session.WithOnEnd(func(ran bool) {
+			if ran {
+				freeClient()
+				return
+			}
+			go func() { // the client is still there, or takes seconds to stop
+				<-started.exited
+				freeClient()
+			}()
+		}))
+	}
 	status := cl.ClientStatus
 	giveUp := func() {}
 	if find == nil {
@@ -1538,7 +1553,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		opts = append(opts, session.WithClientRun(started.exited, started.stop, giveUp))
 		go func() {
 			<-started.exited
-			a.clearWineSession(game.ID)
+			freeClient()
 		}()
 	}
 	// The status is always polled: it is what keeps a client that updates or

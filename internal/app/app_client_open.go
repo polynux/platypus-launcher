@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"time"
 
@@ -111,7 +112,7 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 	var st types.ClientState
 	p, ok := a.plugins.Plugin(source)
 	if !ok {
-		return st, fmt.Errorf("unknown plugin %q", source)
+		return st, apperr.New("plugin.unknown", fmt.Sprintf("unknown plugin %q", source), map[string]string{"id": source})
 	}
 	if !a.plugins.Has(source, "launch") || !a.plugins.OffersProtocol(source, plugins.ClientOpenVersion) {
 		return st, nil
@@ -162,38 +163,36 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 // the wine session (so a later game launch reuses the running client, a
 // clientRun refuses while it runs, and the card reads as running) and the
 // open tracker (so shutdown and the tests can stop it).
-func (a *App) OpenClient(source string) (string, error) {
+func (a *App) OpenClient(source string) (types.Notice, error) {
 	p, ok := a.plugins.Plugin(source)
 	name := source
 	if ok {
 		name = p.Manifest.Name
 	}
 	if !a.plugins.Has(source, "launch") {
-		return "", fmt.Errorf("%s doesn't offer launches", name)
+		return types.Notice{}, apperr.New("plugin.noLaunch", fmt.Sprintf("%s doesn't offer launches", name), map[string]string{"name": name})
 	}
 	if !a.plugins.OffersProtocol(source, plugins.WineClientVersion) {
-		return "", fmt.Errorf("%s speaks an older protocol and can't open its client", name)
+		return types.Notice{}, apperr.New("plugin.tooOld", fmt.Sprintf("%s speaks an older protocol and can't open its client", name), map[string]string{"name": name})
 	}
 	if !a.plugins.OffersProtocol(source, plugins.ClientOpenVersion) {
-		return "", fmt.Errorf("%s doesn't open its client on its own", name)
+		return types.Notice{}, apperr.New("client.notStandalone", fmt.Sprintf("%s doesn't open its client on its own", name), map[string]string{"client": name})
 	}
 	if _, ok := a.jobs.Holding(stores.ClientGameID(source), jobs.KindClientSetup); ok {
-		return "", apperr.New("client.busy",
-			fmt.Sprintf("%s is being set up; try again once that finishes", name),
-			map[string]string{"client": name, "action": "setting up", "actionFr": "configuration"})
+		return types.Notice{}, a.clientBeingSetUp(source)
 	}
 	if kind := a.clientRunKind(source); kind != "" {
-		return "", a.clientBusy(source, kind)
+		return types.Notice{}, a.clientBusy(source, kind)
 	}
 	if a.wineClientRunning(source) {
-		return "", apperr.New("client.running",
+		return types.Notice{}, apperr.New("client.running",
 			fmt.Sprintf("%s is already running", name),
 			map[string]string{"client": name})
 	}
 	prefix := stores.ClientPrefixDir(source, a.effectivePrefixesFolder())
 	spec, err := a.fetchClientOpenSpec(source, prefix)
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	// Serialize validate → wrap → start on the client id, so two Opens (or
 	// an Open racing a game launch's prefix creation) don't run the client
@@ -201,24 +200,24 @@ func (a *App) OpenClient(source string) (string, error) {
 	unlock := a.lockGame(stores.ClientGameID(source))
 	defer unlock()
 	if a.wineClientRunning(source) {
-		return "", apperr.New("client.running",
+		return types.Notice{}, apperr.New("client.running",
 			fmt.Sprintf("%s is already running", name),
 			map[string]string{"client": name})
 	}
 	if err := os.MkdirAll(prefix, 0o755); err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	folders := append(a.plugins.Folders(source, a.settings.GamesFolder()), prefix)
 	open, err := stores.ValidateClientOpen(spec, p.Manifest, folders, prefix)
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	present, err := a.runnerPlugin()
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	if !present {
-		return "", apperr.New("game.noRunner",
+		return types.Notice{}, apperr.New("game.noRunner",
 			fmt.Sprintf("%s needs the runner plugin to open its client", name),
 			map[string]string{"title": name + " client"})
 	}
@@ -232,7 +231,7 @@ func (a *App) OpenClient(source string) (string, error) {
 	}
 	wrapped, err := a.wrapClient(game, append([]string{open.Exe}, open.Args...), nil, open.Dir, open.Isolation, false, open.Redact)
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	lw, err := a.sessions.OpenSessionLog(game.ID, wrapped.shown(), open.Redact)
 	if err != nil {
@@ -248,11 +247,11 @@ func (a *App) OpenClient(source string) (string, error) {
 	detachProcess(cmd)
 	// Note the wine session before the process can exit: an instant exit
 	// still clears it in the waiter, never leaving Running stuck.
-	a.noteWineSession(game.ID, source)
-	failed := func(err error) (string, error) {
-		a.clearWineSession(game.ID)
+	freeClient := a.noteWineClient(source)
+	failed := func(err error) (types.Notice, error) {
+		freeClient()
 		_ = lw.Close()
-		return "", err
+		return types.Notice{}, err
 	}
 	// Again now that the client is noted: a library refresh starts by itself.
 	if kind := a.clientRunKind(source); kind != "" {
@@ -260,15 +259,16 @@ func (a *App) OpenClient(source string) (string, error) {
 	}
 	started, _, err := a.startClientCommand(cmd, open.Isolation, source, name, "")
 	if err != nil {
-		return failed(fmt.Errorf("%s client: %w", name, err))
+		return failed(clientFailed(name+" client", name, err))
 	}
 	runCtx, cancel := context.WithCancel(a.ctx)
 	run := &openRun{cancel: cancel, done: make(chan struct{})}
 	a.clientOpens.add(source, run)
-	go a.waitOpenClient(runCtx, run, source, game.ID, started, lw, wrapped)
-	return fmt.Sprintf("Opened %s (PID %d)", name, started.cmd.Process.Pid), nil
+	go a.waitOpenClient(runCtx, run, source, freeClient, started, lw, wrapped)
+	pid := strconv.Itoa(started.cmd.Process.Pid)
+	return types.NewNotice("client.opened", "Opened "+name+" (PID "+pid+")", map[string]string{"client": name, "pid": pid}), nil
 }
-func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID string, proc *clientProc, lw io.Closer, wrapped *prepared) {
+func (a *App) waitOpenClient(ctx context.Context, run *openRun, source string, freeClient func(), proc *clientProc, lw io.Closer, wrapped *prepared) {
 	// Liveness first: a stop (or the shutdown) waits on done, so it
 	// always closes, even if the lines below panic.
 	defer close(run.done)
@@ -282,7 +282,7 @@ func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID s
 	}
 	// Exit always clears the note (even an instant one), before asking
 	// whether anything else still runs in the prefix.
-	a.clearWineSession(gameID)
+	freeClient()
 	if !a.wineClientRunning(source) {
 		a.stopClientWineserver(wrapped)
 	}
@@ -317,7 +317,7 @@ func (a *App) fetchClientOpenSpec(source, prefix string) (plugins.ClientOpenSpec
 	if err := a.plugins.Call(ctx, source, "client.openSpec", map[string]any{"prefix": prefix}, &spec); err != nil {
 		var rpcErr *jsonrpc.Error
 		if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound {
-			return plugins.ClientOpenSpec{}, fmt.Errorf("%s doesn't open its client on its own", name)
+			return plugins.ClientOpenSpec{}, apperr.New("client.notStandalone", fmt.Sprintf("%s doesn't open its client on its own", name), map[string]string{"client": name})
 		}
 		return plugins.ClientOpenSpec{}, err
 	}

@@ -56,7 +56,10 @@
     "refreshing": "Reading the {{client}} library…",
     "readingLibrary": "Platypus is reading the {{client}} library; try again in a moment.",
     "signIn": "{{client}} needs you to sign in again. Open it from its card in Plugins, sign in and quit it, then refresh its library.",
-    "refreshFailed": "The {{client}} library couldn't be refreshed: {{error}}"
+    "refreshFailed": "The {{client}} library couldn't be refreshed: {{error}}",
+    "notStandalone": "{{client}} doesn't open on its own; start a game instead.",
+    "opened": "Opened {{client}} (PID {{pid}})",
+    "noRefresh": "{{client}} can't refresh its library this way any more."
   },
   "cloud": {
     "none": "This game has no cloud saves Platypus can sync.",
@@ -177,7 +180,9 @@
     "invalid": "The plugin {{id}} is invalid: {{error}}",
     "incompatible": "The plugin {{id}} can't run on this version of Platypus: {{error}}",
     "changed": "The plugin {{id}} changed since you approved it; approve it again.",
-    "bundled": "The {{id}} plugin comes with Platypus: it can be disabled, not uninstalled."
+    "bundled": "The {{id}} plugin comes with Platypus: it can be disabled, not uninstalled.",
+    "noLaunch": "{{name}} can't start games.",
+    "tooOld": "The {{name}} plugin is too old for this; update it, then try again."
   },
   "prefix": {
     "reset": {

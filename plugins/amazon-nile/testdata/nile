@@ -1,100 +1,232 @@
 #!/usr/bin/env python3
-"""A fake nile for the plugin's tests. It mimics the real CLI's surfaces the
-plugin uses (auth --status, library list --json, install --info, install,
-uninstall) without touching the network. State lives in
-$FAKE_NILE_STATE; every call is appended to $FAKE_NILE_STATE.calls."""
+"""A fake nile for the plugin's tests, with no network. It copies what nile
+1.2.0 does where the plugin depends on it (checked against the real program):
 
+- its files are in $NILE_CONFIG_PATH/nile; installed.json is the only place that
+  says what is installed, "library list --json" ignores --installed;
+- "library list" shows what the last "library sync" saved;
+- an error is logged, but the exit code stays 0; only a crash or a sync without
+  a login ends with 1;
+- nile remembers the manifest (the files) of an installed game. install and
+  update fetch what differs between it and the store's: nothing when nile saw
+  that version before, whatever is on the disk. verify checks the files of the
+  remembered manifest, but then remembers the store's current one;
+- all three mark the game installed whatever happened to its files: a download
+  that failed only leaves "<file>.patch";
+- the folder of an installed game is only known from --path;
+- uninstall deletes the files of the manifest and the folders left empty;
+- a logout Amazon doesn't confirm keeps the login, silently when it refuses;
+- every start rewrites installed.json in place;
+- after a SIGINT the downloads go on to the last file, and the game isn't
+  recorded.
+
+Calls are appended to $FAKE_NILE_STATE.calls. $FAKE_NILE_STATE.store (JSON) is
+the store's side: games, version, drop (files that don't download), corrupt,
+noSpace, down, refuseLogout, badKeys, noManifest (commands that can't get one), slow."""
+
+import hashlib
 import json
 import os
+import signal
 import sys
 import time
 
+CONFIG = os.path.join(os.environ["NILE_CONFIG_PATH"], "nile")
 STATE = os.environ["FAKE_NILE_STATE"]
-
-LIBRARY = [
-    {"product": {"id": "amzn1.tt.1", "title": "Amazon Game", "productDetail": {"details": {"genres": ["Action"]}}}},
-    {"product": {"id": "amzn1.tt.2", "title": "Claimed But Not Owned", "productDetail": {"details": {}}}},
-]
+TITLES = {"amzn1.tt.1": "Amazon Game", "amzn1.tt.2": "Claimed But Not Installed", "amzn1.tt.3": "Claimed Later"}
+MIB = 1024 * 1024
 
 
-def load():
+def read(path, default):
     try:
-        with open(STATE) as f:
+        with open(path) as f:
             return json.load(f)
     except FileNotFoundError:
-        return {"account": None, "installed": {}}
+        return default
 
 
-def save(st):
-    with open(STATE, "w") as f:
-        json.dump(st, f)
+def config(name, default=None):
+    return read(os.path.join(CONFIG, name + ".json"), default)
 
 
-def err(msg, code=1):
-    print(f"ERROR [CLI]:\t {msg}", file=sys.stderr)
-    sys.exit(code)
+def write(name, data):
+    os.makedirs(CONFIG, exist_ok=True)
+    with open(os.path.join(CONFIG, name + ".json"), "w") as f:
+        json.dump(data, f)
+
+
+STORE = {"games": 2, "version": "v1", "drop": [], "corrupt": [], **read(STATE + ".store", {})}
+
+
+def keys(user):
+    return os.path.join(CONFIG, hashlib.md5(user["user_id"].encode()).hexdigest() + ".enc")
+
+
+def log(level, logger, msg):
+    print(f"{level} [{logger}]:\t {msg}", file=sys.stderr, flush=True)
+
+
+def game_files(version):
+    files = {
+        "fuel.json": b'// not plain JSON\n{"Main": {"Command": "Bin\\\\GAME.exe", "WorkingSubdirOverride": "bin",},}',
+        "bin/game.exe": b"MZ" + version.encode(),
+        "unins000.exe": b"MZ" * 500,
+        "data.pak": b"x" * (3 * MIB),
+    }
+    if version == "v1":
+        files["old.txt"] = b"only in v1"
+    return files
+
+
+def content(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def install(cmd, args):
+    app = args[0]
+    if app not in [g["product"]["id"] for g in config("library") or []]:
+        log("ERROR", "CLI", "Couldn't find what you are looking for")
+        return
+    if cmd in STORE.get("noManifest", []):
+        log("ERROR", "LIBRARY", "There was an error getting game manifest")
+        raise TypeError("'NoneType' object is not subscriptable")
+    current = STORE["version"]
+    size = sum(map(len, game_files(current).values()))
+    if "--info" in args:
+        print(json.dumps({"download_size": size}))
+        return
+    if "--base-path" in args:
+        path = os.path.join(args[args.index("--base-path") + 1], TITLES[app])
+    else:
+        path = args[args.index("--path") + 1]
+    seen = config("manifest-" + app)
+    installed = config("installed") or []
+    old = next((g for g in installed if g["id"] == app), None)
+    before = game_files(seen) if seen else {}
+    if cmd == "verify":
+        wanted, removed = before, []
+    else:
+        wanted = {n: d for n, d in game_files(current).items() if before.get(n) != d}
+        removed = [n for n in before if n not in game_files(current)]
+    if wanted and STORE.get("noSpace"):
+        log("ERROR", "DOWNLOAD", "Not enough space available")
+        return
+    stopped = []
+    signal.signal(signal.SIGINT, lambda *_: stopped.append(True))
+    done, total = 0, sum(map(len, wanted.values()))
+    for name, data in wanted.items():
+        log("INFO", "PROGRESS", f"= Progress: {done * 100 / total:.02f} {done}/{total}, Running for: 00:00:01, ETA: 00:00:01")
+        log("INFO", "PROGRESS", f"= Downloaded: {done / MIB:.02f} MiB, Written: {done / MIB:.02f} MiB")
+        log("INFO", "PROGRESS", " + Download\t- 25.00 MiB/s")
+        log("INFO", "PROGRESS", " + Disk\t- 20.00 MiB/s")
+        time.sleep(STORE.get("slow", 0.02))
+        target = os.path.join(path, name)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if content(target) == data:
+            continue
+        if name in STORE["drop"]:
+            open(target + ".patch", "wb").close()
+            continue
+        if os.path.exists(target + ".patch"):
+            os.remove(target + ".patch")
+        if name in STORE["corrupt"]:
+            data = data[:-1] + b"?"
+            print(f"Checksum error for {target}")
+        with open(target, "wb") as f:
+            f.write(data)
+        done += len(data)
+    if stopped:
+        sys.exit(1)
+    for name in removed:
+        if os.path.exists(os.path.join(path, name)):
+            os.remove(os.path.join(path, name))
+    write("manifest-" + app, current)
+    entry = {**old, "size": size} if cmd == "verify" else {"id": app, "version": current, "path": path, "size": size}
+    write("installed", [g for g in installed if g["id"] != app] + [entry])
+    log("INFO", "CLI", "Download complete")
 
 
 def main():
     argv = sys.argv[1:]
     with open(STATE + ".calls", "a") as f:
         f.write(" ".join(argv) + "\n")
-    st = load()
-    cmd, rest = argv[0], argv[1:]
+    cmd, args = argv[0], argv[1:]
+    user = config("current_user")
+    write("installed", config("installed") or [])
 
-    if cmd == "auth":
-        if "--status" in rest:
-            user = st.get("account")
-            print(json.dumps({"Username": user or "<not logged in>", "LoggedIn": bool(user)}))
+    if cmd == "auth" and "--status" in args:
+        print(json.dumps({"Username": user["name"] if user else "<not logged in>", "LoggedIn": bool(user)}))
+    elif cmd == "auth" and "--logout" in args:
+        if STORE.get("badKeys"):
+            raise ValueError("Incorrect IV length (it must be 16 bytes long)")
+        if STORE.get("down"):
+            raise ConnectionError("Max retries exceeded")
+        if STORE.get("refuseLogout"):
             return
-        if "--logout" in rest:
-            st["account"] = None
-            save(st)
-            return
-        err("auth action required")
+        os.remove(keys(user))
+        os.remove(os.path.join(CONFIG, "current_user.json"))
     elif cmd == "register":
-        st["account"] = "AmazonUser"
-        save(st)
-        print("INFO [AUTH_MANAGER]:\t Succesfully registered a device", file=sys.stderr)
+        if any("REJECTED" in a for a in args):
+            log("ERROR", "AUTH_MANAGER", "Failed to register a device")
+            raise AttributeError("'NoneType' object has no attribute 'encode'")
+        print({"tokens": "SECRET-TOKEN"})
+        user = {"name": "AmazonUser", "user_id": "u1"}
+        write("current_user", user)
+        open(keys(user), "wb").close()
+        sync()
+    elif cmd == "library" and args[0] == "sync":
+        if not user:
+            log("ERROR", "CLI", "User not logged in")
+            sys.exit(1)
+        sync()
     elif cmd == "library":
-        if not st.get("account"):
-            err("User not logged in")
-        if "--installed" in rest:
-            installed = [{"id": k, "path": v["path"], "version": "1.0"} for k, v in st["installed"].items()]
-            print(json.dumps(installed))
-        else:
-            print(json.dumps(LIBRARY))
+        games = config("library")
+        games.sort(key=lambda g: g["product"]["title"])  # crashes before the first sync
+        print(json.dumps(games))
     elif cmd == "list-updates":
-        if not st.get("account"):
-            err("User not logged in")
-        print(json.dumps([]))
-    elif cmd in ("install", "update"):
-        if "--info" in rest:
-            print(json.dumps({"download_size": "400.00", "uncompressed_size": "600.00"}))
-            return
-        if not st.get("account"):
-            err("User not logged in")
-        base = rest[rest.index("--base-path") + 1]
-        game_dir = os.path.join(base, "AmazonGame")
-        os.makedirs(game_dir, exist_ok=True)
-        for done, total, pct in ((100.0, 400.0, "25%"), (200.0, 400.0, "50%"), (400.0, 400.0, "100%")):
-            time.sleep(0.1)
-            print(f"[{done:.1f}/{total:.1f}MiB ({pct}, 25.0 MiB/s)] DLing file", flush=True)
-        exe = os.path.join(game_dir, "game.exe")
-        with open(exe, "wb") as f:
-            f.write(b"MZ fake windows exe")
-        st.setdefault("installed", {})["amzn1.tt.1"] = {"path": game_dir, "version": "1.0"}
-        save(st)
-        print("INFO [DLManager]:\t Download complete", file=sys.stderr)
+        installed = config("installed") or []
+        print(json.dumps([g["id"] for g in installed if g["version"] != STORE["version"]]))
+    elif cmd in ("install", "update", "verify"):
+        install(cmd, args)
+    elif cmd == "launch":
+        game = next((g for g in config("installed") or [] if g["id"] == args[0]), None)
+        if not game:
+            log("ERROR", "CLI", "Game is not installed")
+        elif not os.path.exists(os.path.join(game["path"], "fuel.json")):
+            log("ERROR", "LAUNCHER", "Unable to launch a game: fuel.json doesn't exist")
+        else:
+            print(json.dumps({
+                "command": {"instruction": os.path.join(game["path"], "Bin/GAME.exe"), "arguments": ["-dx11"]},
+                "game_directory": game["path"],
+                "env": {"FUEL_DIR": os.path.join(CONFIG, "SDK"), "AMAZON_GAMES_FUEL_PRODUCT_SKU": "sku"}}))
     elif cmd == "uninstall":
-        ig = st.get("installed", {}).pop(rest[0], None)
-        if not ig:
-            err(f"{rest[0]} is not installed")
-        import shutil
-        shutil.rmtree(ig["path"], ignore_errors=True)
-        save(st)
+        installed = config("installed") or []
+        game = next((g for g in installed if g["id"] == args[0]), None)
+        if not game:
+            log("ERROR", "UNINSTALL", "Game isn't installed")
+            return
+        time.sleep(0.3)
+        for name in game_files(config("manifest-" + game["id"])):
+            if os.path.exists(os.path.join(game["path"], name)):
+                os.remove(os.path.join(game["path"], name))
+        for folder in [os.path.join(game["path"], "bin"), game["path"]]:
+            if os.path.isdir(folder) and not os.listdir(folder):
+                os.rmdir(folder)
+        os.remove(os.path.join(CONFIG, f"manifest-{game['id']}.json"))
+        write("installed", [g for g in installed if g is not game])
     else:
-        err(f"fake nile doesn't know {cmd}")
+        sys.exit(f"fake nile doesn't know {cmd}")
+
+
+def sync():
+    if STORE.get("down"):
+        raise KeyError("entitlements")
+    write("library", [{"id": f"entitlement-{i}", "product": {"id": i, "title": t, "sku": "sku"}}
+                      for i, t in list(TITLES.items())[:STORE["games"]]])
 
 
 if __name__ == "__main__":

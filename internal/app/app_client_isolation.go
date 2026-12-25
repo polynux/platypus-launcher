@@ -77,7 +77,7 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 		return newClientProc(cmd, clientStopGrace), nil, nil
 	}
 	if !a.plugins.Runtime(source).Speaks(plugins.IsolationVersion) {
-		return nil, nil, fmt.Errorf("%s asked for an isolated client but speaks an older protocol", client)
+		return nil, nil, apperr.New("plugin.tooOld", fmt.Sprintf("%s asked for an isolated client but speaks an older protocol", client), map[string]string{"name": client})
 	}
 	check := a.isolationCheck
 	if check == nil {

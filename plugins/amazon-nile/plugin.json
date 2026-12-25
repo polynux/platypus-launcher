@@ -1,7 +1,7 @@
 {
   "id": "amazon-nile",
   "name": "Amazon Games (nile)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Platypus",
   "description": "Your Prime Gaming library through nile: install and launch the games you claimed on Amazon, no Amazon Games app needed.",
   "manifestVersion": 1,

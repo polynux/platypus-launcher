@@ -90,6 +90,14 @@ func (a *App) clientBusy(source, kind string) error {
 		map[string]string{"client": name, "action": enVerb, "actionFr": frVerb})
 }
 
+// clientBeingSetUp refuses what needs the client while its setup runs.
+func (a *App) clientBeingSetUp(source string) error {
+	name := a.clientName(source)
+	return apperr.New("client.busy",
+		fmt.Sprintf("%s is being set up; try again once that finishes", name),
+		map[string]string{"client": name, "action": "setting up", "actionFr": "configuration"})
+}
+
 // clientPlaying refuses a client command of that kind while a game runs.
 func (a *App) clientPlaying(source, kind string) error {
 	name := a.clientName(source)
@@ -183,13 +191,13 @@ func (a *App) stopClientRuns(source string) {
 // watch; the core never ends it when the command exits.
 func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *stores.ClientRun) error {
 	if !a.plugins.Has(j.Source, "launch") {
-		return fmt.Errorf("%s doesn't offer launches", j.Source)
+		return apperr.New("plugin.noLaunch", fmt.Sprintf("%s doesn't offer launches", j.Source), map[string]string{"name": a.clientName(j.Source)})
 	}
 	if !a.plugins.Runtime(j.Source).Speaks(plugins.WineClientVersion) {
-		return fmt.Errorf("%s speaks an older protocol and can't run client commands", j.Source)
+		return apperr.New("plugin.tooOld", fmt.Sprintf("%s speaks an older protocol and can't run client commands", j.Source), map[string]string{"name": a.clientName(j.Source)})
 	}
 	if _, ok := a.jobs.Holding(stores.ClientGameID(j.Source), jobs.KindClientSetup); ok {
-		return fmt.Errorf("%s is being set up; try again once that finishes", j.Title)
+		return a.clientBeingSetUp(j.Source)
 	}
 	if err := a.clientInUse(j.Source, j.Kind); err != nil {
 		return err

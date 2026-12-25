@@ -34,12 +34,23 @@ import urllib.parse
 API = 1
 CODE_AUTH_REQUIRED = -32001
 
-PROGRESS_RE = re.compile(r"(\d+)/(\d+)\s*\((\d+(?:\.\d+)?)%\)")
-SPEED_RE = re.compile(r"(\d+(?:\.\d+)?)\s*MiB/s")
-DOWNLOADED_RE = re.compile(r"\[\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*MiB")
+# nile logs a block every second while it downloads:
+#   INFO [PROGRESS]:\t = Progress: 22.36 16802208/75133843, Running for: …
+#   INFO [PROGRESS]:\t  + Download\t- 5.61 MiB/s
+PROGRESS_RE = re.compile(r"= Progress:\s*([\d.]+)\s+(\d+)/(\d+)")
+SPEED_RE = re.compile(r"\+ Download\s*-\s*([\d.]+)\s*MiB/s")
+ERROR_RE = re.compile(r"^(?:ERROR|CRITICAL) \[([^\]]*)\]:\s*(.+)")
+# Every nile start rewrites its files in place, so one that starts at the same
+# moment as another can read half a file and crash: it is started again.
+HALF_WRITTEN = "JSONDecodeError"
+TRIES = 5
+CHECKSUM_RE = re.compile(r"^Checksum error for ")
+# How nile's crash ends when Amazon couldn't be reached.
+OFFLINE_RE = re.compile(r"\b(?:Connection|Proxy|SSL)Error\b|Timeout\b")
 
 out_lock = threading.Lock()
 jobs_lock = threading.Lock()
+notes_lock = threading.Lock()
 jobs = {}  # jobId -> {"proc": Popen, "canceled": bool}
 
 MIB = 1024 * 1024
@@ -69,19 +80,26 @@ def log(level, message):
 
 def nile(*args, timeout=300):
     """Runs nile with the plugin's config path and returns (code, out, err)."""
-    try:
-        p = subprocess.run(["nile", *args], stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=timeout)
-    except FileNotFoundError:
-        raise RPCError("nile is not installed (see github.com/imLinguin/nile)")
-    except subprocess.TimeoutExpired:
-        raise RPCError(f"nile {args[0]} timed out")
+    for attempt in range(TRIES):
+        try:
+            p = subprocess.run(["nile", *args], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=timeout)
+        except FileNotFoundError:
+            raise RPCError("nile is not installed (see github.com/imLinguin/nile)")
+        except subprocess.TimeoutExpired:
+            raise RPCError(f"nile {args[0]} timed out")
+        if not (p.returncode and HALF_WRITTEN in p.stderr):
+            break
+        time.sleep(0.2)
     return p.returncode, p.stdout, p.stderr
 
 
-def tail(text, n=3):
+def reason(text):
+    """Why nile failed: the last error it logged, else its last line (a
+    crash's exception)."""
     lines = [l.strip() for l in text.splitlines() if l.strip()]
-    return " · ".join(lines[-n:]) if lines else "no output"
+    errors = [m.group(2) for m in map(ERROR_RE.match, lines) if m]
+    return errors[-1] if errors else lines[-1] if lines else "no output"
 
 
 # nile reads $NILE_CONFIG_PATH at import time, so it must be set for every
@@ -99,6 +117,23 @@ def setup_env():
             os.makedirs(data, exist_ok=True)
             os.environ["NILE_CONFIG_PATH"] = path
     return path
+
+
+def installed_games():
+    """The installed games by product id: {id, version, path, size}. nile's
+    commands can't list them (`library list --json` ignores --installed), so
+    this reads the file nile keeps them in; a half-written one again."""
+    path = os.path.join(setup_env(), "nile", "installed.json")
+    for attempt in range(TRIES):
+        try:
+            with open(path) as f:
+                return {str(g["id"]): g for g in json.load(f) or []}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            problem = e
+            time.sleep(0.2)
+    raise RPCError(f"nile's list of installed games can't be read: {problem}")
 
 
 # --- auth ---------------------------------------------------------------
@@ -204,62 +239,97 @@ def auth_complete(params):
     # stdin/env alternative, so this is upstream-limited; the values are
     # single-use and never logged (only nile's tail is kept). Contrast the
     # Steam plugin, which feeds secrets over stdin.
-    rc, _out, err = nile("register", "--code", code,
-                         "--client-id", snap["client_id"],
-                         "--code-verifier", snap["code_verifier"],
-                         "--serial", snap["serial"], timeout=300)
+    # "--name=value": a verifier can start with a dash. nile prints the login
+    # keys on stdout: never log or show it. It also reads the library right
+    # after the login, and fails when only that failed.
+    rc, _out, err = nile("register", f"--code={code}",
+                         f"--client-id={snap['client_id']}",
+                         f"--code-verifier={snap['code_verifier']}",
+                         f"--serial={snap['serial']}", timeout=300)
+    status = auth_status()
+    if not status["loggedIn"]:
+        raise RPCError(f"Amazon rejected the login: {reason(err)}")
     if rc != 0:
-        raise RPCError(f"Amazon rejected the login: {tail(err)}")
+        log("warn", f"logged in, but the library couldn't be read yet: {reason(err)}")
     with pending_lock:
         # Clear only our own triple; a newer begin must survive.
         if pending_login.get("serial") == snap.get("serial"):
             pending_login.clear()
-    return auth_status()
+    return status
 
 
 def auth_logout(_params):
     setup_env()
-    nile("auth", "--logout", timeout=120)
-    return {"loggedIn": False}
+    # nile keeps the login until Amazon confirms. Without a connection it may
+    # work later. Any other failure comes back each time, and blocks a new
+    # login too: Amazon refuses (nile says nothing then), as for a login that
+    # was revoked, or the keys are damaged.
+    code, _out, err = nile("auth", "--logout", timeout=120)
+    status = auth_status()
+    if not status["loggedIn"]:
+        return status
+    if code != 0 and OFFLINE_RE.search(err):
+        raise RPCError(f"still logged in, Amazon couldn't be told: {reason(err)}")
+    log("warn", "Amazon didn't confirm the logout; the login is only deleted here")
+    forget_login()
+    return auth_status()
+
+
+def forget_login():
+    """Deletes the login as nile does after a logout: the keys, in a file named
+    after the user, and who that is."""
+    user = os.path.join(setup_env(), "nile", "current_user.json")
+    try:
+        with open(user) as f:
+            uid = json.load(f)["user_id"]
+        os.remove(os.path.join(os.path.dirname(user), hashlib.md5(uid.encode()).hexdigest() + ".enc"))
+    except FileNotFoundError:
+        pass
+    os.remove(user)
 
 
 # --- library ------------------------------------------------------------
 
 def library_list(_params):
     setup_env()
-    code, out, err = nile("library", "list", "--json", timeout=600)
+    # "library list" shows what the last sync saved, so newly claimed games
+    # need one. Without a connection that list still stands.
+    code, _out, err = nile("library", "sync", timeout=300)
     if code != 0:
         if "not logged in" in err.lower():
             raise RPCError("log in to Amazon first", CODE_AUTH_REQUIRED)
-        raise RPCError(f"nile library list failed: {tail(err)}")
+        log("warn", f"the Amazon library couldn't be refreshed: {reason(err)}")
+    code, out, err = nile("library", "list", "--json", timeout=120)
+    if code != 0:
+        raise RPCError(f"nile library list failed: {reason(err)}")
     try:
         games = json.loads(out)
     except ValueError:
-        raise RPCError(f"nile library list printed no JSON: {tail(err)}")
-    try:
-        installed = {g["id"]: g for g in json.loads(nile("library", "list", "--json", "--installed", timeout=120)[1] or "[]")}
-    except (ValueError, RPCError):
-        installed = {}
-    try:
-        updates = set(json.loads(nile("list-updates", "--json", timeout=300)[1] or "[]"))
-    except (ValueError, RPCError):
-        updates = set()
+        raise RPCError(f"nile library list printed no JSON: {reason(err)}")
+    installed = installed_games()
+    updates = set()
+    if installed:
+        try:
+            updates = set(json.loads(nile("list-updates", "--json", timeout=300)[1] or "[]"))
+        except (ValueError, RPCError):
+            pass
     out = []
     for g in games:
-        app = str(g.get("product", {}).get("id") or "")
+        product = g.get("product") or {}
+        app = str(product.get("id") or "")
         if not app:
             continue
-        product = g.get("product") or {}
+        ig = installed.get(app)
         entry = {
             "id": app,
             "title": product.get("title") or app,
-            "installed": app in installed,
+            "installed": ig is not None,
             "installable": True,
         }
-        if app in installed:
-            ig = installed[app]
-            entry["installPath"] = ig.get("path", "")
-            entry["version"] = ig.get("version", "")
+        if ig:
+            entry["installPath"] = ig.get("path") or ""
+            entry["version"] = ig.get("version") or ""
+            entry["sizeBytes"] = int(ig.get("size") or 0)
             entry["updateAvailable"] = app in updates
         out.append(entry)
     return {"games": out}
@@ -267,158 +337,307 @@ def library_list(_params):
 
 def install_size(params):
     setup_env()
-    code, out, err = nile("install", params["id"], "--info", "--json", "--base-path", "/", timeout=600)
-    if code != 0:
-        if "not logged in" in err.lower():
-            raise RPCError("log in to Amazon first", CODE_AUTH_REQUIRED)
-        raise RPCError(f"nile install info failed: {tail(err)}")
+    code, out, err = nile("install", params["id"], "--info", "--json", timeout=600)
     try:
-        data = json.loads(out)
-    except ValueError:
-        raise RPCError(f"nile install info printed no JSON: {tail(err)}")
-    download = int(float(data.get("download_size", 0)) * MIB)
-    disk = int(float(data.get("uncompressed_size", 0)) * MIB)
-    return {"downloadBytes": download, "diskBytes": disk}
+        # The files as they land on the disk, in bytes: nile downloads them
+        # one by one, uncompressed.
+        size = int(json.loads(out)["download_size"])
+    except (ValueError, KeyError, TypeError):
+        if not auth_status()["loggedIn"]:
+            raise RPCError("log in to Amazon first", CODE_AUTH_REQUIRED)
+        raise RPCError(f"nile didn't tell the game's size: {reason(err)}")
+    return {"downloadBytes": size, "diskBytes": size}
 
 
 # --- jobs ---------------------------------------------------------------
+
+def claim_job(job_id, app, timeout=30):
+    """Registers job_id and returns True; False when it already runs (Platypus
+    resends a job after a crash). A canceled run that is still stopping is
+    waited for, so a resume with the same jobId isn't taken for it."""
+    deadline = time.monotonic() + timeout
+    while True:
+        with jobs_lock:
+            job = jobs.get(job_id)
+            if job is None:
+                jobs[job_id] = {"proc": None, "canceled": False, "id": app}
+                return True
+            if not job["canceled"]:
+                return False
+        if time.monotonic() > deadline:
+            raise RPCError("the previous run of this job is still stopping; try again in a moment")
+        time.sleep(0.05)
+
 
 def start_job(params, kind):
     app, job_id = params["id"], params["jobId"]
     setup_env()
     if kind == "uninstall":
-        ev = threading.Event()
-        with jobs_lock:
-            if job_id in jobs:
-                return {}
-            jobs[job_id] = {"proc": None, "canceled": False, "id": app, "event": ev}
-        threading.Thread(target=follow_uninstall, args=(job_id, app, ev), daemon=True).start()
-        return {}
-    base = params.get("installDir") or ""
-    if not os.path.isabs(base):
-        raise RPCError("installDir is missing or relative; Platypus always sends one")
-    cmd = [kind if kind in ("install", "update") else "install", app]
-    if kind == "update":
-        cmd = ["update", app]
-    cmd += ["--base-path", base]
-    # Platypus resends a job with the same jobId after a crash: run it once.
-    with jobs_lock:
-        if job_id in jobs:
-            return {}
-        jobs[job_id] = {"proc": None, "canceled": False, "id": app, "path": base}
-    try:
-        proc = subprocess.Popen(["nile", *cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, bufsize=1)
-    except FileNotFoundError:
-        with jobs_lock:
-            jobs.pop(job_id, None)
-        raise RPCError("nile is not installed (see github.com/imLinguin/nile)")
-    with jobs_lock:
-        job = jobs.setdefault(job_id, {"canceled": False, "id": app})
-        job["proc"] = proc
-        canceled = job["canceled"]
-    threading.Thread(target=follow_job, args=(job_id, proc), daemon=True).start()
-    if canceled:  # job.cancel arrived while the process was starting
-        stop_proc(proc, grace=5)
+        target, args = follow_uninstall, (job_id, app)
+    else:
+        base = params.get("installDir") or ""
+        if not os.path.isabs(base):
+            raise RPCError("installDir is missing or relative; Platypus always sends one")
+        ig = installed_games().get(app)
+        if ig:
+            # An install of an installed game is the retry of an incomplete
+            # one, and so may an update be.
+            cmds = repair(app, ig)
+            if kind == "update" and not game_notes(app)["incomplete"]:
+                cmds = cmds[:1]
+        elif kind == "update":
+            raise RPCError(f"{app} is not installed")
+        else:
+            cmds = [["install", app, "--base-path", base]]
+        target, args = follow_install, (job_id, app, cmds)
+    if claim_job(job_id, app):
+        threading.Thread(target=target, args=args, daemon=True).start()
     return {}
 
 
-def follow_job(job_id, proc):
-    state = {"jobId": job_id, "phase": "downloading", "percent": 0}
+def repair(app, ig):
+    """The commands that make an installed game complete and current. The order
+    matters: verify is the one that looks at the files, but it checks those of
+    the version nile last saw and then takes the store's current version for
+    seen, so an update after it would find nothing to do. (nile finds the
+    folder of an installed game only when told.)"""
+    return [[cmd, app, "--path", ig["path"]] for cmd in ("update", "verify")]
+
+
+def run_nile(job_id, cmd, on_line=lambda line: None):
+    """Runs nile for a job and returns why it failed, or None. nile ends
+    normally after most errors: those it logs itself count too."""
+    for attempt in range(TRIES):
+        failure = run_nile_once(job_id, cmd, on_line)
+        if not (failure and HALF_WRITTEN in failure):
+            break
+        time.sleep(0.2)
+    return failure
+
+
+def run_nile_once(job_id, cmd, on_line):
+    with jobs_lock:
+        job = jobs[job_id]
+        if job["canceled"]:
+            return None
+        try:
+            proc = subprocess.Popen(["nile", *cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1,
+                                    start_new_session=True)
+        except FileNotFoundError:
+            return "nile is not installed (see github.com/imLinguin/nile)"
+        job["proc"] = proc
+    failure, last = None, "no output"
     for line in proc.stdout:
-        line = line.rstrip()
+        line = line.strip()
         if not line:
             continue
-        m = PROGRESS_RE.search(line) or DOWNLOADED_RE.search(line)
+        last = line
+        m = ERROR_RE.match(line)
+        if m and m.group(1) != "AUTH_MANAGER":  # a token it couldn't renew may still work
+            failure = m.group(2)
+        on_line(line)
+    rc = proc.wait()
+    if rc != 0 and failure is None:
+        failure = f"nile exited with {rc}: {last}"
+    return failure
+
+
+def end_job(job_id):
+    """Forgets a job; True when it was canceled, so nothing is reported."""
+    with jobs_lock:
+        return jobs.pop(job_id, {}).get("canceled", False)
+
+
+def follow_install(job_id, app, cmds):
+    state = {"jobId": job_id, "phase": "downloading", "percent": 0}
+    bad = []
+
+    def on_line(line):
+        if CHECKSUM_RE.match(line):
+            bad.append(line)
+        m = SPEED_RE.search(line)
         if m:
-            groups = m.groups()
-            if len(groups) >= 3 and "%" in line:  # done/total/percent
-                state["total"] = int(float(groups[1]) * MIB)
-                state["bytes"] = int(float(groups[0]) * MIB)
-                state["percent"] = float(groups[2])
-            elif len(groups) >= 2:  # downloaded/total MiB
-                state["bytes"] = int(float(groups[0]) * MIB)
-                state["total"] = int(float(groups[1]) * MIB)
-                if state.get("total"):
-                    state["percent"] = state["bytes"] * 100 / state["total"]
-            sp = SPEED_RE.search(line)
-            if sp:
-                state["speed"] = float(sp.group(1)) * MIB
+            state["speed"] = float(m.group(1)) * MIB
+        m = PROGRESS_RE.search(line)
+        if m:
+            state.update(percent=min(float(m.group(1)), 100), bytes=int(m.group(2)), total=int(m.group(3)))
             notify("job.progress", dict(state))
-    rc = proc.wait()
-    with jobs_lock:
-        job = jobs.pop(job_id, {})
-    if job.get("canceled"):
-        return
-    if rc != 0:
-        notify("job.failed", {"jobId": job_id, "error": f"nile exited with {rc}"})
-        return
-    notify("job.done", {"jobId": job_id})
 
-
-def follow_uninstall(job_id, app, ev=None):
-    setup_env()
-    with jobs_lock:
-        if jobs.get(job_id, {}).get("canceled"):
-            jobs.pop(job_id, None)
-            return
-    # nile uninstall is a blocking child; run it as Popen so job.cancel
-    # can SIGINT it instead of deleting anyway.
+    failure, ig, repaired = None, {}, len(cmds) > 1
     try:
-        proc = subprocess.Popen(["nile", "uninstall", app], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, bufsize=1)
-    except FileNotFoundError:
-        with jobs_lock:
-            jobs.pop(job_id, None)
-        notify("job.failed", {"jobId": job_id, "error": "nile is not installed (see github.com/imLinguin/nile)"})
+        while cmds:
+            started = time.time()
+            bad.clear()
+            failure = run_nile(job_id, cmds.pop(0), on_line)
+            ig = installed_games().get(app)
+            size, partial = files_of(ig, started) if ig else (0, [])
+            if partial:  # also after a failure or a cancel: an uninstall needs it
+                note_game(app, partial=partial)
+            if failure or canceled(job_id):
+                break
+            if cmds:
+                continue  # the last one, a verify, has the say about the files
+            if not ig:
+                failure = "nile ended without installing the game"
+                break
+            # nile says nothing about files it couldn't download and marks the
+            # game installed: look, remember it whatever happens next, and
+            # repair it once.
+            failure = missing_files(ig, size, partial, bad)
+            note_game(app, incomplete=bool(failure))
+            if failure and not repaired:
+                repaired = True
+                state.update(phase="repairing", percent=0)
+                cmds = repair(app, ig)
+    except Exception as e:  # a job always ends
+        failure = str(e) if isinstance(e, RPCError) else f"{type(e).__name__}: {e}"
+    if end_job(job_id):
         return
-    with jobs_lock:
-        if job_id in jobs:
-            jobs[job_id]["proc"] = proc
-    if ev is not None:
-        while proc.poll() is None and not ev.is_set():
-            ev.wait(0.1)
-    else:
-        proc.wait()
-    with jobs_lock:
-        canceled = jobs.get(job_id, {}).get("canceled", False)
-        if canceled:
-            jobs.pop(job_id, None)
-    if canceled:
-        stop_proc(proc, grace=5)
+    if failure:
+        notify("job.failed", {"jobId": job_id, "error": failure})
         return
-    rc = proc.wait()
+    size = int(ig.get("size") or 0)
+    notify("job.progress", {"jobId": job_id, "phase": state["phase"], "percent": 100, "bytes": size, "total": size})
+    notify("job.done", {"jobId": job_id})
+
+
+def canceled(job_id):
     with jobs_lock:
-        jobs.pop(job_id, None)
-    if rc != 0:
-        notify("job.failed", {"jobId": job_id, "error": f"nile uninstall exited with {rc}"})
+        return jobs.get(job_id, {}).get("canceled", False)
+
+
+def files_of(ig, started):
+    """The size of an installed game's folder, and the partial files written in
+    it since started: a download that fails leaves its "<file>.patch" behind."""
+    size, partial = 0, []
+    for root, _dirs, files in os.walk(ig["path"]):
+        for name in files:
+            path = os.path.join(root, name)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            size += st.st_size
+            if name.endswith(".patch") and st.st_mtime >= started - 1:
+                partial.append(os.path.relpath(path, ig["path"]))
+    return size, partial
+
+
+def missing_files(ig, size, partial, bad):
+    """Why the files of a game nile says it installed aren't all there, or None."""
+    if bad or partial:
+        return f"some files couldn't be downloaded ({len(bad) + len(partial)}); retry the job"
+    if size < int(ig.get("size") or 0):
+        return "some files of the game are missing; retry the job"
+    return None
+
+
+def notes_path():
+    return os.path.join(os.path.dirname(setup_env()), "games.json")
+
+
+def all_notes():
+    try:
+        with open(notes_path()) as f:
+            return dict(json.load(f))
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def game_notes(app):
+    """What nile doesn't tell about an installed game: incomplete, when files
+    are missing, and partial, every partial file a download ever left in its
+    folder. Those stay noted when the game becomes complete, which may be
+    without that file; it can also be a real file of the game, so nothing is
+    deleted before the game goes."""
+    return {"incomplete": False, "partial": [], **all_notes().get(app, {})}
+
+
+def note_game(app, incomplete=None, partial=()):
+    with notes_lock:
+        note = game_notes(app)
+        if incomplete is not None:
+            note["incomplete"] = incomplete
+        note["partial"] = sorted({*note["partial"], *partial})
+        save_notes({**all_notes(), app: note})
+
+
+def forget_game(app):
+    with notes_lock:
+        save_notes({k: v for k, v in all_notes().items() if k != app})
+
+
+def save_notes(notes):
+    tmp = notes_path() + ".new"
+    with open(tmp, "w") as f:
+        json.dump(notes, f)
+    os.replace(tmp, notes_path())
+
+
+def remove_partial_files(path, partial):
+    """Deletes the partial files left in a game nile just uninstalled, and the
+    folders that leaves empty: nile only deletes the game's own files."""
+    for rel in partial:
+        file = os.path.normpath(os.path.join(path, rel))
+        if not file.startswith(os.path.join(path, "")):
+            continue
+        try:
+            os.remove(file)
+            folder = os.path.dirname(file)
+            while folder.startswith(path) and not os.listdir(folder):
+                os.rmdir(folder)
+                folder = os.path.dirname(folder)
+        except OSError:
+            pass  # gone with the game
+
+
+def follow_uninstall(job_id, app):
+    failure = None
+    try:
+        ig = installed_games().get(app)
+        if ig:
+            failure = run_nile(job_id, ["uninstall", app])
+            if app not in installed_games():
+                failure = None
+                remove_partial_files(ig["path"], game_notes(app)["partial"])
+                forget_game(app)
+            elif not failure:
+                failure = "nile didn't remove the game"
+    except Exception as e:  # a job always ends
+        failure = str(e) if isinstance(e, RPCError) else f"{type(e).__name__}: {e}"
+    if end_job(job_id):
+        return
+    if failure:
+        notify("job.failed", {"jobId": job_id, "error": failure})
         return
     notify("job.done", {"jobId": job_id})
 
 
-def stop_proc(proc, grace=15):
+def stop_proc(proc):
+    """Stops a job's nile. The released nile is two processes, and after a
+    SIGINT its download threads still finish their queue: SIGTERM to the group
+    ends both at once. What it wrote is checked on a resume."""
     if proc is None:
         return
-    try:
-        proc.send_signal(signal.SIGINT)
-        proc.wait(timeout=grace)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-    except ProcessLookupError:
-        pass
+    for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(proc.pid, sig)  # its own group: start_new_session
+            proc.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            continue
+        except ProcessLookupError:
+            pass
+        return
 
 
 def job_cancel(params):
     with jobs_lock:
         job = jobs.get(params.get("jobId"))
+        proc = None
         if job:
             job["canceled"] = True
-            proc, ev = job.get("proc"), job.get("event")
-        else:
-            proc, ev = None, None
-    if ev is not None:
-        ev.set()
+            proc = job["proc"]
     if proc:
         threading.Thread(target=stop_proc, args=(proc,), daemon=True).start()
     return {}
@@ -428,29 +647,56 @@ def job_cancel(params):
 
 def launch_spec(params):
     app = params["id"]
-    setup_env()
-    code, out, _err = nile("library", "list", "--json", "--installed", timeout=120)
-    if code != 0:
-        raise RPCError("log in to Amazon first", CODE_AUTH_REQUIRED)
-    try:
-        installed = json.loads(out or "[]")
-    except ValueError:
-        raise RPCError("nile printed no JSON for installed games")
-    ig = next((g for g in installed if str(g.get("id")) == app), None)
+    ig = installed_games().get(app)
     if not ig:
         raise RPCError(f"{app} is not installed")
     path = ig.get("path") or ""
-    exe = find_exe(path)
+    # nile reads the game's own launch file (fuel.json) and adds what Amazon's
+    # SDK expects in the environment.
+    exe, args, env = "", [], {}
+    _code, out, err = nile("launch", app, "--json", timeout=120)
+    try:
+        spec = json.loads(out)
+        exe = same_path(path, spec["command"]["instruction"])
+        args = [str(a) for a in spec["command"]["arguments"]]
+        env = {k: str(v) for k, v in spec["env"].items()}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        log("warn", f"nile doesn't tell how {app} starts, using its largest program: {reason(err)}")
+    exe = exe or find_exe(path)
     if not exe:
         raise RPCError(f"couldn't find a game executable in {path}")
-    info = ig.get("info") or {}
-    return {
-        "exe": exe,
-        "args": [],
-        "cwd": os.path.dirname(exe),
-        "env": {},
-        "needsWine": True,
-    }
+    return {"exe": exe, "args": args, "cwd": working_dir(path), "env": env, "needsWine": True}
+
+
+def same_path(root, path):
+    """The file path names inside root, whatever its case (Windows doesn't
+    care, this file system does), or ""."""
+    rel = os.path.relpath(path, root)
+    if rel.startswith(".."):
+        return ""
+    for part in rel.split(os.sep):
+        try:
+            names = os.listdir(root)
+        except OSError:
+            return ""
+        name = part if part in names else next((n for n in names if n.lower() == part.lower()), None)
+        if name is None:
+            return ""
+        root = os.path.join(root, name)
+    return root
+
+
+def working_dir(path):
+    """The folder the game starts in: its own, or the one fuel.json names,
+    which nile uses but doesn't tell. (fuel.json is JSON5: no json.load.)"""
+    try:
+        with open(os.path.join(path, "fuel.json"), errors="replace") as f:
+            m = re.search(r'"WorkingSubdirOverride"\s*:\s*("(?:[^"\\]|\\.)*")', f.read())
+        sub = json.loads(m.group(1)).replace("\\", "/") if m else ""
+    except (OSError, ValueError):
+        sub = ""
+    found = same_path(path, os.path.join(path, sub)) if sub else ""
+    return found if os.path.isdir(found) else path
 
 
 def find_exe(path):
@@ -474,7 +720,7 @@ def find_exe(path):
 # --- dispatch -----------------------------------------------------------
 
 def initialize(params):
-    return {"name": "Amazon Games (nile)", "version": "0.1.0", "api": API,
+    return {"name": "Amazon Games (nile)", "version": "0.2.0", "api": API,
             "capabilities": ["library", "install", "launch", "auth"], "missing": []}
 
 
@@ -531,7 +777,7 @@ def main():
     with jobs_lock:
         procs = [j.get("proc") for j in jobs.values()]
     for p in procs:
-        stop_proc(p, grace=5)
+        stop_proc(p)
 
 
 if __name__ == "__main__":

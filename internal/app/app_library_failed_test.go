@@ -27,5 +27,10 @@ func TestAnUnreadLibraryKeepsItsOwnReason(t *testing.T) {
 		if _, err := e.a.libraryCopy(game); apperr.CodeOf(err) != c.want {
 			t.Errorf("copy of the game: %v, want %s", err, c.want)
 		}
+		// The library's own warning says a coded reason in the UI's language too.
+		w := sourceWarning("echo", c.err)
+		if coded := apperr.CodeOf(c.err); (w.Notice != nil) != (coded != "") || coded != "" && (w.Notice.Code != coded || w.Notice.Params["id"] != "echo") {
+			t.Errorf("warning for %v: notice %+v", c.err, w.Notice)
+		}
 	}
 }

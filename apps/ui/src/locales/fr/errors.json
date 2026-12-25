@@ -56,7 +56,10 @@
     "refreshing": "Lecture de la bibliothèque {{client}}…",
     "readingLibrary": "Platypus lit la bibliothèque {{client}} ; réessayez dans un instant.",
     "signIn": "« {{client}} » vous demande de vous reconnecter. Ouvrez-le depuis sa carte dans Extensions, connectez-vous et quittez-le, puis actualisez sa bibliothèque.",
-    "refreshFailed": "La bibliothèque {{client}} n'a pas pu être actualisée : {{error}}"
+    "refreshFailed": "La bibliothèque {{client}} n'a pas pu être actualisée : {{error}}",
+    "notStandalone": "{{client}} ne s'ouvre pas seul ; lancez plutôt un jeu.",
+    "opened": "{{client}} ouvert (PID {{pid}})",
+    "noRefresh": "{{client}} ne peut plus actualiser sa bibliothèque ainsi."
   },
   "cloud": {
     "none": "Ce jeu n'a pas de sauvegardes cloud que Platypus peut synchroniser.",
@@ -177,7 +180,9 @@
     "invalid": "Le plugin {{id}} n'est pas valide : {{error}}",
     "incompatible": "Le plugin {{id}} ne peut pas fonctionner avec cette version de Platypus : {{error}}",
     "changed": "Le plugin {{id}} a changé depuis votre approbation ; approuvez-le à nouveau.",
-    "bundled": "Le plugin {{id}} est fourni avec Platypus : il peut être désactivé, pas désinstallé."
+    "bundled": "Le plugin {{id}} est fourni avec Platypus : il peut être désactivé, pas désinstallé.",
+    "noLaunch": "{{name}} ne peut pas lancer de jeux.",
+    "tooOld": "Le plugin {{name}} est trop ancien pour cela ; mettez-le à jour, puis réessayez."
   },
   "prefix": {
     "reset": {
