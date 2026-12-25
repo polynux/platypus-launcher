@@ -29,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"platypus/internal/apperr"
+	"platypus/internal/atomicfile"
 )
 
 // Kind names one image of a game. The set is closed: an unknown kind is refused.
@@ -278,28 +279,7 @@ func (s *Store) updateLocked(gameID string, change func(*Entry) error) error {
 }
 
 func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.dir, "customization-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(raw)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), s.indexPath()); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return atomicfile.WriteJSON(s.indexPath(), s.data)
 }
 
 // imageExt names the image type of the first bytes of a file, or "" for a

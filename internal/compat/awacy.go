@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"platypus/internal/atomicfile"
 )
 
 // AWACYURL is AreWeAntiCheatYet's games.json (MIT). Platypus fetches it at most
@@ -173,16 +174,5 @@ func (s *AntiCheatStore) save(d *AntiCheatData) error {
 	if s.Path == "" {
 		return nil
 	}
-	body, err := json.Marshal(awacyFile{FetchedAt: d.FetchedAt, Games: d.Games})
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
-		return err
-	}
-	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.Path)
+	return atomicfile.WriteCache(s.Path, awacyFile{FetchedAt: d.FetchedAt, Games: d.Games})
 }

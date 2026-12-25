@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"platypus/internal/atomicfile"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -39,22 +40,7 @@ func saveLibrarySnapshot(snapDir, source string, games []types.Game) {
 	if path == "" {
 		return
 	}
-	data, err := json.Marshal(games)
-	if err != nil {
-		return
-	}
-	_ = os.MkdirAll(snapDir, 0o755)
-	tmp, err := os.CreateTemp(snapDir, ".snapshot-*.json")
-	if err != nil {
-		return
-	}
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return
-	}
-	_ = tmp.Close()
-	_ = os.Rename(tmp.Name(), path)
+	_ = atomicfile.WriteCache(path, games)
 }
 
 // loadLibrarySnapshot reads one source's snapshot. Corrupt or missing files

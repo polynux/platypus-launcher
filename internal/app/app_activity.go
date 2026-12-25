@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"platypus/internal/atomicfile"
 	"platypus/internal/types"
 )
 
@@ -117,30 +118,7 @@ func (a *App) saveActivity() {
 	if a.activityPath == "" {
 		return
 	}
-	f := activityFile{Version: activityFileVersion, NextID: a.activityNextID, Events: a.activityEvents}
-	raw, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return
-	}
-	dir := filepath.Dir(a.activityPath)
-	_ = os.MkdirAll(dir, 0o755)
-	tmp, err := os.CreateTemp(dir, ".activity-*.json")
-	if err != nil {
-		return
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Close(); err != nil {
-		return
-	}
-	_ = os.Rename(tmp.Name(), a.activityPath)
+	_ = atomicfile.WriteJSON(a.activityPath, activityFile{Version: activityFileVersion, NextID: a.activityNextID, Events: a.activityEvents})
 }
 
 // stageActivityLocked assigns the next id and appends e under the lock,
@@ -269,30 +247,7 @@ func (a *App) saveAchSeenLocked() {
 	if a.achSeenPath == "" {
 		return
 	}
-	f := achSeenFile{Version: achSeenFileVersion, Games: a.achSeen}
-	raw, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return
-	}
-	dir := filepath.Dir(a.achSeenPath)
-	_ = os.MkdirAll(dir, 0o755)
-	tmp, err := os.CreateTemp(dir, ".achseen-*.json")
-	if err != nil {
-		return
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Close(); err != nil {
-		return
-	}
-	_ = os.Rename(tmp.Name(), a.achSeenPath)
+	_ = atomicfile.WriteJSON(a.achSeenPath, achSeenFile{Version: achSeenFileVersion, Games: a.achSeen})
 }
 
 // noteAchievementUnlocks logs newly seen unlocks to the activity feed
@@ -468,30 +423,7 @@ func (a *App) saveAddedAt() {
 	if a.addedAtPath == "" {
 		return
 	}
-	f := addedFile{Version: addedFileVersion, Added: a.addedAt, SeenSources: a.addedAtSeen}
-	raw, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return
-	}
-	dir := filepath.Dir(a.addedAtPath)
-	_ = os.MkdirAll(dir, 0o755)
-	tmp, err := os.CreateTemp(dir, ".added-*.json")
-	if err != nil {
-		return
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Close(); err != nil {
-		return
-	}
-	_ = os.Rename(tmp.Name(), a.addedAtPath)
+	_ = atomicfile.WriteJSON(a.addedAtPath, addedFile{Version: addedFileVersion, Added: a.addedAt, SeenSources: a.addedAtSeen})
 }
 
 // noteLibraryGames stamps every game with its first-seen time (unix ms).

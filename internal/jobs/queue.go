@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"platypus/internal/apperr"
+	"platypus/internal/atomicfile"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/platform"
 	"platypus/internal/plugins"
@@ -1306,33 +1307,7 @@ func (q *Queue) changed(state bool) {
 }
 
 func (q *Queue) save() error {
-	data, err := json.MarshalIndent(file{Version: 1, Jobs: q.jobs}, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(q.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	// Temp file + Sync + rename, mirroring settings.save, so a crash
-	// mid-write never leaves a truncated jobs file (CORE-12).
-	tmp, err := os.CreateTemp(dir, ".jobs-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), q.path)
+	return atomicfile.WriteJSON(q.path, file{Version: 1, Jobs: q.jobs})
 }
 
 // SetClock replaces the time source (tests).

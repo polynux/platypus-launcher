@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"platypus/internal/apperr"
+	"platypus/internal/atomicfile"
 	"platypus/internal/datadir"
 	"platypus/internal/types"
 )
@@ -508,29 +509,5 @@ func (s *Store) ForgetPlugin(id string, removeGames bool) error {
 // never leaves a truncated settings file. Callers hold s.mu.
 func (s *Store) save() error {
 	s.data.Version = fileVersion
-	data, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".settings-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), s.path)
+	return atomicfile.WriteJSON(s.path, s.data)
 }
