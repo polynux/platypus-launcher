@@ -22,7 +22,7 @@
 
 Calls are appended to $FAKE_NILE_STATE.calls. $FAKE_NILE_STATE.store (JSON) is
 the store's side: games, version, drop (files that don't download), corrupt,
-noSpace, down, refuseLogout, noManifest (commands that can't get one), slow."""
+noSpace, down, refuseLogout, badKeys, noManifest (commands that can't get one), slow."""
 
 import hashlib
 import json
@@ -161,6 +161,8 @@ def main():
     if cmd == "auth" and "--status" in args:
         print(json.dumps({"Username": user["name"] if user else "<not logged in>", "LoggedIn": bool(user)}))
     elif cmd == "auth" and "--logout" in args:
+        if STORE.get("badKeys"):
+            raise ValueError("Incorrect IV length (it must be 16 bytes long)")
         if STORE.get("down"):
             raise ConnectionError("Max retries exceeded")
         if STORE.get("refuseLogout"):

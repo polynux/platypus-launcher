@@ -232,10 +232,7 @@ func TestAmazonIncompleteGamesBecomeCurrent(t *testing.T) {
 				t.Fatalf("with files missing: %+v", last)
 			}
 			// The next job comes later: what is left on the disk is old by then.
-			_ = filepath.WalkDir(folder, func(p string, _ os.DirEntry, _ error) error {
-				old := time.Now().Add(-time.Hour)
-				return os.Chtimes(p, old, old)
-			})
+			anHourPasses(folder)
 			amazonStore(t, v2)
 			if j := run(t, q, c.kind, listed(t, store)[0], folder); j.State != jobs.StateDone {
 				t.Fatalf("%s: %+v", c.kind, j)
@@ -246,6 +243,13 @@ func TestAmazonIncompleteGamesBecomeCurrent(t *testing.T) {
 			checkFiles(t, game.InstallDir, "v2")
 		})
 	}
+}
+
+func anHourPasses(folder string) {
+	_ = filepath.WalkDir(folder, func(p string, _ os.DirEntry, _ error) error {
+		old := time.Now().Add(-time.Hour)
+		return os.Chtimes(p, old, old)
+	})
 }
 
 // nile only deletes the game's own files: what a failed download left, maybe
@@ -280,8 +284,69 @@ func TestAmazonUninstallOfAnIncompleteGame(t *testing.T) {
 	}
 }
 
-// nile keeps the login keys until Amazon confirms the logout: say so, but
-// when Amazon refuses it they go all the same.
+// What a download left is known however its job ended, and still when a later
+// version made the game complete without that file.
+func TestAmazonUninstallAfterBrokenJobs(t *testing.T) {
+	for name, jobsBefore := range map[string]func(t *testing.T, q *jobs.Queue, game types.Game, folder string){
+		"a canceled update": func(t *testing.T, q *jobs.Queue, game types.Game, folder string) {
+			run(t, q, jobs.KindInstall, game, folder)
+			amazonStore(t, map[string]any{"version": "v2", "drop": []string{"bin/game.exe"}, "slow": 1})
+			j, err := q.Add(jobs.KindUpdate, id, game.ID, game.StoreAppID, game.Title, folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			partial := filepath.Join(folder, "Amazon Game", "bin", "game.exe.patch")
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(partial); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the update left no partial file")
+				}
+			}
+			if err := q.Cancel(context.Background(), j.ID); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a repair that breaks": func(t *testing.T, q *jobs.Queue, game types.Game, folder string) {
+			amazonStore(t, map[string]any{"drop": []string{"data.pak"}})
+			run(t, q, jobs.KindInstall, game, folder)
+			amazonStore(t, map[string]any{"version": "v2", "drop": []string{"bin/game.exe"}, "noManifest": []string{"verify"}})
+			run(t, q, jobs.KindUpdate, game, folder)
+		},
+		"a file the next version doesn't have": func(t *testing.T, q *jobs.Queue, game types.Game, folder string) {
+			amazonStore(t, map[string]any{"drop": []string{"old.txt"}})
+			run(t, q, jobs.KindInstall, game, folder)
+			anHourPasses(folder)
+			amazonStore(t, map[string]any{"version": "v2"})
+			if j := run(t, q, jobs.KindUpdate, game, folder); j.State != jobs.StateDone {
+				t.Fatalf("update: %+v", j)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, q, store, folder := setup(t)
+			login(t, m)
+			game := listed(t, store)[0]
+			jobsBefore(t, q, game, folder)
+			dir := filepath.Join(folder, "Amazon Game")
+			if got := filesIn(t, dir); !slices.ContainsFunc(got, func(f string) bool { return strings.HasSuffix(f, ".patch") }) {
+				t.Fatalf("files = %v, want a partial one", got)
+			}
+			amazonStore(t, map[string]any{"version": "v2"})
+			if j := run(t, q, jobs.KindUninstall, game, folder); j.State != jobs.StateDone {
+				t.Fatalf("uninstall: %+v", j)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("left behind: %v", filesIn(t, dir))
+			}
+		})
+	}
+}
+
+// nile keeps the login keys until Amazon confirms the logout: say so without
+// a connection, but any other failure, as with damaged keys, would come back
+// each time and block a new login too, so the keys go all the same.
 func TestAmazonLogoutThatFails(t *testing.T) {
 	m, _, _, _ := setup(t)
 	login(t, m)
@@ -289,7 +354,7 @@ func TestAmazonLogoutThatFails(t *testing.T) {
 	if err := call(t, m, "auth.logout", nil, nil); err == nil || !strings.Contains(err.Error(), "still logged in") {
 		t.Fatalf("logout without a connection: %v", err)
 	}
-	for _, side := range []map[string]any{{"refuseLogout": true}, {}} {
+	for _, side := range []map[string]any{{"refuseLogout": true}, {"badKeys": true}, {}} {
 		amazonStore(t, side)
 		var st types.AuthStatus
 		if err := call(t, m, "auth.logout", nil, &st); err != nil || st.LoggedIn {

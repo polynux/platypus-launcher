@@ -45,10 +45,12 @@ ERROR_RE = re.compile(r"^(?:ERROR|CRITICAL) \[([^\]]*)\]:\s*(.+)")
 HALF_WRITTEN = "JSONDecodeError"
 TRIES = 5
 CHECKSUM_RE = re.compile(r"^Checksum error for ")
+# How nile's crash ends when Amazon couldn't be reached.
+OFFLINE_RE = re.compile(r"\b(?:Connection|Proxy|SSL)Error\b|Timeout\b")
 
 out_lock = threading.Lock()
 jobs_lock = threading.Lock()
-incomplete_lock = threading.Lock()
+notes_lock = threading.Lock()
 jobs = {}  # jobId -> {"proc": Popen, "canceled": bool}
 
 MIB = 1024 * 1024
@@ -258,17 +260,19 @@ def auth_complete(params):
 
 def auth_logout(_params):
     setup_env()
-    # nile keeps the login until Amazon confirms. It crashes without a
-    # connection, and says nothing when Amazon refuses, as for a login that
-    # was revoked: no logout would ever work, and no new login either.
+    # nile keeps the login until Amazon confirms. Without a connection it may
+    # work later. Any other failure comes back each time, and blocks a new
+    # login too: Amazon refuses (nile says nothing then), as for a login that
+    # was revoked, or the keys are damaged.
     code, _out, err = nile("auth", "--logout", timeout=120)
-    if code == 0 and auth_status()["loggedIn"]:
-        log("warn", "Amazon refused the logout; the login is only deleted here")
-        forget_login()
     status = auth_status()
-    if status["loggedIn"]:
+    if not status["loggedIn"]:
+        return status
+    if code != 0 and OFFLINE_RE.search(err):
         raise RPCError(f"still logged in, Amazon couldn't be told: {reason(err)}")
-    return status
+    log("warn", "Amazon didn't confirm the logout; the login is only deleted here")
+    forget_login()
+    return auth_status()
 
 
 def forget_login():
@@ -379,7 +383,7 @@ def start_job(params, kind):
             # An install of an installed game is the retry of an incomplete
             # one, and so may an update be.
             cmds = repair(app, ig)
-            if kind == "update" and app not in incomplete_games():
+            if kind == "update" and not game_notes(app)["incomplete"]:
                 cmds = cmds[:1]
         elif kind == "update":
             raise RPCError(f"{app} is not installed")
@@ -466,19 +470,22 @@ def follow_install(job_id, app, cmds):
             started = time.time()
             bad.clear()
             failure = run_nile(job_id, cmds.pop(0), on_line)
+            ig = installed_games().get(app)
+            size, partial = files_of(ig, started) if ig else (0, [])
+            if partial:  # also after a failure or a cancel: an uninstall needs it
+                note_game(app, partial=partial)
             if failure or canceled(job_id):
                 break
             if cmds:
                 continue  # the last one, a verify, has the say about the files
-            ig = installed_games().get(app)
             if not ig:
                 failure = "nile ended without installing the game"
                 break
             # nile says nothing about files it couldn't download and marks the
             # game installed: look, remember it whatever happens next, and
             # repair it once.
-            failure, partial = missing_files(ig, started, bad)
-            remember_incomplete(app, partial if failure else None)
+            failure = missing_files(ig, size, partial, bad)
+            note_game(app, incomplete=bool(failure))
             if failure and not repaired:
                 repaired = True
                 state.update(phase="repairing", percent=0)
@@ -500,11 +507,10 @@ def canceled(job_id):
         return jobs.get(job_id, {}).get("canceled", False)
 
 
-def missing_files(ig, started, bad):
-    """Why the files of a game nile says it installed aren't all there, or
-    None, and the partial files that are: a download that fails leaves its
-    "<file>.patch" behind."""
-    found, partial = 0, []
+def files_of(ig, started):
+    """The size of an installed game's folder, and the partial files written in
+    it since started: a download that fails leaves its "<file>.patch" behind."""
+    size, partial = 0, []
     for root, _dirs, files in os.walk(ig["path"]):
         for name in files:
             path = os.path.join(root, name)
@@ -512,44 +518,61 @@ def missing_files(ig, started, bad):
                 st = os.stat(path)
             except OSError:
                 continue
-            found += st.st_size
+            size += st.st_size
             if name.endswith(".patch") and st.st_mtime >= started - 1:
                 partial.append(os.path.relpath(path, ig["path"]))
+    return size, partial
+
+
+def missing_files(ig, size, partial, bad):
+    """Why the files of a game nile says it installed aren't all there, or None."""
     if bad or partial:
-        return f"some files couldn't be downloaded ({len(bad) + len(partial)}); retry the job", partial
-    if found < int(ig.get("size") or 0):
-        return "some files of the game are missing; retry the job", partial
-    return None, partial
+        return f"some files couldn't be downloaded ({len(bad) + len(partial)}); retry the job"
+    if size < int(ig.get("size") or 0):
+        return "some files of the game are missing; retry the job"
+    return None
 
 
-def incomplete_path():
-    return os.path.join(os.path.dirname(setup_env()), "incomplete.json")
+def notes_path():
+    return os.path.join(os.path.dirname(setup_env()), "games.json")
 
 
-def incomplete_games():
-    """The games nile calls installed though files are missing, with the partial
-    files failed downloads left in their folder."""
+def all_notes():
     try:
-        with open(incomplete_path()) as f:
+        with open(notes_path()) as f:
             return dict(json.load(f))
     except (OSError, ValueError, TypeError):
         return {}
 
 
-def remember_incomplete(app, partial):
-    """Notes the partial files of an incomplete game, or with None that it is
-    complete or gone."""
-    with incomplete_lock:
-        games = incomplete_games()
-        if partial is None:
-            if games.pop(app, None) is None:
-                return
-        else:
-            games[app] = sorted(set(games.get(app, [])) | set(partial))
-        tmp = incomplete_path() + ".new"
-        with open(tmp, "w") as f:
-            json.dump(games, f)
-        os.replace(tmp, incomplete_path())
+def game_notes(app):
+    """What nile doesn't tell about an installed game: incomplete, when files
+    are missing, and partial, every partial file a download ever left in its
+    folder. Those stay noted when the game becomes complete, which may be
+    without that file; it can also be a real file of the game, so nothing is
+    deleted before the game goes."""
+    return {"incomplete": False, "partial": [], **all_notes().get(app, {})}
+
+
+def note_game(app, incomplete=None, partial=()):
+    with notes_lock:
+        note = game_notes(app)
+        if incomplete is not None:
+            note["incomplete"] = incomplete
+        note["partial"] = sorted({*note["partial"], *partial})
+        save_notes({**all_notes(), app: note})
+
+
+def forget_game(app):
+    with notes_lock:
+        save_notes({k: v for k, v in all_notes().items() if k != app})
+
+
+def save_notes(notes):
+    tmp = notes_path() + ".new"
+    with open(tmp, "w") as f:
+        json.dump(notes, f)
+    os.replace(tmp, notes_path())
 
 
 def remove_partial_files(path, partial):
@@ -577,8 +600,8 @@ def follow_uninstall(job_id, app):
             failure = run_nile(job_id, ["uninstall", app])
             if app not in installed_games():
                 failure = None
-                remove_partial_files(ig["path"], incomplete_games().get(app, []))
-                remember_incomplete(app, None)
+                remove_partial_files(ig["path"], game_notes(app)["partial"])
+                forget_game(app)
             elif not failure:
                 failure = "nile didn't remove the game"
     except Exception as e:  # a job always ends

@@ -40,7 +40,7 @@ class P:
     def wait(self): return 0
 ha.subprocess.Popen = lambda *a, **k: P()
 ha.installed_games = lambda: {"g": {"path": sys.argv[1], "size": 0}}
-ha.incomplete_path = lambda: sys.argv[1] + "/incomplete.json"
+ha.notes_path = lambda: sys.argv[1] + "/games.json"
 ha.jobs["j"] = {"proc": None, "canceled": False}
 ha.follow_install("j", "g", [["install", "g"]])
 p = [p for m, p in sent if m == "job.progress"][0]

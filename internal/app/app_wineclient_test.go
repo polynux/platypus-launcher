@@ -598,13 +598,53 @@ func waitClientFree(t *testing.T, e *fixturesEnv) {
 // client of the next launch, though it is the same game.
 func TestWineClientOfARelaunchStaysNoted(t *testing.T) {
 	e := wineClientEnv(t, nil)
-	late, relaunched := e.a.noteWineClient("echo"), e.a.noteWineClient("echo")
-	late()
+	ended := make(chan bool, 4)
+	e.a.sessions = session.NewTracker(func(ev types.SessionEvent) {
+		if ev.State == "stopped" || ev.State == "failed" {
+			ended <- true
+		}
+	})
+	e.a.sessions.SetLogDir(t.TempDir())
+	dir := t.TempDir()
+	launch := func(quit string) {
+		cmd := exec.Command("sh", "-c", `while [ ! -e "$0" ]; do sleep 0.05; done`, quit)
+		if _, err := e.a.startClient(wineGame(), cmd, &stores.ClientLaunch{
+			Client: "Echo", Find: func() int { return 0 }, StartTimeout: 50 * time.Millisecond, Wine: &stores.WineClientLaunch{},
+		}); err != nil {
+			t.Fatalf("startClient: %v", err)
+		}
+		t.Cleanup(func() { _ = os.WriteFile(quit, nil, 0o644) })
+		select {
+		case <-ended:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the launch was never given up")
+		}
+	}
+	noted := func() int {
+		e.a.wineMu.Lock()
+		defer e.a.wineMu.Unlock()
+		return len(e.a.wineNotes)
+	}
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	launch(first)
+	launch(second)
+	if got := noted(); got != 2 {
+		t.Fatalf("%d clients noted, want both", got)
+	}
+	if err := os.WriteFile(first, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); noted() == 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first client still counts as running after it ended")
+		}
+	}
 	if !e.a.wineClientRunning("echo") {
 		t.Fatal("the first launch freed the second one's client")
 	}
-	relaunched()
-	relaunched()
+	if err := os.WriteFile(second, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	waitClientFree(t, e)
 }
 
