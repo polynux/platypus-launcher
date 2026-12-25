@@ -1,15 +1,19 @@
+import { withoutCodedText } from './coreError';
+
 /** Developer text that never belongs on screen by default: JSON-RPC codes and
  *  parameter checks, decoder and runtime errors, stack positions, and the
- *  core's engine strings ("\bunknown game\b …"). */
-const DEVELOPER = /invalid params|-3\d{4}|jsonrpc|\bjson:|unmarshal|unexpected end|\bEOF\b|\bnil\b|\bpanic\b|\bundefined\b|TypeError|ReferenceError|NetworkError|Failed to fetch|\bctx\b|\.go:\d+|\bunknown game\b/i;
+ *  core's engine strings (unknown game "x"). */
+const DEVELOPER = /invalid params|-3\d{4}|jsonrpc|\bjson:|unmarshal|unexpected end|\bEOF\b|\bnil\b|\bpanic\b|\bundefined\b|TypeError|ReferenceError|NetworkError|Failed to fetch|\bctx\b|\.go:\d+|\bunknown game "/i;
 
 /** The sentence to show for an error message: the message itself when it reads
  *  as a sentence for a person (core's "X is not installed"), otherwise the
- *  fallback. The raw text stays available behind a Details disclosure. */
+ *  fallback. A coded error the catalog already translated is shown as it is,
+ *  even when it quotes a raw cause. The raw text stays available behind a
+ *  Details disclosure. */
 export function plainError(raw: string | null | undefined, fallback: string): string {
   const text = (raw ?? '').trim();
   if (!text) return fallback;
-  return DEVELOPER.test(text) ? fallback : text;
+  return DEVELOPER.test(text) && DEVELOPER.test(withoutCodedText(text)) ? fallback : text;
 }
 
 /** Whether a raw message differs from what is shown, so Details has something to add. */

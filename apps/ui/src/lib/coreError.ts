@@ -33,10 +33,23 @@ export function coreErrorDataOf(e: unknown): CoreErrorData | null {
   return params === undefined ? { code } : { code, params };
 }
 
+/** Every sentence codedText translated: once it is display text, nothing else
+ *  tells it from raw text. */
+const translated = new Set<string>();
+
 /** A sentence the core wrote, as display text: the catalog entry for its code
  *  (session events, launch notices, job errors), its own text otherwise. */
 export function codedText(message: string, code?: string, params?: Record<string, string>): string {
-  return code && i18n.exists(`errors:${code}`) ? i18n.t(`errors:${code}`, params ?? {}) : message;
+  if (!code || !i18n.exists(`errors:${code}`)) return message;
+  const text = i18n.t(`errors:${code}`, params ?? {});
+  translated.add(text);
+  return text;
+}
+
+/** What is left of a text without the sentences the catalog wrote. */
+export function withoutCodedText(text: string): string {
+  for (const sentence of translated) text = text.replaceAll(sentence, '');
+  return text;
 }
 
 /** A core notice as display text, with the sentence said after it. */

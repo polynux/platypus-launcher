@@ -65,6 +65,7 @@ import { AtlasDriveCard } from '../AtlasStorage';
 import { StripJob } from '../GameTabs';
 import { GameOutsideAlert } from '../game/blocks';
 import { errorToastParts } from '../../lib/plainError';
+import { localizedJob } from '../../lib/jobs';
 
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TooltipProvider });
 afterEach(cleanup);
@@ -123,6 +124,12 @@ describe('F4: developer text stays behind title/Details', () => {
     expect(errorToastParts(raw, 'Something went wrong.')).toEqual({ title: 'Something went wrong.', description: raw });
     const plain = 'Echo Client is not installed';
     expect(errorToastParts(plain, 'Something went wrong.')).toEqual({ title: plain, description: undefined });
+  });
+
+  it('a coded failure is said in full, even when it quotes developer text', () => {
+    const job = localizedJob(mkJob({ error: 'size check: unknown game "x"', error_code: 'jobs.sizeCheck', error_params: { error: 'unknown game "x"' } }));
+    render(<AtlasDownloads jobs={[job]} games={[mkGame('g')]} onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />);
+    expect(screen.getByText('Failed: The size couldn\'t be checked: unknown game "x"')).toBeInTheDocument();
   });
 
   it('a failed job with no error text reads "Failed", not "Failed: failed"', () => {
