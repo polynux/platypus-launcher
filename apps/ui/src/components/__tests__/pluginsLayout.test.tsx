@@ -13,7 +13,8 @@ import { TooltipProvider } from '../ds/tooltip';
 import type { PluginCapability, StorePlugin, ThemeLayout } from '../../types';
 
 const layoutState = vi.hoisted(() => ({ layout: null as ThemeLayout | null }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     authStatus: () => Effect.succeed({ loggedIn: true } as never),
     listPlugins: () => Effect.succeed([] as never),
@@ -23,14 +24,6 @@ vi.mock('../../effect/runtime', () => ({
     saveGameSettingsFields: () => Effect.succeed({ applied: true } as never),
     getThemeLayout: () => Effect.succeed(layoutState.layout),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { PluginsView } from '../PluginsView';

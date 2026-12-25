@@ -7,9 +7,9 @@ import type { DiskUsage, Game } from '../../types';
 
 const api = vi.hoisted(() => ({ getDiskUsage: vi.fn(), getGameFolders: vi.fn(), listJobs: vi.fn(), prefixBackups: vi.fn(), deletePrefixBackup: vi.fn() }));
 const libraryListeners = vi.hoisted(() => [] as ((id: string) => void)[]);
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy({}, { get: (_t, k: string) => (...args: unknown[]) => (api as Record<string, (...a: unknown[]) => unknown>)[k](...args) }),
-  onDiskUsage: () => () => {},
   onLibrary: (cb: (id: string) => void) => {
     libraryListeners.push(cb);
     return () => {};

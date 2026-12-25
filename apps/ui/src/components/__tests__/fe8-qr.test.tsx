@@ -4,7 +4,8 @@ import { Effect } from 'effect';
 
 let statusCalls = 0;
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     authBegin: (_id: string) =>
       Effect.succeed({ qr: '████\n████', fields: [], url: undefined, instructions: 'scan' } as never),
@@ -23,14 +24,6 @@ vi.mock('../../effect/runtime', () => ({
     allowGameFolder: () => Effect.succeed(undefined as never),
     logout: () => Effect.succeed({ loggedIn: false } as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 

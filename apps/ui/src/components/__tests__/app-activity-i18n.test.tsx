@@ -7,18 +7,9 @@ const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy({}, { get: (_t, name: string) => h.api[name] ?? (() => Effect.succeed(null)) }),
-  onJobs: () => () => {},
-  onFamily: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onPlaytime: () => () => {}, onNotice: () => () => {},
-  onLibraryPartial: () => () => {},
-  onLibrary: () => () => {},
-  onCloud: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
 }));
 
 import { App } from '../../App';

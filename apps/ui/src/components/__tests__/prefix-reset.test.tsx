@@ -17,7 +17,8 @@ const api = vi.hoisted(() => ({
   getAutoBackupState: vi.fn(),
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     resetPrefix: (...a: unknown[]) => Effect.tryPromise({
       try: () => (api.resetPrefix as (...x: unknown[]) => Promise<unknown>)(...a),
@@ -28,7 +29,6 @@ vi.mock('../../effect/runtime', () => ({
     getGameSaveBackup: () => Effect.succeed(''),
     getAutoBackupState: () => Effect.succeed(null),
   },
-  onJobs: () => () => {},
 }));
 
 import { MaintenanceTab } from '../MaintenanceTab';

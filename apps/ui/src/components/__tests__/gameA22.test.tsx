@@ -57,7 +57,8 @@ const details = {
   store_url: 'https://example.com/store/echo-tiny',
 };
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getGameDetails: () => Effect.succeed(details as never),
     getCrashHints: () => Effect.succeed(null),
@@ -74,14 +75,7 @@ vi.mock('../../effect/runtime', () => ({
     setGameNotes: () => Effect.succeed(undefined as never),
     setPreferredCopy: () => Effect.succeed(undefined as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
   onCloud: (cb: (e: unknown) => void) => { cloudState.handlers.add(cb); return () => cloudState.handlers.delete(cb); },
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 vi.mock('../../lib/compat', async (importOriginal) => {

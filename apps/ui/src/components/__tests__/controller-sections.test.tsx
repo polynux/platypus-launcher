@@ -17,7 +17,7 @@ const { games } = vi.hoisted(() => {
   return { games: [mk('alpha', 'Alpha Quest'), mk('beta', 'Beta Run')] };
 });
 
-vi.mock('../../effect/runtime', () => {
+vi.mock('../../effect/runtime', async (importOriginal) => {
   const ok = <T,>(v: T) => Effect.succeed(v);
   const empties: Record<string, unknown> = {
     getLibrary: { games, warnings: [] },
@@ -34,20 +34,11 @@ vi.mock('../../effect/runtime', () => {
     getLauncherSettings: null,
   };
   return {
+    ...(await importOriginal<typeof import('../../effect/runtime')>()),
     LauncherApi: new Proxy(
       {},
       { get: (_t, k: string) => () => (k in empties ? ok(empties[k]) : ok(undefined)) },
     ),
-    onJobs: () => () => {},
-    onLibrary: () => () => {},
-    onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {}, onNotice: () => () => {},
-    onActivity: () => () => {},
-    onSession: () => () => {},
-    onSocial: () => () => {},
-    onChat: () => () => {},
-    onCloud: () => () => {},
-    onFamily: () => () => {},
   };
 });
 

@@ -7,7 +7,8 @@ const notifyCalls: Array<{ msg: string; kind?: 'ok' | 'err' | 'busy' }> = [];
 
 // CORE-10 UI: a plugin that gave up after repeated crashes (gave_up) gets a
 // Retry action on its card; invoking it calls RetryPlugin and reports back.
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     authStatus: (_id: string) => Effect.succeed({ loggedIn: false } as never),
     listPlugins: () => Effect.succeed([] as never),
@@ -19,14 +20,6 @@ vi.mock('../../effect/runtime', () => ({
     setPluginEnabled: () => Effect.succeed(undefined as never),
     openPluginsFolder: () => Effect.succeed(undefined as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { PluginsView } from '../PluginsView';

@@ -18,7 +18,7 @@ const core = vi.hoisted(() => ({
   toasts: [] as { action?: { onClick: () => void } }[],
 }));
 
-vi.mock('../../effect/runtime', () => {
+vi.mock('../../effect/runtime', async (importOriginal) => {
   const settings = { prefixes_folder: '', default_prefixes_folder: '/old' };
   const game = () => ({
     id: 'g1', source: 'echo', store: 'echo', store_app_id: '1', title: 'Alpha Quest',
@@ -51,15 +51,13 @@ vi.mock('../../effect/runtime', () => {
     },
   };
   return {
+    ...(await importOriginal<typeof import('../../effect/runtime')>()),
     LauncherApi: new Proxy({}, {
       get: (_t, k: string) => (...a: never[]) => Effect.tryPromise({
         try: async () => api[k]?.(...a),
         catch: (e) => e as Error,
       }),
     }),
-    onJobs: () => () => {}, onLibrary: () => () => {}, onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {}, onNotice: () => () => {}, onActivity: () => () => {}, onSession: () => () => {},
-    onSocial: () => () => {}, onChat: () => () => {}, onCloud: () => () => {}, onFamily: () => () => {},
   };
 });
 

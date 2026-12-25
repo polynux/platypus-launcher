@@ -7,13 +7,11 @@ import { FriendsModal } from '../FriendsModal';
 import { FriendsSummary } from '../FriendsSummary';
 import type { ChatMessage, ChatView, SocialFriend, SocialView } from '../../types';
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getFamilyMembers: () => Effect.succeed([] as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
 }));
 
 const msg = (over: Partial<ChatMessage> = {}): ChatMessage => ({

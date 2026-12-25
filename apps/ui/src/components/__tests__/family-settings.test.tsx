@@ -12,7 +12,8 @@ const api = vi.hoisted(() => ({
 }));
 const family = vi.hoisted(() => ({ onWarning: null as null | ((w: unknown) => void) }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     // Each call is an Effect of whatever the test's mock resolves to.
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
@@ -24,9 +25,6 @@ vi.mock('../../effect/runtime', () => ({
     family.onWarning = cb;
     return () => { family.onWarning = null; };
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
 }));
 
 import { FamiliesPanel } from '../FamiliesPanel';

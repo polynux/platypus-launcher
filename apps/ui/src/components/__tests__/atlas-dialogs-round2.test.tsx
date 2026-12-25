@@ -40,7 +40,8 @@ const api = vi.hoisted(() => ({
 
 const cloudHandlers = vi.hoisted(() => ({ current: new Set<(e: unknown) => void>() }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
       try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
@@ -51,16 +52,6 @@ vi.mock('../../effect/runtime', () => ({
     cloudHandlers.current.add(cb);
     return () => { cloudHandlers.current.delete(cb); };
   },
-  onAuth: () => () => {},
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onSocial: () => () => {},
-  onFamily: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
-  onPlaytime: () => () => {},
-  onDiskUsage: () => () => {},
 }));
 
 import { VerifyDialog } from '../VerifyDialog';

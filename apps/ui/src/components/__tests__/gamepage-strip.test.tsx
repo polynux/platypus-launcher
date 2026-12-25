@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Effect } from 'effect';
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getCrashHints: () => Effect.succeed(null),
     getGameDetails: () =>
@@ -10,13 +11,6 @@ vi.mock('../../effect/runtime', () => ({
         summary: 's', screenshots: ['a.png', 'b.png', 'c.png'], genres: [], developers: [], publishers: [], release_date: '', achievements: null,
       } as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { GamePage } from '../GamePage';

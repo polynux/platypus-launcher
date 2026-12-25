@@ -4,7 +4,8 @@ import { Effect } from 'effect';
 
 const calls = { library: 0, plugins: 0 };
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     socialViews: () => Effect.succeed([] as never),
     chatUnread: () => Effect.succeed([] as never),
@@ -58,16 +59,6 @@ vi.mock('../../effect/runtime', () => ({
     listActivity: () => Effect.succeed([] as never),
     listJobs: () => Effect.succeed([] as never),
   },
-  onJobs: () => () => {},
-  onFamily: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onPlaytime: () => () => {}, onNotice: () => () => {},
-  onLibraryPartial: () => () => {},
-  onLibrary: () => () => {},
-  onCloud: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
 }));
 
 import { App } from '../../App';

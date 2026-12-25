@@ -57,7 +57,8 @@ const mock = vi.hoisted(() => ({
   socialViews: vi.fn(),
   subs: [] as ((d: unknown) => void)[],
 }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getDiskUsage: (...a: unknown[]) => mock.getDiskUsage(...a),
     getGameFolders: (...a: unknown[]) => mock.getGameFolders(...a),
@@ -80,17 +81,6 @@ vi.mock('../../effect/runtime', () => ({
     mock.subs.push(cb);
     return () => {};
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
-  onAuth: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
-  onPlaytime: () => () => {},
 }));
 
 import { Dashboard } from '../Dashboard';

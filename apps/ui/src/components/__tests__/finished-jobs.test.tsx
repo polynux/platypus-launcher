@@ -11,18 +11,10 @@ const h = vi.hoisted(() => ({
   toasts: [] as string[],
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy({}, { get: (_t, name: string) => h.api[name] ?? (() => Effect.succeed(null)) }),
   onJobs: (f: (list: unknown[]) => void) => { h.jobs = f; return () => {}; },
-  onFamily: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onPlaytime: () => () => {}, onNotice: () => () => {},
-  onLibraryPartial: () => () => {},
-  onLibrary: () => () => {},
-  onCloud: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
 }));
 vi.mock('../../lib/notify', () => ({
   notify: { error: () => {}, info: () => {}, success: (m: string) => { h.toasts.push(m); } },

@@ -76,25 +76,14 @@ const api = vi.hoisted(() => ({
   authStatus: vi.fn(),
   authComplete: vi.fn(),
 }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
       try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
       catch: (e) => (e instanceof Error ? e : new Error(String(e))),
     }),
   }),
-  onDiskUsage: () => () => {},
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
-  onAuth: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
-  onPlaytime: () => () => {},
 }));
 
 import { RedeemDialog } from '../RedeemDialog';

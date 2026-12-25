@@ -39,7 +39,8 @@ vi.mock('../../lib/theme', async (importOriginal) => {
   };
 });
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getGameDetails: () => Effect.succeed(details as never),
     getCrashHints: () => Effect.succeed(null),
@@ -53,14 +54,6 @@ vi.mock('../../effect/runtime', () => ({
     setGameNotes: () => Effect.succeed(undefined as never),
     getThemeLayout: () => Effect.succeed(null as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 vi.mock('../../lib/compat', async (importOriginal) => {

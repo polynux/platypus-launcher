@@ -6,24 +6,14 @@ const api = vi.hoisted(() => ({
   getLauncherSettings: vi.fn(),
   setMinimizeToTray: vi.fn(),
 }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
       try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
       catch: (e) => (e instanceof Error ? e : new Error(String(e))),
     }),
   }),
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onLibrary: () => () => {},
-  onCloud: () => () => {},
-  onChat: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { TraySetting } from '../LauncherSettingsView';

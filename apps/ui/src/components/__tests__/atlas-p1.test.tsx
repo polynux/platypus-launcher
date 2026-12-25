@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Effect } from 'effect';
 
-vi.mock('../../effect/runtime', () => {
+vi.mock('../../effect/runtime', async (importOriginal) => {
   const ok = <T,>(v: T) => Effect.succeed(v);
   const empties: Record<string, unknown> = {
     getLibrary: { games: [], warnings: [] },
@@ -22,20 +22,11 @@ vi.mock('../../effect/runtime', () => {
     getLauncherSettings: null,
   };
   return {
+    ...(await importOriginal<typeof import('../../effect/runtime')>()),
     LauncherApi: new Proxy(
       {},
       { get: (_t, k: string) => () => (k in empties ? ok(empties[k]) : ok(undefined)) },
     ),
-    onJobs: () => () => {},
-    onLibrary: () => () => {},
-    onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {}, onNotice: () => () => {},
-    onActivity: () => () => {},
-  onSession: () => () => {},
-    onSocial: () => () => {},
-    onChat: () => () => {},
-    onCloud: () => () => {},
-    onFamily: () => () => {},
   };
 });
 

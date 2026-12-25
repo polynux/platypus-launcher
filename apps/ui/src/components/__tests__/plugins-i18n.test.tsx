@@ -3,7 +3,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import i18n from '../../lib/i18n';
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     authStatus: () => Effect.succeed({ loggedIn: true } as never),
     listPlugins: () => Effect.succeed([] as never),
@@ -12,14 +13,6 @@ vi.mock('../../effect/runtime', () => ({
     getGameSettingsFields: () => Effect.succeed({ groups: [], values: {} } as never),
     saveGameSettingsFields: () => Effect.succeed({ applied: true } as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { PluginsView } from '../PluginsView';

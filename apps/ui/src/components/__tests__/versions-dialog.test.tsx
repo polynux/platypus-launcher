@@ -15,7 +15,8 @@ const api = vi.hoisted(() => ({
 }));
 const openUrl = vi.hoisted(() => vi.fn());
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     // Each call returns an Effect of whatever the test's mock resolves to.
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
@@ -23,13 +24,6 @@ vi.mock('../../effect/runtime', () => ({
       catch: (e) => (e instanceof Error ? e : new Error(String(e))),
     }),
   }),
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { VersionsDialog } from '../VersionsDialog';

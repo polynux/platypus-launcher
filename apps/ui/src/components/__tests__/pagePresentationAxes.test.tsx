@@ -22,7 +22,8 @@ vi.mock('../../lib/theme', async (importOriginal) => {
 const api = vi.hoisted(() => ({
   values: {} as Record<string, unknown>,
 }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(
     {},
     {
@@ -35,17 +36,6 @@ vi.mock('../../effect/runtime', () => ({
       },
     },
   ),
-  onJobs: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
-  onPlaytime: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
-  onAuth: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
 }));
 
 afterEach(() => {

@@ -17,21 +17,14 @@ vi.mock('../../effect/bridge', () => ({
   },
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
       try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
       catch: (e) => (e instanceof Error ? e : new Error(String(e))),
     }),
   }),
-  onJobs: () => () => {},
-  onSession: () => () => {},
-  onActivity: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { ClientCardActions } from '../ClientCardActions';
