@@ -292,6 +292,13 @@ func TestClientRunLaunchRefused(t *testing.T) {
 		t.Fatalf("InstallGame: %v", err)
 	}
 	waitRunning(t, e, j.ID)
+	// The job runs from the moment the plugin is asked; that its client does
+	// the work is known once the plugin has answered.
+	for deadline := time.Now().Add(30 * time.Second); !e.a.clientRunHolding("echo"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the client run never started")
+		}
+	}
 	if _, err := e.a.LaunchGame(wineGame()); apperr.CodeOf(err) != "game.clientRunBusy" {
 		t.Fatalf("launch during a clientRun job: %v, want game.clientRunBusy", err)
 	}

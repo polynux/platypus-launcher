@@ -356,10 +356,13 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvFailed, Reason: reason, Detail: detail,
 			Message: fmt.Sprintf("%s's saves weren't uploaded: %s", g.Title, why)})
 	}
+	canceled := func() {
+		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvCanceled, Message: "Cloud sync canceled."})
+	}
 	failErr := func(reason types.CloudReason, err error) {
 		switch {
 		case errors.Is(err, ErrCanceled) || c.ctx.Err() != nil:
-			c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvCanceled, Message: "Cloud sync canceled."})
+			canceled()
 		case errors.Is(err, errUnsettled):
 			fail(types.CloudReasonFilesChanging, "", err.Error())
 		default:
@@ -385,7 +388,7 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 	}
 	if c.jobCanceled(j) {
 		// Canceled by a launch that is taking over the game: the push stays owed.
-		failErr(types.CloudReasonCheckFailed, ErrCanceled)
+		canceled()
 		return
 	}
 	if cl := st.Client; cl != nil && cl.Running {

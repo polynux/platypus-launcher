@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // i18n key check (issue #39): reports keys used in code but missing from `en`
 // (fails), keys in `en` never used (warning), and per-locale completeness
-// (informational). Usage: bun run i18n:check [--locales DIR] [--src DIR]
+// (informational), and placeholders of a core error's text that the Go call
+// passes no value for (fails). Usage: bun run i18n:check [--locales DIR] [--src DIR]
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -162,12 +163,60 @@ function literal(src, i) {
   return src.slice(i);
 }
 
+// Go source with comments and string contents blanked out, same length: safe
+// to match brackets in, and an index in it is an index in the source.
+const blankGo = (src) =>
+  src.replace(/\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|`[^`]*`|'(?:\\[^']+|\\'|[^'\\])'/g, (s) => s.replace(/[^\n]/g, ' '));
+
+// The keys of the map literal that opens at i.
+function mapKeys(src, blank, i) {
+  let depth = 0;
+  let end = i;
+  for (; end < blank.length; end++) {
+    if (blank[end] === '{') depth++;
+    else if (blank[end] === '}' && --depth === 0) break;
+  }
+  // A key's colon is still there once strings and comments are blanked out.
+  return [...src.slice(i, end).matchAll(/"([A-Za-z]\w*)"\s*:/g)].filter((m) => blank[i + m.index + m[0].length - 1] === ':').map((m) => m[1]);
+}
+
+// The param names a coded call passes: from the map literal in the call, none
+// for nil, from the literal a variable of the same function was last set to and
+// the keys added to it since. Null when unreadable.
+function paramsOf(src, blank, open) {
+  let depth = 0;
+  let end = open;
+  let last = open + 1; // where the last argument starts
+  for (; end < blank.length; end++) {
+    if ('([{'.includes(blank[end])) depth++;
+    else if (')]}'.includes(blank[end]) && --depth === 0) break;
+    else if (blank[end] === ',' && depth === 1 && blank.slice(end + 1).match(/^\s*[^\s)]/)) last = end + 1;
+  }
+  const arg = blank.slice(last, end).trim().replace(/,$/, '');
+  if (arg === 'nil') return [];
+  if (arg.startsWith('map[string]string{')) return mapKeys(src, blank, blank.indexOf('{', last));
+  if (!/^\w+$/.test(arg)) return null;
+  const start = blank.lastIndexOf('\nfunc ', open) + 1;
+  const set = [...blank.slice(start, open).matchAll(new RegExp(`\\b${arg}\\s*:?=\\s*map\\[string\\]string\\{`, 'g'))].at(-1);
+  if (!set) return null;
+  const from = start + set.index;
+  const added = [...src.slice(from, open).matchAll(new RegExp(`\\b${arg}\\["(\\w+)"\\]\\s*=(?!=)`, 'g'))].map((m) => m[1]);
+  return [...mapKeys(src, blank, from + set[0].length - 1), ...added];
+}
+
 const goCodes = new Set();
+const goCalls = []; // { code, params, file }
 let badNotices = 0;
 for (const dir of goDirs) {
   for (const f of walkGo(dir)) {
     const src = readFileSync(f, 'utf8');
-    for (const m of src.matchAll(/(?:apperr\.(?:New|Wrap)|\bNewNotice)\(\s*"([A-Za-z0-9.]+)"/g)) goCodes.add(m[1]);
+    const blank = blankGo(src);
+    for (const m of src.matchAll(/(?:apperr\.(?:New|Wrap)|\bNewNotice)\(\s*"([A-Za-z0-9.]+)"/g)) {
+      goCodes.add(m[1]);
+      const params = paramsOf(src, blank, m.index + m[0].indexOf('('));
+      if (params && m[0].startsWith('apperr.Wrap')) params.push('error'); // Wrap adds the cause's text itself
+      goCalls.push({ code: m[1], params, file: path.relative(repoRoot, f) });
+    }
     // A notice's code must be readable here: written out in NewNotice, never
     // passed as a variable nor set by hand. Elsewhere a code may only be
     // copied: from an apperr error, or from another notice.
@@ -177,6 +226,11 @@ for (const dir of goDirs) {
       ...[...bare.matchAll(/\b(?:Notice|SessionEvent)\{/g)].filter((m) => /\bCode:(?!\s*(?:apperr\.CodeOf\(|[\w.]+\.Code\b))/.test(literal(bare, m.index))),
       ...bare.matchAll(/\.Code\s*=\s*["`]/g),
     ];
+    // Same for errors: apperr.New and apperr.Wrap take the code written out.
+    if (path.basename(path.dirname(f)) !== 'apperr' && /\bapperr\.Error\{/.test(bare)) {
+      console.error(`${path.relative(repoRoot, f)}: make coded errors with apperr.New or apperr.Wrap, so this check can read their code`);
+      badNotices++;
+    }
     for (const _ of bad) {
       console.error(`${path.relative(repoRoot, f)}: a coded notice needs types.NewNotice("the.code", …) with the code written out`);
       badNotices++;
@@ -236,6 +290,26 @@ if (frFlat) {
   missing++;
 }
 
+// A placeholder the code gives no value for reaches the user as "{{name}}".
+let unfilled = 0;
+for (const lang of ['en', 'fr']) {
+  const flat = readCatalog(lang).get('errors') ?? new Map();
+  for (const { code, params, file } of goCalls) {
+    const texts = [...flat].filter(([k]) => baseKey(k) === code).map(([, v]) => String(v)).join(' ');
+    const names = new Set([...texts.matchAll(/\{\{\s*(\w+)/g)].map((m) => m[1]));
+    if (!params && names.size > 0) {
+      console.error(`${file}: ${code} shows ${[...names].join(', ')}, but its params can't be read here: write the map out`);
+      unfilled++;
+      continue;
+    }
+    for (const name of names) {
+      if (params.includes(name)) continue;
+      console.error(`${file}: ${code} passes no "${name}", which its ${lang} text shows`);
+      unfilled++;
+    }
+  }
+}
+
 // Per-locale completeness (informational).
 let langs = [];
 try {
@@ -261,7 +335,11 @@ for (const lang of langs.sort()) {
 }
 
 if (badNotices > 0) {
-  console.error(`i18n:check failed: ${badNotices} notice code(s) it can't read`);
+  console.error(`i18n:check failed: ${badNotices} code(s) it can't read`);
+  process.exit(1);
+}
+if (unfilled > 0) {
+  console.error(`i18n:check failed: ${unfilled} placeholder(s) without a value`);
   process.exit(1);
 }
 if (missing > 0) {

@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -545,6 +547,54 @@ func TestSkippedSaveFilesAreReported(t *testing.T) {
 	}
 	if done := e.waitJob(t, r.ID, jobs.StateDone); !strings.Contains(done.Leftover, "left out 1 ") {
 		t.Errorf("restore note = %q, want 1 left out", done.Leftover)
+	}
+}
+
+// A known save folder without files, and one that can't be written to: both
+// failures reach the user as sentences the UI can translate.
+func TestBackupFailuresAreCoded(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	_, save := e.customSaves(t, installed, "Saves")
+	content, err := os.ReadFile(save)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(save); err != nil {
+		t.Fatal(err)
+	}
+	fails := func(code, param, want string) {
+		t.Helper()
+		j, err := e.a.CreateSaveBackup(installed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if end := e.waitJobEnd(t, j.ID); end.State != jobs.StateFailed || end.ErrorCode != code || !strings.Contains(end.ErrorParams[param], want) {
+			t.Errorf("job = %s %q (%s %v), want %s", end.State, end.Error, end.ErrorCode, end.ErrorParams, code)
+		}
+	}
+	fails("savebackup.noneFound", "title", installed.Title)
+	if err := os.WriteFile(save, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the backups folder belongs.
+	if err := os.WriteFile(filepath.Join(e.root, "data", "backups"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fails("savebackup.failed", "error", "not a directory")
+}
+
+// "Update save list" while the list's server fails.
+func TestAFailedSaveListUpdateIsCoded(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
+	t.Cleanup(srv.Close)
+	e.a.savebk = savebackup.New(savebackup.Options{Settings: e.a.settings, DataDir: t.TempDir(), CacheDir: t.TempDir(), ManifestURL: srv.URL, Client: srv.Client()})
+	err := e.a.RefreshSaveManifest()
+	if apperr.CodeOf(err) != "savebackup.listFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], "500") {
+		t.Fatalf("err = %v (%s)", err, apperr.CodeOf(err))
 	}
 }
 
