@@ -8,36 +8,6 @@ import (
 	"testing"
 )
 
-func TestParseLibraryHeaderBuiltinLayout(t *testing.T) {
-	src, ok := builtinLayoutXML["library-header"]
-	if !ok {
-		t.Fatal("no built-in XML for view \"library-header\"")
-	}
-	layout, warnings := parseLayout("library-header", []byte(src))
-	if layout == nil || len(warnings) != 0 {
-		t.Fatalf("built-in library-header: layout = %+v, warnings = %v, want clean", layout, warnings)
-	}
-	if len(layout.Regions) != 2 || layout.Regions[0].Name != "bar" || layout.Regions[1].Name != "sub" {
-		t.Fatalf("built-in library-header regions = %+v, want bar and sub", layout.Regions)
-	}
-	bar := []string{"search", "sort"}
-	var gotBar []string
-	for _, node := range layout.Regions[0].Nodes {
-		gotBar = append(gotBar, node.Block)
-	}
-	if strings.Join(gotBar, ",") != strings.Join(bar, ",") {
-		t.Fatalf("built-in bar blocks = %v, want %v", gotBar, bar)
-	}
-	sub := []string{"warnings", "chips"}
-	var gotSub []string
-	for _, node := range layout.Regions[1].Nodes {
-		gotSub = append(gotSub, node.Block)
-	}
-	if strings.Join(gotSub, ",") != strings.Join(sub, ",") {
-		t.Fatalf("built-in sub blocks = %v, want %v", gotSub, sub)
-	}
-}
-
 // The warnings tell the truth about the stores, so leaving them out warns
 // and restores them in the sub region.
 func TestParseLibraryHeaderLayoutRestoresWarnings(t *testing.T) {

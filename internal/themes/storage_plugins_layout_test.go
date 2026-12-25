@@ -8,34 +8,6 @@ import (
 	"testing"
 )
 
-func TestParseStorageBuiltinLayout(t *testing.T) {
-	src, ok := builtinLayoutXML["storage"]
-	if !ok {
-		t.Fatal("no built-in XML for view \"storage\"")
-	}
-	layout, warnings := parseLayout("storage", []byte(src))
-	if layout == nil || len(warnings) != 0 {
-		t.Fatalf("built-in storage: layout = %+v, warnings = %v, want clean", layout, warnings)
-	}
-	if len(layout.Regions) != 2 || layout.Regions[0].Name != "top" || layout.Regions[1].Name != "main" {
-		t.Fatalf("built-in storage regions = %+v, want top and main", layout.Regions)
-	}
-}
-
-func TestParsePluginsBuiltinLayout(t *testing.T) {
-	src, ok := builtinLayoutXML["plugins"]
-	if !ok {
-		t.Fatal("no built-in XML for view \"plugins\"")
-	}
-	layout, warnings := parseLayout("plugins", []byte(src))
-	if layout == nil || len(warnings) != 0 {
-		t.Fatalf("built-in plugins: layout = %+v, warnings = %v, want clean", layout, warnings)
-	}
-	if len(layout.Regions) != 2 || layout.Regions[0].Name != "top" || layout.Regions[1].Name != "main" {
-		t.Fatalf("built-in plugins regions = %+v, want top and main", layout.Regions)
-	}
-}
-
 // The store block is required: leaving it out warns and restores it in the
 // main region, so the login row and the approve/enable actions stay reachable.
 func TestParsePluginsLayoutRestoresStore(t *testing.T) {

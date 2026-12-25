@@ -32,21 +32,13 @@ func TestRescanSyncsDataPlugins(t *testing.T) {
 
 	writeData := func() {
 		dir := filepath.Join(pluginsDir, "community-fixes")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustDir(t, dir)
 		manifest := `{"id":"community-fixes","name":"Community fixes","version":"1.0.0","api":1,"kind":"data","data":["fixes.json","tweaks.json"]}`
-		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
 		fixes := `{"fixes":[{"title":"Rescan Game","source":"community","tier":"gold","description":"Needs this fix."}]}`
-		if err := os.WriteFile(filepath.Join(dir, "fixes.json"), []byte(fixes), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, "fixes.json"), []byte(fixes), 0o644)
 		tweaks := `{"tweaks":[{"id":"rescan-tweak","kind":"recommended","title":"Rescan Tweak","reason":"Test.","env":{"HYRDA_RESCAN_TEST":"1"}}]}`
-		if err := os.WriteFile(filepath.Join(dir, "tweaks.json"), []byte(tweaks), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, "tweaks.json"), []byte(tweaks), 0o644)
 	}
 	writeData()
 

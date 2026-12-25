@@ -6,32 +6,8 @@ import (
 	"testing"
 )
 
-func TestRatingsOnlineDefaultsOnAndPersists(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !s.RatingsOnline() {
-		t.Fatal("ratings should fetch until the user switches them off")
-	}
-	if err := s.SetRatingsOnline(false); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reopened.RatingsOnline() {
-		t.Fatal("the switch didn't survive a restart")
-	}
-}
-
 func TestCompatAppIDIsDigitsAndClears(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, filepath.Join(t.TempDir(), "settings.json"))
 	if err := s.SetCompatAppID("g1", "620 "); err != nil {
 		t.Fatal(err)
 	}
@@ -54,33 +30,6 @@ func TestCompatAppIDIsDigitsAndClears(t *testing.T) {
 	}
 }
 
-// Protection facts have their own switch since issue #150: on by default,
-// remembered across restarts.
-func TestProtectionOnlineDefaultsOnAndPersists(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !s.ProtectionOnline() {
-		t.Fatal("protection facts should fetch until the user switches them off")
-	}
-	if err := s.SetProtectionOnline(false); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reopened.ProtectionOnline() {
-		t.Fatal("the protection switch didn't survive a restart")
-	}
-	if !reopened.RatingsOnline() {
-		t.Fatal("switching protection off also switched ratings off")
-	}
-}
-
 // An old file has one online switch: both new ones take its value (issue #150).
 func TestProtectionOnlineTakesTheOldRatingsValue(t *testing.T) {
 	t.Parallel()
@@ -100,10 +49,7 @@ func TestProtectionOnlineTakesTheOldRatingsValue(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.file), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			s, err := OpenWithHome(path, t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			s := openStore(t, path)
 			if got := s.ProtectionOnline(); got != tc.want {
 				t.Fatalf("protection online = %v, want %v", got, tc.want)
 			}

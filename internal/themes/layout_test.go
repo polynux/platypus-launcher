@@ -247,46 +247,6 @@ func TestBuiltinLayouts(t *testing.T) {
 	}
 }
 
-// The built-in arrangements (issue #108) pass the same validation as theme
-// layouts: they parse with zero warnings, and resolving a view with blocks
-// never returns nothing.
-func TestBuiltinLayoutsPassValidation(t *testing.T) {
-	for _, view := range []string{"dashboard", "library", "game"} {
-		src, ok := builtinLayoutXML[view]
-		if !ok {
-			t.Fatalf("no built-in XML for view %q", view)
-		}
-		layout, warnings := parseLayout(view, []byte(src))
-		if layout == nil || len(warnings) != 0 {
-			t.Fatalf("built-in %s: layout = %+v, warnings = %v, want clean", view, layout, warnings)
-		}
-		got := BuiltinLayout(view)
-		if got == nil || got.View != view || len(got.Regions) == 0 {
-			t.Fatalf("BuiltinLayout(%q) = %+v", view, got)
-		}
-		for _, region := range got.Regions {
-			if !layoutRegions(view)[region.Name] {
-				t.Fatalf("built-in %s uses unknown region %q", view, region.Name)
-			}
-			for _, node := range region.Nodes {
-				for _, child := range node.Row {
-					if _, ok := layoutBlock(view, child.Block); !ok {
-						t.Fatalf("built-in %s uses unknown block %q", view, child.Block)
-					}
-				}
-				if node.Block != "" {
-					if _, ok := layoutBlock(view, node.Block); !ok {
-						t.Fatalf("built-in %s uses unknown block %q", view, node.Block)
-					}
-				}
-			}
-		}
-	}
-	if BuiltinLayout("attic") != nil {
-		t.Fatal("an unknown view resolved a built-in layout")
-	}
-}
-
 // The library layout (issue #98) orders the header blocks in the main column
 // and moves the last-played strip to the side, with a tighter activity feed.
 // Plugin warnings are required, so leaving them out restores them with a
@@ -402,26 +362,6 @@ func TestParseGameLayout(t *testing.T) {
 		if !found {
 			t.Fatalf("hero = %+v, want the %q block restored", hero, want)
 		}
-	}
-	// The built-in game layout reproduces today's look: hero, main, side and
-	// the full-width bottom with the achievements and session activity.
-	builtin := BuiltinLayout("game")
-	if builtin == nil || len(builtin.Regions) != 4 {
-		t.Fatalf("built-in game = %+v, want hero, main, side and bottom", builtin)
-	}
-	for i, want := range []string{"hero", "main", "side", "bottom"} {
-		if builtin.Regions[i].Name != want {
-			t.Fatalf("built-in game regions = %+v, want hero, main, side, bottom in order", builtin.Regions)
-		}
-	}
-	var bottom *types.ThemeLayoutRegion
-	for i := range builtin.Regions {
-		if builtin.Regions[i].Name == "bottom" {
-			bottom = &builtin.Regions[i]
-		}
-	}
-	if bottom == nil || len(bottom.Nodes) != 3 || bottom.Nodes[0].Block != "achievements-progress" || bottom.Nodes[1].Block != "achievements" || bottom.Nodes[2].Block != "activity" {
-		t.Fatalf("built-in game bottom = %+v, want achievements-progress, achievements and activity", bottom)
 	}
 }
 

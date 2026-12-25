@@ -9,10 +9,7 @@ import (
 // Removing a game that can't be saved leaves the list and the game's own rows as they were.
 func TestRemoveCustomGameRollsBackAFailedSave(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "cfg")
-	st, err := Open(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := openStore(t, filepath.Join(dir, "settings.json"))
 	games := t.TempDir()
 	var ids []string
 	for _, title := range []string{"One", "Two", "Three"} {

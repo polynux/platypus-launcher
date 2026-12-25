@@ -12,10 +12,7 @@ import (
 // value the UI never sends.
 func TestColorSchemePersistsAndDefaultsEmpty(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if s.ColorScheme() != "" {
 		t.Fatalf("ColorScheme = %q, want the default (empty)", s.ColorScheme())
 	}
@@ -27,14 +24,11 @@ func TestColorSchemePersistsAndDefaultsEmpty(t *testing.T) {
 			t.Fatalf("ColorScheme = %q, want %q", s.ColorScheme(), scheme)
 		}
 	}
-	reopened, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if reopened.ColorScheme() != ColorSchemeBlack {
 		t.Fatalf("reopened ColorScheme = %q, want black", reopened.ColorScheme())
 	}
-	err = s.SetColorScheme("sepia")
+	err := s.SetColorScheme("sepia")
 	if err == nil {
 		t.Fatal("SetColorScheme(sepia) succeeded, want an error")
 	}
@@ -52,10 +46,7 @@ func TestDefaultAccentPersistsAndDefaultsToTheme(t *testing.T) {
 	if err := os.WriteFile(oldPath, []byte(`{"version":2,"game_tone":"whole"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	old, err := Open(oldPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := openStore(t, oldPath)
 	if got := old.DefaultAccent(); got != "" {
 		t.Fatalf("old settings DefaultAccent = %q, want empty", got)
 	}
@@ -63,27 +54,18 @@ func TestDefaultAccentPersistsAndDefaultsToTheme(t *testing.T) {
 	if err := os.WriteFile(invalidPath, []byte(`{"version":2,"default_accent":"red;--x:1"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	invalid, err := Open(invalidPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	invalid := openStore(t, invalidPath)
 	if got := invalid.DefaultAccent(); got != "" {
 		t.Fatalf("invalid stored DefaultAccent = %q, want empty", got)
 	}
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	if got := s.DefaultAccent(); got != "" {
 		t.Fatalf("DefaultAccent = %q, want empty", got)
 	}
 	if err := s.SetDefaultAccent("#2878D0"); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStore(t, path)
 	if got := reopened.DefaultAccent(); got != "#2878D0" {
 		t.Fatalf("DefaultAccent = %q", got)
 	}

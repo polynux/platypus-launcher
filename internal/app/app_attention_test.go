@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -90,9 +89,7 @@ func TestLibraryFlagsSaveConflictsAndDamagedPrefixes(t *testing.T) {
 	}
 	mkdirs := func(path string) {
 		t.Helper()
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustDir(t, path)
 	}
 	// Healthy prefixes: a plain Wine layout and a Proton pfx layout.
 	mkdirs(filepath.Join(prefixOf("conflict"), "drive_c"))
@@ -100,9 +97,7 @@ func TestLibraryFlagsSaveConflictsAndDamagedPrefixes(t *testing.T) {
 	// Broken prefixes: created but unfinished, or blocked by a file.
 	mkdirs(prefixOf("broken"))
 	mkdirs(prefixOf("notinstalled"))
-	if err := os.WriteFile(prefixOf("custom-native"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, prefixOf("custom-native"), []byte("x"), 0o644)
 
 	a.cloud = cloudsync.New(cloudsync.Options{
 		Backend: conflictBackend{status: types.CloudStatus{

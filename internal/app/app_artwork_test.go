@@ -179,9 +179,7 @@ func newArtApp(t *testing.T, f *artFixture, title string) (*App, *artHost, strin
 		t.Fatal(err)
 	}
 	exe := filepath.Join(root, "game.sh")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("#!/bin/sh\n"), 0o755)
 	g, err := st.AddCustomGame(title, exe)
 	if err != nil {
 		t.Fatal(err)
@@ -293,9 +291,7 @@ func TestAutoArtworkNeverOverwritesUserArt(t *testing.T) {
 
 	// The user picked a cover by hand first.
 	src := filepath.Join(t.TempDir(), "mine.png")
-	if err := os.WriteFile(src, other, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, src, other, 0o644)
 	if err := a.custom.get().SetArt(id, customize.Cover, src); err != nil {
 		t.Fatal(err)
 	}
@@ -337,9 +333,7 @@ func TestApplyOnlineArtManualReplaces(t *testing.T) {
 	a, _, id := newArtApp(t, f, "Hollow Knight")
 
 	old := filepath.Join(t.TempDir(), "old.png")
-	if err := os.WriteFile(old, append(append([]byte{}, png...), 0x01), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, old, append(append([]byte{}, png...), 0x01), 0o644)
 	if err := a.custom.get().SetArt(id, customize.Cover, old); err != nil {
 		t.Fatal(err)
 	}
@@ -391,9 +385,7 @@ func TestArtworkOffMakesNoRequests(t *testing.T) {
 	// AddCustomGame with the switch off starts no background lookup.
 	root := t.TempDir()
 	exe := filepath.Join(root, "other.sh")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("#!/bin/sh\n"), 0o755)
 	if _, err := a.AddCustomGame("Other", exe); err != nil {
 		t.Fatal(err)
 	}
@@ -656,9 +648,7 @@ func TestSetAppIDKeepsHandPickedReplacesOnline(t *testing.T) {
 		a, h, id := newArtApp(t, f, "My Game")
 		mine := newPNG(t, 0x02)
 		src := filepath.Join(t.TempDir(), "mine.png")
-		if err := os.WriteFile(src, mine, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, src, mine, 0o644)
 		if err := a.custom.get().SetArt(id, customize.Cover, src); err != nil {
 			t.Fatal(err)
 		}

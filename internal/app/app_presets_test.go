@@ -33,12 +33,7 @@ func presetApp(t *testing.T) (*App, string) {
 func presetExeGame(t *testing.T, a *App, home, title string) string {
 	t.Helper()
 	exe := filepath.Join(home, title, title+".exe")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(exe, []byte("MZ\x90\x00"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("MZ\x90\x00"), 0o755)
 	g, err := a.settings.AddCustomGame(title, exe)
 	if err != nil {
 		t.Fatal(err)
@@ -339,12 +334,7 @@ func TestApplyPrefixPresetRefusesPrefixlessGames(t *testing.T) {
 	a, home := presetApp(t)
 
 	nativeExe := filepath.Join(home, "Native", "native")
-	if err := os.MkdirAll(filepath.Dir(nativeExe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(nativeExe, []byte{0x7f, 'E', 'L', 'F', 0x02, 0x01, 0x01, 0x00}, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, nativeExe, []byte{0x7f, 'E', 'L', 'F', 0x02, 0x01, 0x01, 0x00}, 0o755)
 	native, err := a.settings.AddCustomGame("Native", nativeExe)
 	if err != nil {
 		t.Fatal(err)

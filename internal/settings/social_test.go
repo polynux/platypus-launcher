@@ -9,10 +9,7 @@ import (
 // the choice survives a restart.
 func TestSocialEnabledDefaultsOnAndPersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	if !s.SocialEnabled("echo") {
 		t.Fatal("friends should be on by default")
 	}
@@ -26,10 +23,7 @@ func TestSocialEnabledDefaultsOnAndPersists(t *testing.T) {
 		t.Fatal("switching echo off switched gog off too")
 	}
 
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStore(t, path)
 	if reopened.SocialEnabled("echo") {
 		t.Fatal("the choice was lost on restart")
 	}
@@ -45,10 +39,7 @@ func TestSocialEnabledDefaultsOnAndPersists(t *testing.T) {
 // survives a restart.
 func TestSocialPlayingDefaultsOnAndPersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	if !s.SocialPlaying("echo") {
 		t.Fatal("showing what the user plays should be on by default")
 	}
@@ -59,10 +50,7 @@ func TestSocialPlayingDefaultsOnAndPersists(t *testing.T) {
 		t.Fatal("the switch is per plugin")
 	}
 
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStore(t, path)
 	if reopened.SocialPlaying("echo") {
 		t.Fatal("the choice was lost on restart")
 	}

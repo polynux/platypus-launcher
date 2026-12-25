@@ -13,10 +13,7 @@ import (
 func TestRemoveCustomGameDropsSettings(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(t.TempDir(), "settings.json"), home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(t.TempDir(), "settings.json"), home)
 	exe := filepath.Join(home, "game", "start.sh")
 	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
 		t.Fatal(err)

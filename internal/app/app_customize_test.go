@@ -6,7 +6,6 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,9 +31,7 @@ func writePNG(t *testing.T) string {
 		t.Fatal(err)
 	}
 	p := filepath.Join(t.TempDir(), "mine.png")
-	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, p, buf.Bytes(), 0o644)
 	return p
 }
 
@@ -96,9 +93,7 @@ func TestCustomizationRefusesBadInput(t *testing.T) {
 	t.Parallel()
 	a := customApp(t)
 	text := filepath.Join(t.TempDir(), "notes.png")
-	if err := os.WriteFile(text, []byte("not an image"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, text, []byte("not an image"), 0o644)
 	if _, err := a.SetCustomArt("g1", "cover", text); err == nil {
 		t.Error("a text file was taken as art")
 	}

@@ -7,10 +7,7 @@ import (
 
 func TestLanguageDefaultSystemAndPersist(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if s.Language() != "" {
 		t.Fatalf("Language = %q, want System (empty)", s.Language())
 	}
@@ -20,10 +17,7 @@ func TestLanguageDefaultSystemAndPersist(t *testing.T) {
 	if s.Language() != "fr-CA" {
 		t.Fatalf("Language = %q, want fr-CA", s.Language())
 	}
-	reopened, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if reopened.Language() != "fr-CA" {
 		t.Fatalf("reopened Language = %q, want fr-CA", reopened.Language())
 	}
@@ -37,10 +31,7 @@ func TestLanguageDefaultSystemAndPersist(t *testing.T) {
 
 func TestLanguageRejectsGarbage(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	for _, bad := range []string{"!", "f r", "toolongtag-", "en--US", "1234"} {
 		if err := s.SetLanguage(bad); err == nil {
 			t.Fatalf("SetLanguage(%q) succeeded, want an error", bad)

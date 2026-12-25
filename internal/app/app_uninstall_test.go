@@ -65,26 +65,13 @@ func TestUninstallRemovesFolderAndState(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The plugin's own files (login tokens live here) and a snapshot row.
-	if err := os.MkdirAll(filepath.Join(root, "plugin-data", "echo"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "plugin-data", "echo", "refresh.token"), []byte("SECRET"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(a.library.snapDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(a.library.snapDir, "echo.json"), []byte(`[]`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(root, "plugin-data", "echo"))
+	mustWrite(t, filepath.Join(root, "plugin-data", "echo", "refresh.token"), []byte("SECRET"), 0o600)
+	mustDir(t, a.library.snapDir)
+	mustWrite(t, filepath.Join(a.library.snapDir, "echo.json"), []byte(`[]`), 0o644)
 	// Game files live outside the plugins folder: uninstall must keep them.
 	keep := filepath.Join(root, "Games", "echo", "tiny", "game.bin")
-	if err := os.MkdirAll(filepath.Dir(keep), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(keep, []byte("game"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, keep, []byte("game"), 0o644)
 
 	if err := a.UninstallPlugin("echo", false); err != nil {
 		t.Fatal(err)
@@ -151,12 +138,8 @@ func TestUninstallRemoveGamesForgetsPerGameSettings(t *testing.T) {
 func TestUninstallRemoveGamesDropsSnapshot(t *testing.T) {
 	t.Parallel()
 	a, root, _ := uninstallApp(t)
-	if err := os.MkdirAll(a.library.snapDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(a.library.snapDir, "echo.json"), []byte(`[]`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, a.library.snapDir)
+	mustWrite(t, filepath.Join(a.library.snapDir, "echo.json"), []byte(`[]`), 0o644)
 	if err := a.UninstallPlugin("echo", true); err != nil {
 		t.Fatal(err)
 	}
@@ -172,12 +155,8 @@ func TestUninstallBundledRefused(t *testing.T) {
 	// A bundled plugin sits in the folder like any other: the refusal is by
 	// id, not by what is on disk.
 	dir := filepath.Join(pluginsDir, "steam")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{"id":"steam","name":"Steam","version":"1.0.0","api":1,"store":"steam","exec":"run.sh"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, dir)
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(`{"id":"steam","name":"Steam","version":"1.0.0","api":1,"store":"steam","exec":"run.sh"}`), 0o644)
 	if err := a.UninstallPlugin("steam", false); err == nil {
 		t.Fatal("bundled uninstall should fail")
 	}
@@ -198,9 +177,7 @@ func TestUninstallRefusesTraversal(t *testing.T) {
 	t.Parallel()
 	a, root, _ := uninstallApp(t)
 	marker := filepath.Join(root, "keep.txt")
-	if err := os.WriteFile(marker, []byte("keep"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, marker, []byte("keep"), 0o644)
 	for _, id := range []string{"../keep.txt", "a/b", "..", ".", "", "echo/../../keep.txt"} {
 		if err := a.plugins.Uninstall(id); err == nil {
 			t.Fatalf("Uninstall(%q) should fail", id)
@@ -222,9 +199,7 @@ func TestStoreMissingGameLaunchesFromDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(t.TempDir(), "tiny")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("#!/bin/sh\nexit 0\n"), 0o755)
 	missing := types.Game{ID: "p.echo.tiny", Source: "echo", Title: "Tiny", IsInstalled: true, Executable: exe, Native: true, StoreMissing: true}
 	p, err := a.prepareLaunch(missing, true)
 	if err != nil {
@@ -246,9 +221,7 @@ func TestStoreMissingLaunchRefusedWhenPluginInstalled(t *testing.T) {
 	t.Parallel()
 	a, _, _ := uninstallApp(t)
 	exe := filepath.Join(t.TempDir(), "tiny")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("#!/bin/sh\nexit 0\n"), 0o755)
 	missing := types.Game{ID: "p.echo.tiny", Source: "echo", Title: "Tiny", IsInstalled: true, Executable: exe, Native: true, StoreMissing: true}
 	if _, err := a.prepareLaunch(missing, true); err == nil {
 		t.Fatal("an installed store must keep the not-approved refusal")

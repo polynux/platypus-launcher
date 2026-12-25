@@ -13,9 +13,7 @@ import (
 func installEchoB(t *testing.T, pluginsDir string) {
 	t.Helper()
 	dir := filepath.Join(pluginsDir, "echo-b")
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(dir, "bin"))
 	for _, f := range []struct {
 		from, to string
 		mode     os.FileMode
@@ -27,9 +25,7 @@ func installEchoB(t *testing.T, pluginsDir string) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "bin", "platypus-echo"), mustRead(t, filepath.Join(pluginsDir, "echo", "bin", "platypus-echo-app")), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "bin", "platypus-echo"), mustRead(t, filepath.Join(pluginsDir, "echo", "bin", "platypus-echo-app")), 0o755)
 }
 
 // Two stores at once: each has its own friends, its own user and its own

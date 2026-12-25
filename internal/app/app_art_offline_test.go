@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,19 +21,13 @@ func artTestManager(t *testing.T, artdir string) *plugins.Manager {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "plugins", "echo")
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "run.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(dir, "bin"))
+	mustWrite(t, filepath.Join(dir, "bin", "run.sh"), []byte("#!/bin/sh\n"), 0o755)
 	manifest := `{"id":"echo","name":"Echo","version":"1.0.0","manifestVersion":1,` +
 		`"protocol":{"versions":["1.15"]},"store":"echo","exec":"bin/run.sh",` +
 		`"capabilities":["library","launch","local-art"],` +
 		`"permissions":{"network":[],"read":[` + quote(t, artdir) + `],"write":[]}}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
 	st, err := settings.Open(filepath.Join(root, "settings.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -59,9 +52,7 @@ func TestPluginGameArtServesInsideReadFolders(t *testing.T) {
 	t.Parallel()
 	artdir := t.TempDir()
 	art := filepath.Join(artdir, "cover.png")
-	if err := os.WriteFile(art, []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, art, []byte("\x89PNG\r\n\x1a\n"), 0o644)
 	a := &App{plugins: artTestManager(t, artdir)}
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(art))
 	req := httptest.NewRequest("GET", "/platypus-art/echo/"+encoded, nil)
@@ -84,12 +75,7 @@ func TestPluginGameArtServesLegacyRelativeSnapshotPath(t *testing.T) {
 	root := t.TempDir()
 	rel := filepath.Join("appcache", "librarycache", "440", "cover.jpg")
 	art := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(art), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(art, []byte("legacy-art"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, art, []byte("legacy-art"), 0o644)
 	a := &App{plugins: artTestManager(t, root)}
 	req := httptest.NewRequest("GET", "/platypus-art/echo/"+filepath.ToSlash(rel), nil)
 	rec := httptest.NewRecorder()
@@ -155,13 +141,9 @@ func TestPluginGameArtServesFromTheDataFolder(t *testing.T) {
 	t.Parallel()
 	mgr := artTestManager(t, t.TempDir())
 	dataDir := mgr.DataDirOf("echo")
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, dataDir)
 	art := filepath.Join(dataDir, "cover.png")
-	if err := os.WriteFile(art, []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, art, []byte("\x89PNG\r\n\x1a\n"), 0o644)
 	a := &App{plugins: mgr}
 	req := httptest.NewRequest("GET", "/platypus-art/echo/"+base64.RawURLEncoding.EncodeToString([]byte(art)), nil)
 	rec := httptest.NewRecorder()
@@ -180,9 +162,7 @@ func TestArtHandlerChainServesEveryKind(t *testing.T) {
 	a := customApp(t)
 	artdir := t.TempDir()
 	local := filepath.Join(artdir, "cover.png")
-	if err := os.WriteFile(local, []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, local, []byte("\x89PNG\r\n\x1a\n"), 0o644)
 	a.plugins = artTestManager(t, artdir)
 	c, err := a.SetCustomArt("g1", "cover", writePNG(t))
 	if err != nil {

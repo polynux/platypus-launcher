@@ -126,16 +126,10 @@ func TestInstalledButUnapprovedStoreIsNotMissing(t *testing.T) {
 	t.Parallel()
 	a := libraryApp(t)
 	dir := filepath.Join(a.plugins.Dir(), "echo")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, dir)
 	manifest := `{"id":"echo","name":"Echo","version":"1.0.0","api":1,"store":"echo","exec":"run.sh"}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
+	mustWrite(t, filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\n"), 0o755)
 	if _, err := a.plugins.Discover(); err != nil {
 		t.Fatal(err)
 	}

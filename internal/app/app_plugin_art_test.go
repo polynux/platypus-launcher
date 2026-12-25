@@ -3,7 +3,6 @@ package app
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,19 +23,11 @@ func iconApp(t *testing.T, manifest, iconName, iconBody string) (*App, *plugins.
 	}
 	pluginsDir := filepath.Join(root, "plugins")
 	dir := filepath.Join(pluginsDir, "echo")
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "bin/run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(dir, "bin"))
+	mustWrite(t, filepath.Join(dir, "bin/run"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
 	if iconName != "" {
-		if err := os.WriteFile(filepath.Join(dir, iconName), []byte(iconBody), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, iconName), []byte(iconBody), 0o644)
 	}
 	m := plugins.NewManager(plugins.Options{
 		Dir:      pluginsDir,

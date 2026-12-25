@@ -22,10 +22,7 @@ func TestAFailedSaveChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(t.TempDir(), "config")
-	s, err := OpenWithHome(filepath.Join(dir, "settings.json"), home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(dir, "settings.json"), home)
 	custom, err := s.AddCustomGame("Mine", exe)
 	if err != nil {
 		t.Fatal(err)

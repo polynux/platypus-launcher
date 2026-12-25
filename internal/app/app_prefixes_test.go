@@ -40,17 +40,11 @@ func TestSetPrefixesFolderPinsExistingPrefixes(t *testing.T) {
 	// g1 launched before: its prefix folder holds saves, and it has no
 	// wine_prefix of its own.
 	g1dir := filepath.Join(old, "g1")
-	if err := os.MkdirAll(g1dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(g1dir, "save.dat"), []byte("saves"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, g1dir)
+	mustWrite(t, filepath.Join(g1dir, "save.dat"), []byte("saves"), 0o644)
 	// g2 has a prefix of its own elsewhere.
 	own := filepath.Join(home, "elsewhere", "g2prefix")
-	if err := os.MkdirAll(own, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, own)
 
 	st, err := settings.OpenWithHome(filepath.Join(t.TempDir(), "settings.json"), home)
 	if err != nil {
@@ -99,9 +93,7 @@ func TestSetPrefixesFolderResetPinsExistingPrefixes(t *testing.T) {
 	home := t.TempDir()
 	custom := filepath.Join(home, "custom-prefixes")
 	g2dir := filepath.Join(custom, "g2")
-	if err := os.MkdirAll(g2dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, g2dir)
 
 	st, err := settings.OpenWithHome(filepath.Join(t.TempDir(), "settings.json"), home)
 	if err != nil {
@@ -130,9 +122,7 @@ func TestSetPrefixesFolderChainingKeepsEarlierPrefixes(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	folderA := filepath.Join(home, ".local/share/platypus", "prefixes")
-	if err := os.MkdirAll(filepath.Join(folderA, "g1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(folderA, "g1"))
 
 	st, err := settings.OpenWithHome(filepath.Join(t.TempDir(), "settings.json"), home)
 	if err != nil {
@@ -145,9 +135,7 @@ func TestSetPrefixesFolderChainingKeepsEarlierPrefixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A launch under B creates g2's prefix there.
-	if err := os.MkdirAll(filepath.Join(folderB, "g2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(folderB, "g2"))
 
 	folderC := filepath.Join(home, "prefixes-C")
 	ls, err := a.SetPrefixesFolder(folderC)
@@ -201,12 +189,7 @@ func TestPrefixUsageGroupsSharedPrefixes(t *testing.T) {
 	}
 	addWine := func(title string) string {
 		exe := filepath.Join(home, title, title+".exe")
-		if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(exe, []byte("MZ\x90\x00"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, exe, []byte("MZ\x90\x00"), 0o755)
 		g, err := st.AddCustomGame(title, exe)
 		if err != nil {
 			t.Fatal(err)
@@ -228,12 +211,7 @@ func TestPrefixUsageGroupsSharedPrefixes(t *testing.T) {
 	pin(third, own)
 	// A native game with wine_prefix set has no prefix and stays out.
 	nativeExe := filepath.Join(home, "Native", "native")
-	if err := os.MkdirAll(filepath.Dir(nativeExe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(nativeExe, []byte{0x7f, 'E', 'L', 'F', 0x02, 0x01, 0x01, 0x00}, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, nativeExe, []byte{0x7f, 'E', 'L', 'F', 0x02, 0x01, 0x01, 0x00}, 0o755)
 	native, err := st.AddCustomGame("Native", nativeExe)
 	if err != nil {
 		t.Fatal(err)
@@ -283,12 +261,7 @@ func TestPrefixUsageIncludesStoreGames(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(home, "Side", "side.exe")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(exe, []byte("MZ\x90\x00"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("MZ\x90\x00"), 0o755)
 	side, err := st.AddCustomGame("Side", exe)
 	if err != nil {
 		t.Fatal(err)

@@ -74,20 +74,14 @@ func TestGateFailureDeletesNothing(t *testing.T) {
 	e := backupsEnv(t)
 	installed := e.installedTiny(t)
 	saves := filepath.Join(installed.InstallDir, "saves")
-	if err := os.MkdirAll(saves, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(saves, "slot.sav"), []byte("progress"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, saves)
+	mustWrite(t, filepath.Join(saves, "slot.sav"), []byte("progress"), 0o644)
 	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{saves}); err != nil {
 		t.Fatal(err)
 	}
 	// Break the backups folder: a file where the data dir should be.
 	blocker := filepath.Join(e.root, "blocker")
-	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, blocker, []byte("x"), 0o644)
 	e.a.savebk = savebackup.New(savebackup.Options{
 		Settings: e.a.settings, DataDir: blocker,
 		CacheDir: filepath.Join(e.root, "cache"), Home: e.root,
@@ -110,12 +104,8 @@ func TestUninstallBacksUpBeforeRemove(t *testing.T) {
 	e := backupsEnv(t)
 	installed := e.installedTiny(t)
 	saves := filepath.Join(installed.InstallDir, "saves")
-	if err := os.MkdirAll(saves, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(saves, "slot.sav"), []byte("precious"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, saves)
+	mustWrite(t, filepath.Join(saves, "slot.sav"), []byte("precious"), 0o644)
 	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{saves}); err != nil {
 		t.Fatal(err)
 	}
@@ -145,12 +135,8 @@ func TestManualBackupAndRestoreJobs(t *testing.T) {
 	e := backupsEnv(t)
 	installed := e.installedTiny(t)
 	saves := filepath.Join(e.root, "saves")
-	if err := os.MkdirAll(saves, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(saves, "a.sav"), []byte("v1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, saves)
+	mustWrite(t, filepath.Join(saves, "a.sav"), []byte("v1"), 0o644)
 	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{saves}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,9 +153,7 @@ func TestManualBackupAndRestoreJobs(t *testing.T) {
 		t.Fatalf("list = %+v, err = %v", list, err)
 	}
 	// Clobber and restore through the job: the before-restore backup runs first.
-	if err := os.WriteFile(filepath.Join(saves, "a.sav"), []byte("clobbered"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(saves, "a.sav"), []byte("clobbered"), 0o644)
 	r, err := e.a.RestoreSaveBackup(installed, list[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -201,12 +185,8 @@ func TestAfterSessionBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	saves := filepath.Join(e.root, "saves")
-	if err := os.MkdirAll(saves, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(saves, "a.sav"), []byte("session-progress"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, saves)
+	mustWrite(t, filepath.Join(saves, "a.sav"), []byte("session-progress"), 0o644)
 	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{saves}); err != nil {
 		t.Fatal(err)
 	}
@@ -248,9 +228,7 @@ func TestSavePathsReportOriginAndExistence(t *testing.T) {
 	installed := e.installedTiny(t)
 	missing := filepath.Join(e.root, "not-there")
 	existing := filepath.Join(e.root, "there")
-	if err := os.MkdirAll(existing, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, existing)
 	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{missing, existing}); err != nil {
 		t.Fatal(err)
 	}
@@ -283,12 +261,8 @@ func TestGetSavePathsListsManifestGlobFolder(t *testing.T) {
 	e := backupsEnv(t)
 	game := types.Game{ID: "rivage-test", Source: "custom", Title: "Rivage", Native: true}
 	saves := filepath.Join(e.root, "Games", "Rivage", "SaveGames")
-	if err := os.MkdirAll(saves, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(saves, "savefile.sav"), []byte("v1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, saves)
+	mustWrite(t, filepath.Join(saves, "savefile.sav"), []byte("v1"), 0o644)
 	if err := e.a.settings.SetCompatAppID(game.ID, "4094660"); err != nil {
 		t.Fatal(err)
 	}
@@ -322,9 +296,7 @@ func TestGetSavePathsListsManifestGlobFolder(t *testing.T) {
 func (e *versionsEnv) saveVersions(t *testing.T, game types.Game, n int) string {
 	t.Helper()
 	saves := filepath.Join(e.root, "saves")
-	if err := os.MkdirAll(saves, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, saves)
 	if err := e.a.settings.SetGameSavePaths(game.ID, []string{saves}); err != nil {
 		t.Fatal(err)
 	}
@@ -332,9 +304,7 @@ func (e *versionsEnv) saveVersions(t *testing.T, game types.Game, n int) string 
 	base := time.Now().Add(-time.Hour)
 	for i := range n {
 		at := base.Add(time.Duration(i) * time.Minute)
-		if err := os.WriteFile(save, fmt.Appendf(nil, "v%d", i), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, save, fmt.Appendf(nil, "v%d", i), 0o644)
 		if err := os.Chtimes(save, at, at); err != nil {
 			t.Fatal(err)
 		}
@@ -362,9 +332,7 @@ func TestRestoreOldestBackupKeepsIt(t *testing.T) {
 			}
 			installed := e.installedTiny(t)
 			save := e.saveVersions(t, installed, keep)
-			if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			mustWrite(t, save, []byte("played since"), 0o644)
 			list := e.a.savebk.List(installed.ID)
 			if len(list) != keep {
 				t.Fatalf("backups = %d, want %d", len(list), keep)
@@ -408,9 +376,7 @@ func TestAfterSessionBackupSparesQueuedRestore(t *testing.T) {
 	if _, err := e.a.jobs.AddRestore(installed.Source, installed.ID, installed.StoreAppID, installed.Title, installed.InstallDir, oldest); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, save, []byte("played since"), 0o644)
 	e.a.backupAfterSession(installed)
 	list := e.a.savebk.List(installed.ID)
 	if list[0].Trigger != triggerAfterSession || !hasBackup(list, oldest) {
@@ -424,12 +390,7 @@ func (e *versionsEnv) customSaves(t *testing.T, game types.Game, name string) (d
 	t.Helper()
 	dir = filepath.Join(t.TempDir(), name)
 	save = filepath.Join(dir, "deep", "slot.sav")
-	if err := os.MkdirAll(filepath.Dir(save), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(save, []byte("v1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, save, []byte("v1"), 0o644)
 	if err := e.a.settings.SetGameSavePaths(game.ID, []string{dir}); err != nil {
 		t.Fatal(err)
 	}
@@ -520,9 +481,7 @@ func TestSkippedSaveFilesAreReported(t *testing.T) {
 	installed := e.installedTiny(t)
 	dir, save := e.customSaves(t, installed, "Saves")
 	second := filepath.Join(dir, "second.sav")
-	if err := os.WriteFile(second, []byte("v1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, second, []byte("v1"), 0o644)
 	if err := os.Symlink(save, filepath.Join(dir, "link.sav")); err != nil {
 		t.Fatal(err)
 	}
@@ -575,13 +534,9 @@ func TestBackupFailuresAreCoded(t *testing.T) {
 		}
 	}
 	fails("savebackup.noneFound", "title", installed.Title)
-	if err := os.WriteFile(save, content, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, save, content, 0o644)
 	// A file where the backups folder belongs.
-	if err := os.WriteFile(filepath.Join(e.root, "data", "backups"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(e.root, "data", "backups"), nil, 0o644)
 	fails("savebackup.failed", "error", "not a directory")
 }
 
@@ -635,9 +590,7 @@ func TestCanceledRestoreLeavesTheSavesAlone(t *testing.T) {
 	installed := e.installedTiny(t)
 	save := e.saveVersions(t, installed, 2)
 	oldest := e.a.savebk.List(installed.ID)[1].ID
-	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, save, []byte("played since"), 0o644)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	e.a.runCoreRestore(ctx, types.Job{ID: "canceled", GameID: installed.ID, Source: installed.Source, StoreGameID: installed.StoreAppID,
@@ -668,9 +621,7 @@ func TestRestoreCanceledDuringTheSafetyBackupOrTheStart(t *testing.T) {
 	installed := e.installedTiny(t)
 	save := e.saveVersions(t, installed, 2)
 	oldest := e.a.savebk.List(installed.ID)[1].ID
-	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, save, []byte("played since"), 0o644)
 	job := types.Job{ID: "canceled", GameID: installed.ID, Source: installed.Source, StoreGameID: installed.StoreAppID,
 		Title: installed.Title, InstallDir: installed.InstallDir, Destination: oldest}
 	ctx := &lateCancel{Context: context.Background()}
@@ -728,9 +679,7 @@ func TestRestoreThroughALinkedSaveFolder(t *testing.T) {
 	installed := e.installedTiny(t)
 	dir, save := e.customSaves(t, installed, "Documents")
 	linked := filepath.Join(e.a.homeDir(), "Documents")
-	if err := os.MkdirAll(filepath.Dir(linked), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Dir(linked))
 	if err := os.Symlink(dir, linked); err != nil {
 		t.Fatal(err)
 	}

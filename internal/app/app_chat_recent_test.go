@@ -147,9 +147,7 @@ func TestChatRecentsFileVersions(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, chatRecentFileName)
-	if err := os.WriteFile(path, []byte("{nope"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, []byte("{nope"), 0o644)
 	a := &App{host: stderrHost{}}
 	a.openChatRecents(dir)
 	if len(a.ChatConversations()) != 0 {
@@ -159,9 +157,7 @@ func TestChatRecentsFileVersions(t *testing.T) {
 		t.Fatalf("corrupt file not moved aside: %v", matches)
 	}
 
-	if err := os.WriteFile(path, []byte(`{"version":999,"recents":[]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, []byte(`{"version":999,"recents":[]}`), 0o644)
 	b := &App{host: stderrHost{}}
 	b.openChatRecents(dir)
 	if len(b.ChatConversations()) != 0 {
@@ -169,9 +165,7 @@ func TestChatRecentsFileVersions(t *testing.T) {
 	}
 
 	old := `{"version":1,"recents":[{"plugin":"echo","friendId":"9","unread":2,"text":"stale hi","sentAt":11,"at":12}]}`
-	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, []byte(old), 0o644)
 	c := &App{host: stderrHost{}}
 	c.openChatRecents(dir)
 	got := c.ChatConversations()
@@ -185,9 +179,7 @@ func TestChatRecentsFileVersions(t *testing.T) {
 	// An old row without a preview carries nothing now: no unread is
 	// persisted and there is no text to show, so it is dropped at load.
 	older := `{"version":1,"recents":[{"plugin":"echo","friendId":"8","unread":2}]}`
-	if err := os.WriteFile(path, []byte(older), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, []byte(older), 0o644)
 	d := &App{host: stderrHost{}}
 	d.openChatRecents(dir)
 	if got := d.ChatConversations(); len(got) != 0 {

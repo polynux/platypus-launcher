@@ -81,11 +81,13 @@ func (e *env) cloudKnobs(name, content string, zipIt bool, mtime int64) {
 	e.setCMState("appinfo_4321", cloudUFSAppInfo)
 }
 
-func (e *env) cloudCall(t *testing.T, method string, params map[string]any) (types.CloudStatus, error) {
+func (e *env) cloudCall(t *testing.T, method string, params map[string]any) types.CloudStatus {
 	t.Helper()
 	var st types.CloudStatus
-	err := e.call(method, params, &st)
-	return st, err
+	if err := e.call(method, params, &st); err != nil {
+		t.Fatalf("%s: %v", method, err)
+	}
+	return st
 }
 
 // Parameter errors come before any CM work, the way plugtest drives them.
@@ -129,10 +131,7 @@ func TestCloudUnsupportedWithoutRules(t *testing.T) {
 	e.login()
 	ctx, _ := e.cloudCtx(t)
 	e.setCMState("appinfo_4321", `"appinfo" { "appid" "4321" "common" { "name" "Standalone Game" } }`)
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "unsupported" || st.Message == "" {
 		t.Fatalf("status = %+v, want unsupported with a reason", st)
 	}
@@ -140,10 +139,7 @@ func TestCloudUnsupportedWithoutRules(t *testing.T) {
 		t.Fatalf("counts = %+v", st.Counts)
 	}
 	// Push on an unsupported game stays unsupported and uploads nothing.
-	push, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-unsupported"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	push := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-unsupported"})
 	if push.State != "unsupported" {
 		t.Fatalf("push = %+v", push)
 	}
@@ -158,18 +154,12 @@ func TestCloudPullEndToEnd(t *testing.T) {
 	ctx, install := e.cloudCtx(t)
 	e.cloudKnobs("%GameInstall%saves/a.sav", "cloud-save", false, 1700000000)
 
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "pending" || st.Counts.Download != 1 {
 		t.Fatalf("status = %+v, want pending with one download", st)
 	}
 
-	pulled, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pulled := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-1"})
 	if pulled.State != "synced" {
 		t.Fatalf("pull = %+v, want synced", pulled)
 	}
@@ -182,17 +172,11 @@ func TestCloudPullEndToEnd(t *testing.T) {
 	}
 	// The baseline now pins the file: a fresh pull is synced, and the
 	// repeated jobId answers the first run's stored result.
-	again, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-1"})
 	if again.State != pulled.State || again.Counts != pulled.Counts {
 		t.Fatalf("repeated jobId: %+v vs %+v", again, pulled)
 	}
-	fresh, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-2"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	fresh := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-2"})
 	if fresh.State != "synced" || fresh.Counts.Same != 1 {
 		t.Fatalf("second pull = %+v", fresh)
 	}
@@ -254,20 +238,14 @@ func TestCloudUncoveredNamesAreSkipped(t *testing.T) {
 	})
 	e.setCMState("cloud_files", bodies)
 
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.Counts.Download != 1 || st.Counts.Unmapped != 2 {
 		t.Fatalf("counts = %+v, want one download and two unmapped", st.Counts)
 	}
 	if !strings.Contains(st.Message, "2 cloud file(s)") {
 		t.Fatalf("message = %q, want the unmapped count", st.Message)
 	}
-	pulled, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-uncovered"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pulled := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-uncovered"})
 	if pulled.State != "synced" || pulled.Counts.Unmapped != 2 {
 		t.Fatalf("pull = %+v", pulled)
 	}
@@ -282,10 +260,7 @@ func TestCloudUncoveredNamesAreSkipped(t *testing.T) {
 	}
 	// Neither uncovered name is uploaded, and the local file outside the
 	// rules is not a candidate at all.
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-uncovered"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-uncovered"})
 	if pushed.Counts.Upload != 0 || pushed.Counts.Download != 0 {
 		t.Fatalf("push = %+v, want nothing to move", pushed)
 	}
@@ -300,10 +275,7 @@ func TestCloudPullZip(t *testing.T) {
 	e.login()
 	ctx, install := e.cloudCtx(t)
 	e.cloudKnobs("%GameInstall%saves/z.sav", "zipped-save", true, 1700000001)
-	pulled, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-zip"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pulled := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-zip"})
 	if pulled.State != "synced" {
 		t.Fatalf("pull = %+v", pulled)
 	}
@@ -361,10 +333,7 @@ func TestCloudConflictResolve(t *testing.T) {
 	write("local-version")
 	e.cloudKnobs("%GameInstall%saves/c.sav", "cloud-version", false, 1700000000)
 
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "conflict" || len(st.Conflicts) != 1 || st.Conflicts[0].Path != "saves/c.sav" {
 		t.Fatalf("status = %+v, want one conflict", st)
 	}
@@ -373,20 +342,14 @@ func TestCloudConflictResolve(t *testing.T) {
 	}
 
 	// Pull alone leaves the conflict in place.
-	pulled, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-conflict"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pulled := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-conflict"})
 	if pulled.State != "conflict" {
 		t.Fatalf("pull with a conflict = %+v", pulled)
 	}
 
 	// Remote: download with a backup of the local file.
-	resolved, err := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-remote",
+	resolved := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-remote",
 		"choices": map[string]string{"saves/c.sav": "remote"}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if resolved.State != "synced" {
 		t.Fatalf("resolve remote = %+v", resolved)
 	}
@@ -410,18 +373,12 @@ func TestCloudConflictResolve(t *testing.T) {
 	// choice uploads this device's copy with the push path.
 	write("local-newer")
 	e.cloudKnobs("%GameInstall%saves/c.sav", "cloud-newer", false, 1700000002)
-	st, err = e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st = e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "conflict" {
 		t.Fatalf("changed on both sides again = %+v", st)
 	}
-	kept, err := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-local",
+	kept := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-local",
 		"choices": map[string]string{"saves/c.sav": "local"}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if kept.State != "synced" || kept.Counts.Same != 1 {
 		t.Fatalf("resolve local = %+v, want the upload applied", kept)
 	}
@@ -430,11 +387,8 @@ func TestCloudConflictResolve(t *testing.T) {
 		t.Fatalf("log misses the kept-local report: %s", log)
 	}
 	// The repeated jobId answers the same stored result.
-	keptAgain, err := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-local",
+	keptAgain := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-local",
 		"choices": map[string]string{"saves/c.sav": "local"}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if keptAgain.State != kept.State || keptAgain.Counts != kept.Counts {
 		t.Fatalf("repeated resolve jobId: %+v vs %+v", keptAgain, kept)
 	}
@@ -443,10 +397,7 @@ func TestCloudConflictResolve(t *testing.T) {
 	if err := os.Remove(filepath.Join(install, "saves", "c.sav")); err != nil {
 		t.Fatal(err)
 	}
-	back, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-resolve-local"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	back := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-resolve-local"})
 	if back.State != "synced" {
 		t.Fatalf("pull after resolve local = %+v", back)
 	}
@@ -512,18 +463,12 @@ func TestCloudResolveRemoteOnDeleted(t *testing.T) {
 			"persist": float64(2), "prefix": float64(0), "machine": float64(0),
 		}},
 	})
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "conflict" {
 		t.Fatalf("deleted in the cloud but present here must ask: %+v", st)
 	}
-	resolved, err := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-deleted",
+	resolved := e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-deleted",
 		"choices": map[string]string{"saves/d.sav": "remote"}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if resolved.State != "synced" {
 		t.Fatalf("resolve remote on a deletion = %+v", resolved)
 	}
@@ -533,10 +478,7 @@ func TestCloudResolveRemoteOnDeleted(t *testing.T) {
 	if resolved.BackupDir == "" {
 		t.Fatal("a removed local file must be backed up first")
 	}
-	st, err = e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st = e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "synced" {
 		t.Fatalf("no conflict loop afterwards: %+v", st)
 	}
@@ -565,10 +507,7 @@ func TestCloudForgottenEntrySkipped(t *testing.T) {
 			"persist": float64(1), "prefix": float64(0), "machine": float64(0),
 		}},
 	})
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "pending" || st.Counts.Upload != 1 {
 		t.Fatalf("a forgotten entry must not conflict: %+v", st)
 	}
@@ -587,11 +526,8 @@ func TestCloudResolveWithoutRules(t *testing.T) {
 	if e.rpcCode(err) != -32602 {
 		t.Fatalf("a choice path with no rules: want -32602, got %v", err)
 	}
-	st, err = e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-norules-empty",
+	st = e.cloudCall(t, "cloud.resolve", map[string]any{"id": "4321", "ctx": ctx, "jobId": "resolve-norules-empty",
 		"choices": map[string]string{}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if st.State != "unsupported" {
 		t.Fatalf("empty choices with no rules = %+v", st)
 	}
@@ -607,10 +543,7 @@ func TestCloudClientModeUnsupported(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.pluginData(), "installed.json"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "unsupported" || !strings.Contains(st.Message, "Steam syncs this game itself") {
 		t.Fatalf("client-mode game = %+v", st)
 	}

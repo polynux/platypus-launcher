@@ -8,10 +8,7 @@ import (
 func TestBackupSettingsRoundTrip(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(t.TempDir(), "settings.json"), home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(t.TempDir(), "settings.json"), home)
 	if s.BackupsMode() != BackupsDestructive {
 		t.Errorf("mode = %q, want destructive", s.BackupsMode())
 	}

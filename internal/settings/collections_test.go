@@ -235,10 +235,7 @@ func TestSavedTierSmartFilterMigratesToRatingBadge(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	var migrated *types.SmartFilter
 	for _, c := range s.Collections() {
 		if c.ID == "legacy" {

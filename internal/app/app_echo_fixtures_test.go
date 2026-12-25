@@ -59,9 +59,7 @@ func fixturesApp(t *testing.T, env map[string]string) *fixturesEnv {
 	})
 	t.Cleanup(a.plugins.Shutdown)
 	installEchoApp(t, pluginsDir)
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(fixturesManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(fixturesManifest), 0o644)
 	if _, err := a.plugins.Discover(); err != nil {
 		t.Fatal(err)
 	}
@@ -165,17 +163,13 @@ func installTestRunnerPlugin(t *testing.T, a *App) {
 	t.Helper()
 	dir := filepath.Join(a.plugins.Dir(), "runner")
 	bin := filepath.Join(dir, "bin", "platypus-runner")
-	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Dir(bin))
 	cmd := exec.Command("go", "build", "-o", bin, "./plugins/runner")
 	cmd.Dir = repoPath("")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build runner plugin: %v: %s", err, output)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), mustRead(t, repoPath("plugins/runner/plugin.json")), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "plugin.json"), mustRead(t, repoPath("plugins/runner/plugin.json")), 0o644)
 	if _, err := a.plugins.Discover(); err != nil {
 		t.Fatal(err)
 	}
@@ -328,9 +322,7 @@ func (e *fixturesEnv) launchUntilFailed(t *testing.T, g types.Game) {
 // default folder, the one the launch uses, so winetricks is offered (#46).
 func TestCrashHintsOfferWinetricksForTheDefaultPrefixesFolder(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "winetricks"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(bin, "winetricks"), []byte("#!/bin/sh\n"), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	e := fixturesApp(t, map[string]string{
 		"ECHO_FIXTURES": `{"crash-vcrun":{"mode":"crash","log":"vcruntime","afterMs":200}}`,
@@ -340,9 +332,7 @@ func TestCrashHintsOfferWinetricksForTheDefaultPrefixesFolder(t *testing.T) {
 		t.Fatalf("prefixes folder = %q, want the default", e.a.prefixesFolder())
 	}
 	prefix := filepath.Join(e.a.effectivePrefixesFolder(), g.ID)
-	if err := os.MkdirAll(prefix, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, prefix)
 	e.launchUntilFailed(t, g)
 	installTestRunnerPlugin(t, e.a)
 	got := e.a.GameCrashHints(g)

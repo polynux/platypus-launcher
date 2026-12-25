@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -131,12 +130,8 @@ func TestAfterSessionDefaultOnSkipsCloud(t *testing.T) {
 	g := echoGame(t, a)
 	// Saves live under the backup service's home, a context root.
 	saves := filepath.Join(home, "saves")
-	if err := os.MkdirAll(saves, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(saves, "a.sav"), []byte("progress"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, saves)
+	mustWrite(t, filepath.Join(saves, "a.sav"), []byte("progress"), 0o644)
 	if err := a.settings.SetGameSavePaths(g.ID, []string{saves}); err != nil {
 		t.Fatal(err)
 	}

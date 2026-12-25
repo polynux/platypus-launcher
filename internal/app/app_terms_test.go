@@ -399,9 +399,7 @@ func TestAcceptanceSurvivesAReinstallAndARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	installEchoApp(t, filepath.Join(e.root, "plugins"))
-	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(fmt.Sprintf(versionsManifest, termsProtocols, termsCaps)), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginDir, "plugin.json"), []byte(fmt.Sprintf(versionsManifest, termsProtocols, termsCaps)), 0o644)
 	if _, err := e.a.plugins.Discover(); err != nil {
 		t.Fatal(err)
 	}

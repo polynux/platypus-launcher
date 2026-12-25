@@ -10,10 +10,7 @@ import (
 
 func TestRecentInstallFoldersAreNewestFirstWithoutRepeatsAndCapped(t *testing.T) {
 	t.Parallel()
-	s, err := Open(filepath.Join(t.TempDir(), "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, filepath.Join(t.TempDir(), "settings.json"))
 	for _, p := range []string{"/g/a", "/g/b", "/g/c", "/g/a", "/g/d", "/g/e", "/g/f"} {
 		if err := s.AddRecentInstallFolder(p); err != nil {
 			t.Fatal(err)
@@ -30,10 +27,7 @@ func TestRecentInstallFoldersAreNewestFirstWithoutRepeatsAndCapped(t *testing.T)
 		t.Error("an unclean path was remembered")
 	}
 	// It survives a restart.
-	again, err := Open(s.path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := openStore(t, s.path)
 	if got := again.RecentInstallFolders(); !slices.Equal(got, want) {
 		t.Fatalf("reopened recent = %v, want %v", got, want)
 	}
@@ -42,10 +36,7 @@ func TestRecentInstallFoldersAreNewestFirstWithoutRepeatsAndCapped(t *testing.T)
 func TestGameFolders(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(root, "settings.json"), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(root, "settings.json"), root)
 	games := filepath.Join(root, "Games")
 	if _, err := s.SetGamesFolder(games); err != nil {
 		t.Fatal(err)
@@ -139,10 +130,7 @@ func TestVersion1SettingsMigrateIntoTheList(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, err := OpenWithHome(path, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, path, root)
 	if s.GamesFolder() != legacy {
 		t.Fatalf("default = %q, want the old games_folder %q", s.GamesFolder(), legacy)
 	}

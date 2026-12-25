@@ -34,27 +34,16 @@ func themeApp(t *testing.T, id, themeID, toml string, files map[string][]byte) (
 	}
 	pluginsDir := filepath.Join(root, "plugins")
 	dir := filepath.Join(pluginsDir, id)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, dir)
 	manifest := `{"id":` + quoteJSON(id) + `,"name":"Fixture theme","version":"1.0.0","api":1,"kind":"data","description":"test","theme":"theme.toml"}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
 	if toml != "" {
-		if err := os.WriteFile(filepath.Join(dir, "theme.toml"), []byte(toml), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, "theme.toml"), []byte(toml), 0o644)
 	}
 	_ = themeID
 	for name, body := range files {
 		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, body, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, p, body, 0o644)
 	}
 	m := plugins.NewManager(plugins.Options{
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"),
@@ -262,9 +251,7 @@ func TestThemeArtServesAndRefuses(t *testing.T) {
 	// A symlink inside the folder pointing outside never serves, even when the
 	// target holds a valid image: the file must live in the folder.
 	outside := filepath.Join(t.TempDir(), "outside.png")
-	if err := os.WriteFile(outside, pluginThemePNG, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, outside, pluginThemePNG, 0o644)
 	// Find the plugin dir through the manager: the first (only) plugin.
 	var plugDir string
 	if a.plugins != nil {
