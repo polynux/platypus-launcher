@@ -224,10 +224,11 @@ Pending a real prefix and a Ubisoft account (untouched by this plugin):
 ## Store page
 
 The manifest's `storefront` opens `https://store.ubisoft.com/` in Platypus's
-Store browser. Its one domain, `ubisoft.com`, covers the sign-in
-(`connect.ubisoft.com`) and the account pages; third-party sign-in and payment
-pages leave it, and open in the user's browser when they agree. Only the user
-browses there: the plugin calls nothing on it.
+Store browser. Its domain `ubisoft.com` covers the sign-in
+(`connect.ubisoft.com`) and the account pages, and `ubi.com` the store's own
+links to `store.ubi.com`, which redirects to it; third-party sign-in and
+payment pages leave them, and open in the user's browser when they agree. Only
+the user browses there: the plugin calls nothing on it.
 
 ## Pinned installer
 

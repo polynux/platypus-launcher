@@ -15,5 +15,5 @@
     "read": [],
     "write": ["~/.local/share/platypus"]
   },
-  "storefront": { "url": "https://store.ubisoft.com/", "domains": ["ubisoft.com"] }
+  "storefront": { "url": "https://store.ubisoft.com/", "domains": ["ubisoft.com", "ubi.com"] }
 }
