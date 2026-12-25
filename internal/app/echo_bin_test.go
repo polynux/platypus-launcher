@@ -36,12 +36,7 @@ var (
 func sharedEchoBinary(t *testing.T) string {
 	t.Helper()
 	echoBinOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "platypus-echo-app-")
-		if err != nil {
-			echoBinErr = err
-			return
-		}
-		echoBinPath = filepath.Join(dir, "platypus-echo-app")
+		echoBinPath = filepath.Join(sharedBinDir, "platypus-echo-app")
 		cmd := exec.Command("go", "build", "-o", echoBinPath, "platypus/plugins/echo")
 		env := os.Environ()
 		for i, kv := range env {
@@ -59,7 +54,6 @@ func sharedEchoBinary(t *testing.T) string {
 			echoBinErr = err
 			echoBinOut = string(out)
 			echoBinPath = ""
-			os.RemoveAll(dir)
 		}
 	})
 	if echoBinErr != nil {

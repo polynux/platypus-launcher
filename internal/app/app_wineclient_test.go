@@ -50,12 +50,7 @@ var (
 func sharedFakeRunnerBinary(t *testing.T) string {
 	t.Helper()
 	fakeRunnerOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "platypus-fake-runner-")
-		if err != nil {
-			fakeRunnerErr = err
-			return
-		}
-		fakeRunnerBin = filepath.Join(dir, "platypus-fake-runner")
+		fakeRunnerBin = filepath.Join(sharedBinDir, "platypus-fake-runner")
 		cmd := exec.Command("go", "build", "-o", fakeRunnerBin, "platypus/internal/app/testdata/fakerunner")
 		env := os.Environ()
 		for i, kv := range env {
