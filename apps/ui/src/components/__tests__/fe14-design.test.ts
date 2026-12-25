@@ -43,10 +43,11 @@ describe('FE-14 design drift guards', () => {
   });
 
   // White, black and the warm hues break the light and black schemes.
-  it('the dialogs use theme colours only', () => {
+  it('the dialogs and the Plugins page use theme colours only', () => {
     for (const name of [
       'RedeemDialog', 'AddGameModal', 'InstallDialog', 'InstallOptionsDialog', 'CopyCompareDialog', 'TermsDialog',
       'CollectionsDialog', 'CloudSavesConflict', 'CloudSavesHost', 'MoveDialog', 'CommandPalette', 'FriendsModal', 'PluginsView',
+      'AtlasPlugins', 'ErrorNotice', 'ui',
     ]) {
       expect(src(`components/${name}.tsx`).match(/(?:text|ring|border|placeholder)-white|bg-white\/|(?:text|bg)-red-|text-orange|(?:amber|sky|emerald)-/), name).toBeNull();
     }

@@ -80,6 +80,16 @@ func NewHost(t *testing.T, root, id string, notified func(method string, params 
 type backend struct{ m *plugins.Manager }
 
 func (b backend) Size(ctx context.Context, j types.Job) (plugins.InstallSize, error) {
+	var s plugins.InstallSize
+	if j.Kind == jobs.KindWorkshop {
+		var items []plugins.WorkshopItem
+		err := b.m.Call(ctx, j.Source, "workshop.list", map[string]any{"id": j.StoreGameID}, &items)
+		for _, it := range items {
+			s.DiskBytes += max(it.SizeBytes, 0)
+		}
+		s.DownloadBytes = s.DiskBytes
+		return s, err
+	}
 	params := map[string]any{"id": j.StoreGameID}
 	if j.Target != nil {
 		params["target"] = j.Target
@@ -87,7 +97,6 @@ func (b backend) Size(ctx context.Context, j types.Job) (plugins.InstallSize, er
 	if j.Options != nil {
 		params["options"] = j.Options
 	}
-	var s plugins.InstallSize
 	err := b.m.Call(ctx, j.Source, "game.installSize", params, &s)
 	return s, err
 }
