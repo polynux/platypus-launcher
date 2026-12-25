@@ -21,21 +21,9 @@ Two built-in themes have special roles (`internal/themes/themes.go`):
   starts with when the user hasn't picked one, and the one a picked theme
   falls back to when it disappears (a removed plugin, for example).
 
-Atlas is built from these catalog axes (see `catalog.md` for every value):
-`shell.navigation = sourcebar`, `library.presentation = list-detail`,
-`game.structure = tabs`, `game-settings.presentation = sheet`,
-`game-settings.tabs = accordion`, `game-hero.logo = logo`,
-`color.game-tone = whole`, `label.style = plain`,
-`empty-state.chrome = plain`, `empty-state.icon = on`, and `compact` for
-`list-row.density`, `game-row.mode` and `view-header.size`. It also declares
-`[schemes.light]` and `[schemes.black]`, and the page-presentation axes
-(issue #156): `dashboard.presentation = home`, `fixes.presentation = cards`,
-`activity.presentation = days`, `runners.presentation = table`,
-`downloads.presentation = cards`, `storage.presentation = cards`,
-`plugins.presentation = directory`, `friends.presentation = panel`,
-`store.presentation = storefronts`, `settings-row.style = srow`,
-`toast.style = pill`. `shell.navigation` is the shell only: a theme picks
-each page presentation on its own axis, without the rest.
+Atlas's axis values are in `internal/themes/builtin/atlas/theme.toml`. The
+page-presentation axes are independent: a theme picks each page presentation
+on its own axis, and `shell.navigation` is the shell only.
 
 ## Levels and `supports`
 
@@ -300,47 +288,11 @@ grid/table page header (shown in the `library.presentation = list-detail`
 grid/table views). The settings page honours `settings.navigation`: `tabs`
 shows one category, `scroll` stacks every block in layout order.
 
-Regions per view, from the catalog:
-
-- `dashboard`: `top`, `main`, `side`, `bottom`.
-- `library`: `top`, `main`, `side`, `bottom`.
-- `game`: `hero`, `main`, `side`.
-- `storage`: `top`, `main`, `side`.
-- `plugins`: `top`, `main`, `side`.
-- `activity`: `top`, `main`.
-- `fixes`: `top`, `main`.
-- `runners`: `top`, `main`.
-- `downloads`: `top`, `main`.
-- `settings`: `main`.
-- `library-header`: `bar`, `sub`.
-- `shell`: `sidebar`, `topbar` (variant only, see above).
-
-Block names are per view; see `catalog.md` for the full list. Required
-blocks per view, from the catalog:
-
-- `dashboard`: none. Every block is hideable.
-- `library`: `warnings` (in `top`).
-- `game`: `back`, `actions` and `outside` (all in `hero`). The running job
-  progress lives inside the actions and installation panels, so it moves
-  with them.
-- `storage`: none. Every block is hideable.
-- `plugins`: `store` (in `main`). Each store card renders its own login row
-  and approve/enable actions.
-- `activity`: none. Every block is hideable.
-- `fixes`: `cards` (in `main`). The cards hold the fix actions.
-- `runners`: `default`, `installed` and `available` (all in `main`). They
-  hold the default-runner pick, the remove action with the per-game usage
-  truth, and the only runner install in the app.
-- `downloads`: `header`, `queue` and `finished` (`header` in `top`, the
-  others in `main`). The header holds pause-all, resume-all and clear; the
-  queue holds pause, resume and cancel per job; finished holds retry and
-  discard.
-- `settings`: every section block (all in `main`). Each one acts or reports
-  state, so a layout can't drop a setting.
-- `library-header`: `warnings` (in `sub`). The search, sort, title, mode,
-  filters and chips blocks stay hideable, like the classic granular blocks.
-- `shell`: none. Both variants keep Settings and Plugins reachable by
-  construction.
+`catalog.md` lists each view's regions and blocks and marks the required
+blocks. Block names are per view. A block is required when it lets the user
+act or tells the truth about a state; a layout that leaves one out still gets
+it, with a warning. The shell has no required block: every variant keeps
+Settings and Plugins reachable.
 
 ```xml
 <layout view="dashboard" catalog="1.0">
@@ -528,29 +480,7 @@ art route. The UI draws a wash image under its gradient layer and registers
 each shipped font as a `FontFace`, so a font token naming it paints at once.
 
 Working example: `plugins/theme-example/` ships `assets/bg.png` and names it
-from its wash layer, and loads with zero warnings:
-
-```toml
-[[wash]]
-at = "10% -10%"
-size = "1000px 600px"
-color = "rgba(56, 189, 248, 0.22)"
-fade = "56%"
-image = "assets/bg.png"
-```
-
-Fonts follow the same rules. A shipped family needs its file in the theme
-folder (`woff2` magic, `.woff2` ext, under 2 MiB) and a token naming it:
-
-```toml
-[fonts]
-"My Sans" = "fonts/my-sans.woff2"
-
-[tokens]
-font-sans = '"My Sans", system-ui, sans-serif'
-```
-
-The family must not be one the app ships (bundled or generic).
+from its wash layer.
 
 Source: `internal/themes/assets.go`, `internal/plugins/theme.go`,
 `apps/ui/src/lib/theme.ts`.
