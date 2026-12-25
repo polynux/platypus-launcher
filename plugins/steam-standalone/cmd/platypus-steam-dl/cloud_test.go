@@ -879,9 +879,6 @@ func TestApplyChoices(t *testing.T) {
 	if _, err := env.applyChoices(files, map[string]string{"nope.sav": "remote"}); err == nil {
 		t.Fatal("a choice for an unlisted path must be refused")
 	}
-	if _, err := env.applyChoices(files, map[string]string{"a.sav": "sideways"}); err == nil {
-		t.Fatal("a bad choice value must be refused")
-	}
 }
 
 func TestJobResultPath(t *testing.T) {

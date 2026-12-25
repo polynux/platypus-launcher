@@ -147,10 +147,6 @@ type socialSession struct {
 	playingSent    uint32
 	blocked        bool
 	playingApp     uint32
-	// selfConnect/selfLobby are our own join data from our persona entry
-	// (fields 71/73), kept so a later send feature reads its own state.
-	selfConnect string
-	selfLobby   string
 	// invites holds one pending invite per friend (newest wins);
 	// inviteSeen is the last emit time per invite key for the 120 s
 	// repeat window.
@@ -653,8 +649,6 @@ func (s *socialSession) onPersonaState(body []byte) {
 			if len(ava) == 20 {
 				s.selfAva = avatarURL(ava)
 			}
-			s.selfConnect = connect
-			s.selfLobby = lobby
 			selfChanged = true
 			continue
 		}

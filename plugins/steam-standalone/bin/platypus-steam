@@ -4039,7 +4039,7 @@ def shader_dir_for(game_dir, app):
 
 def shader_staging_drop(app):
     """Delete the helper's shader staging for an app: jobs/shader-<app>-*
-    checkpoints and chunk dirs. The shader download runs after the install
+    chunk dirs, and the .json files older builds left. The shader download runs after the install
     is recorded, so a canceled run's staging outlives the plugin job id
     whose discard must clean it (that id only names the job's own files)."""
     app = str(app or "")
@@ -4988,7 +4988,7 @@ def job_cancel(params):
 
 
 # --- discarding a canceled job's data ---------------------------------------
-# Staging lives under $PLATYPUS_PLUGIN_DATA/jobs/<jobId>.{json,chunks} (written by
+# Staging lives under $PLATYPUS_PLUGIN_DATA/jobs/<jobId>.chunks (written by
 # platypus-steam-dl); start_job also leaves <jobId>.meta.json with the folder the
 # job installs into, so job.discard knows what to delete after a restart.
 
@@ -5075,7 +5075,8 @@ def job_discard(params):
     # A canceled shader run's staging (jobs/shader-<app>-*) outlives the
     # plugin job id, so it drops here rather than with the job's own files.
     shader_staging_drop(params.get("id", meta.get("app")))
-    # Staging: only these three names under jobs/, built from the validated id.
+    # Staging: only these names under jobs/, built from the validated id (older
+    # builds also wrote <jobId>.json).
     base = jobs_dir()
     shutil.rmtree(os.path.join(base, job_id + ".chunks"), ignore_errors=True)
     for suffix in (".json", ".json.new", ".meta.json"):

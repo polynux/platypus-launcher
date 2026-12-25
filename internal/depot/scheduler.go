@@ -64,13 +64,11 @@ type Progress struct {
 	Data []byte
 }
 
-// hostState tracks per-host health: in-flight count, errors, bytes and a
-// cooldown after failures.
+// hostState tracks per-host health: in-flight count and a cooldown after
+// failures.
 type hostState struct {
 	host     Host
 	inflight int64
-	errors   int64
-	bytes    int64
 	restTill time.Time
 	mu       sync.Mutex
 }
@@ -84,7 +82,6 @@ func (h *hostState) healthy() bool {
 func (h *hostState) penalise() {
 	h.mu.Lock()
 	h.restTill = time.Now().Add(5 * time.Second)
-	h.errors++
 	h.mu.Unlock()
 }
 
@@ -166,10 +163,6 @@ func (s *Scheduler) DownloadStream(ctx context.Context, m *Manifest, depotID uin
 		total += uint64(c.UncompressedLength)
 	}
 	var skippedBytes uint64
-	chunkByID := make(map[string]Chunk, len(ordered))
-	for _, c := range ordered {
-		chunkByID[string(c.ID)] = c
-	}
 	var pending []Chunk
 	for _, c := range ordered {
 		if skip[string(c.ID)] {
@@ -229,7 +222,6 @@ func (s *Scheduler) DownloadStream(ctx context.Context, m *Manifest, depotID uin
 	}
 	results := make(chan result, bufCap)
 	var doneBytes atomic.Uint64
-	var doneChunks atomic.Int64
 	doneBytes.Store(skippedBytes)
 	worker := func() {
 		defer wg.Done()
@@ -239,11 +231,10 @@ func (s *Scheduler) DownloadStream(ctx context.Context, m *Manifest, depotID uin
 			if err := s.cfg.Limiter.WaitN(ctx, int(task.chunk.CompressedLength)); err != nil {
 				return // the context ended; the collector's done case unwinds
 			}
-			data, host, err := s.fetchOne(ctx, m, depotID, task.chunk, states, key)
+			data, host, err := s.fetchOne(ctx, depotID, task.chunk, states, key)
 			r := result{id: string(task.chunk.ID), task: task, err: err}
 			if err == nil {
 				doneBytes.Add(uint64(len(data)))
-				doneChunks.Add(1)
 				r = result{id: string(task.chunk.ID), data: data, host: host}
 			}
 			select {
@@ -322,11 +313,9 @@ func (s *Scheduler) DownloadStream(ctx context.Context, m *Manifest, depotID uin
 			if r.host != "" {
 				usedHosts[r.host] = true
 			}
-			if sink != nil {
-				if err := sink(r.id, r.data); err != nil {
-					stop()
-					return err
-				}
+			if err := sink(r.id, r.data); err != nil {
+				stop()
+				return err
 			}
 			// Drop the reference so the chunk can be GC'd before the
 			// next progress report; only in-flight chunks stay in RAM.
@@ -339,7 +328,6 @@ func (s *Scheduler) DownloadStream(ctx context.Context, m *Manifest, depotID uin
 		}
 	}
 	stop()
-	_ = chunkByID
 	if len(failures) > 0 {
 		return failures[0]
 	}
@@ -352,7 +340,7 @@ func (s *Scheduler) DownloadStream(ctx context.Context, m *Manifest, depotID uin
 // turns a momentarily-busy pool into a failed job. Decrypt runs inline;
 // parallelism across workers already spreads it over GOMAXPROCS. It
 // returns the serving host's name for real Hosts progress reporting.
-func (s *Scheduler) fetchOne(ctx context.Context, m *Manifest, depotID uint32, c Chunk, states []*hostState, key []byte) ([]byte, string, error) {
+func (s *Scheduler) fetchOne(ctx context.Context, depotID uint32, c Chunk, states []*hostState, key []byte) ([]byte, string, error) {
 	wait := 20 * time.Millisecond
 	for {
 		order := append([]*hostState{}, states...)
@@ -377,7 +365,6 @@ func (s *Scheduler) fetchOne(ctx context.Context, m *Manifest, depotID uint32, c
 				last = err
 				continue
 			}
-			atomic.AddInt64(&h.bytes, int64(len(enc)))
 			data, err := ProcessChunk(key, enc, c)
 			if err != nil {
 				// A bad checksum on one host retries elsewhere.
@@ -388,9 +375,6 @@ func (s *Scheduler) fetchOne(ctx context.Context, m *Manifest, depotID uint32, c
 			return data, h.host.Name, nil
 		}
 		if tried {
-			if last == nil {
-				last = fmt.Errorf("chunk %x failed on every host", c.ID)
-			}
 			return nil, "", last
 		}
 		// Every host is resting or full: wait for one instead of failing.

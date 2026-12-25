@@ -11,7 +11,6 @@ import (
 	"crypto/aes"
 	"encoding/binary"
 	"fmt"
-	"hash/adler32"
 	"hash/crc32"
 	"io"
 
@@ -30,16 +29,14 @@ const (
 
 // Adler0 hashes with a zero seed, the way Steam checksums chunks.
 func Adler0(data []byte) uint32 {
-	h := adler32.New()
-	// adler32 starts at 1; reset to 0 by hashing with a custom state.
-	// The stdlib has no seed parameter, so compute directly.
+	// The stdlib's adler32 starts at 1 and has no seed parameter, so
+	// compute directly.
 	var a, b uint32
 	const mod = 65521
 	for _, c := range data {
 		a = (a + uint32(c)) % mod
 		b = (b + a) % mod
 	}
-	_ = h
 	return b<<16 | a
 }
 
@@ -206,7 +203,6 @@ func vzipDecompress(container, dst []byte) ([]byte, error) {
 		return nil, fmt.Errorf("bad vzip header")
 	}
 	props := container[7]
-	dictSize := binary.LittleEndian.Uint32(container[8:12])
 	compStart := 12
 	compEnd := len(container) - 10
 	if compEnd < compStart {
@@ -223,23 +219,17 @@ func vzipDecompress(container, dst []byte) ([]byte, error) {
 	hdr := make([]byte, 13)
 	hdr[0] = props
 	copy(hdr[1:5], container[8:12])
-	for i := 5; i < 13; i++ {
-		hdr[i] = 0xFF // unknown size marker is handled below
-	}
-	var sizeBytes [8]byte
 	if wantSize >= 0 {
-		binary.LittleEndian.PutUint64(sizeBytes[:], uint64(wantSize))
-		copy(hdr[5:], sizeBytes[:])
+		binary.LittleEndian.PutUint64(hdr[5:], uint64(wantSize))
 	} else {
 		for i := 5; i < 13; i++ {
-			hdr[i] = 0xFF
+			hdr[i] = 0xFF // unknown size marker
 		}
 	}
 	r, err := lzma.NewReader(io.MultiReader(bytes.NewReader(hdr), bytes.NewReader(container[compStart:compEnd])))
 	if err != nil {
 		return nil, fmt.Errorf("lzma: %w", err)
 	}
-	_ = dictSize
 	got, err := io.ReadAll(r)
 	if err != nil {
 		return nil, fmt.Errorf("lzma: %w", err)

@@ -397,22 +397,14 @@ func downloadBucket(ctx context.Context, ss *session, lim *depot.Limiter, b shad
 	}
 	hosts := ss.hostsForDepot(ctx, DepotRef{DepotID: appID})
 	jobID := fmt.Sprintf("shader-%d-%d", appID, b.bucket)
-	state := &depot.JobState{AppID: appID, DepotID: appID, ManifestID: b.gid, Done: map[string]bool{}, Total: len(man.UniqueChunks())}
-	for id := range stagingIDs(ss.dataDir, jobID) {
-		state.Done[id] = true
-	}
-	flusher := newJobFlusher(ss.dataDir, jobID, state, 2*time.Second)
-	defer flusher.stop()
 	w, err := depot.Preallocate(man, ss.req.ShaderDir)
 	if err != nil {
-		flusher.saveNow()
 		return 0, err
 	}
 	want := chunkInfo(man)
 	skip := map[string]bool{}
-	if err := restoreStaging(ss.dataDir, jobID, want, w, skip, flusher); err != nil {
+	if err := restoreStaging(ss.dataDir, jobID, want, w, skip); err != nil {
 		w.Close()
-		flusher.saveNow()
 		return 0, err
 	}
 	sink := func(id string, data []byte) error {
@@ -420,7 +412,6 @@ func downloadBucket(ctx context.Context, ss *session, lim *depot.Limiter, b shad
 			return err
 		}
 		saveStagedChunk(ss.dataDir, jobID, id, data)
-		flusher.mark(hexChunk([]byte(id)))
 		return nil
 	}
 	client := depot.NewClient()
@@ -428,15 +419,11 @@ func downloadBucket(ctx context.Context, ss *session, lim *depot.Limiter, b shad
 	dlErr := sched.DownloadStream(ctx, man, appID, hosts, key, skip, sink, onProg)
 	cErr := w.Close()
 	if dlErr != nil {
-		flusher.saveNow()
 		return 0, dlErr
 	}
 	if cErr != nil {
-		flusher.saveNow()
 		return 0, cErr
 	}
-	flusher.stop()
-	depot.RemoveJob(ss.dataDir, jobID)
 	clearStaging(ss.dataDir, jobID)
 	if bad, err := depot.Verify(man, ss.req.ShaderDir); err != nil {
 		return 0, err
