@@ -6,10 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"platypus/internal/apperr"
+	"platypus/internal/plugins"
 	"platypus/internal/types"
 )
 
@@ -39,11 +43,11 @@ func TestFailedInstallDropsItsEmptyFolder(t *testing.T) {
 			}
 			b := &landingBackend{land: tc.start, err: errors.New("the client prefix is unknown")}
 			q, _ := newQueue(t, b)
-			j, err := q.Add(KindInstall, "p", "p.p.1", "1", "Game", dir)
-			if err != nil {
+			ended := endedJobs(q)
+			if _, err := q.Add(KindInstall, "p", "p.p.1", "1", "Game", dir); err != nil {
 				t.Fatal(err)
 			}
-			waitState(t, q, j.ID, StateFailed)
+			waitEnded(t, ended)
 			if _, err := os.Stat(dir); (err == nil) != tc.stays {
 				t.Errorf("install folder there = %v, want %v", err == nil, tc.stays)
 			}
@@ -85,8 +89,7 @@ func TestCrashLimitEndsLikeAFailure(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ubisoft", "game")
 	b := &fakeBackend{}
 	q, _ := newQueue(t, b)
-	ended := make(chan types.Job, 1)
-	q.SetOnEnded(func(j types.Job) { ended <- j })
+	ended := endedJobs(q)
 	j, err := q.Add(KindInstall, "echo", "g", "g", "G", dir)
 	if err != nil {
 		t.Fatal(err)
@@ -100,13 +103,9 @@ func TestCrashLimitEndsLikeAFailure(t *testing.T) {
 	if got.ErrorCode != "jobs.pluginCrashed" || got.ErrorParams["count"] != "4" {
 		t.Errorf("job = %q %q %v, want the coded crash limit", got.Error, got.ErrorCode, got.ErrorParams)
 	}
+	waitEnded(t, ended)
 	if _, err := os.Stat(filepath.Dir(dir)); err == nil {
 		t.Error("the empty folder the queue made stayed")
-	}
-	select {
-	case <-ended:
-	case <-time.After(3 * time.Second):
-		t.Error("the job's end wasn't told")
 	}
 }
 
@@ -135,12 +134,82 @@ func TestPausedMidStartKeepsItsFolder(t *testing.T) {
 		t.Errorf("the paused job lost its folder: %v", err)
 	}
 	// Failing for good later still cleans up what the first start made.
+	ended := endedJobs(q)
 	if err := q.Resume(j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, q, j.ID, StateFailed)
+	waitEnded(t, ended)
 	if _, err := os.Stat(filepath.Dir(dir)); err == nil {
 		t.Error("the folder stayed after the job failed")
+	}
+}
+
+// A pause racing a failure: whichever wins, a job that ends up paused still
+// has its folder. The deep path makes the clean-up long enough to race.
+func TestPauseRacingAFailureKeepsItsFolder(t *testing.T) {
+	q, _ := newQueue(t, &fakeBackend{})
+	paused := 0
+	for i := range 50 {
+		id := strconv.Itoa(i)
+		dir := filepath.Join(t.TempDir(), "new", strings.Repeat("d/", 40))
+		j, err := q.Add(KindInstall, "p", "p.p."+id, id, "Game", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitState(t, q, j.ID, StateRunning)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			q.Fail("p", j.ID, errors.New("stopped"))
+		}()
+		time.Sleep(time.Duration(i) * 2 * time.Microsecond)
+		if err := q.Pause(context.Background(), j.ID); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		k := slices.IndexFunc(q.List(), func(l types.Job) bool { return l.ID == j.ID })
+		if q.List()[k].State != StatePaused {
+			continue
+		}
+		paused++
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("round %d: the paused job lost its folder: %v", i, err)
+		}
+	}
+	t.Logf("%d of 50 rounds ended paused", paused)
+}
+
+// A free space that can't be read is one coded failure, wherever it is
+// checked; a cause that has its own code keeps it.
+func TestFreeSpaceCheckIsCoded(t *testing.T) {
+	q, _ := newQueue(t, &fakeBackend{size: plugins.InstallSize{DownloadBytes: 1, DiskBytes: 1}})
+	q.freeSpace = func(string) (uint64, error) { return 0, errors.New("input/output error") }
+	j, err := q.Add(KindInstall, "p", "p.p.1", "1", "Game", filepath.Join(t.TempDir(), "g"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waitState(t, q, j.ID, StateFailed); got.ErrorCode != "jobs.freeSpaceCheck" || got.ErrorParams["error"] != "input/output error" {
+		t.Errorf("job = %q %q %v", got.Error, got.ErrorCode, got.ErrorParams)
+	}
+	own := FreeSpaceCheck(apperr.New("move.noSpace", "full", nil))
+	if apperr.CodeOf(own) != "move.noSpace" {
+		t.Errorf("code = %q, want the cause's own", apperr.CodeOf(own))
+	}
+}
+
+// endedJobs hears the jobs that end: their folders are cleaned up by then.
+func endedJobs(q *Queue) <-chan types.Job {
+	ended := make(chan types.Job, 1)
+	q.SetOnEnded(func(j types.Job) { ended <- j })
+	return ended
+}
+
+func waitEnded(t *testing.T, ended <-chan types.Job) {
+	t.Helper()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the job's end wasn't told")
 	}
 }
 

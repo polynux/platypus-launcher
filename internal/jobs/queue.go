@@ -399,7 +399,7 @@ func (q *Queue) prepare(ctx context.Context, job types.Job) error {
 		}
 		free, err := q.freeSpace(job.InstallDir)
 		if err != nil {
-			return checkFailed("free space check", err, apperr.New("jobs.freeSpaceCheck", fmt.Sprintf("free space check: %v", err), map[string]string{"error": err.Error()}))
+			return FreeSpaceCheck(err)
 		}
 		if float64(need)*sizeMargin > float64(free) {
 			return NoSpace(job.InstallDir, need, int64(free))
@@ -443,6 +443,12 @@ func NoSpace(dir string, need, free int64) error {
 		map[string]string{"dir": dir, "need": human(need), "free": human(free)})
 }
 
+// FreeSpaceCheck is the failure of a job whose folder's free space can't be
+// read.
+func FreeSpaceCheck(err error) error {
+	return checkFailed("free space check", err, apperr.New("jobs.freeSpaceCheck", fmt.Sprintf("free space check: %v", err), map[string]string{"error": err.Error()}))
+}
+
 // checkFailed is a failed check: err's own code says more when it has one,
 // else coded.
 func checkFailed(what string, err error, coded *apperr.Error) error {
@@ -462,6 +468,11 @@ func (q *Queue) DropEmptyFolder(id string) {
 		dir = j.InstallDir
 	}
 	q.mu.Unlock()
+	dropEmpty(top, dir)
+}
+
+// dropEmpty removes dir and its parents up to top while they are empty.
+func dropEmpty(top, dir string) {
 	if top == "" || dir == "" {
 		return
 	}
@@ -1117,15 +1128,12 @@ func (q *Queue) finish(id, state, msg string) { q.finishCoded(id, state, msg, ""
 func (q *Queue) finishCoded(id, state, msg, code string, params map[string]string) {
 	q.mu.Lock()
 	j := q.find(id)
-	runs := j != nil && j.State == StateRunning
-	q.mu.Unlock()
-	if runs && state == StateFailed {
-		// A failed install leaves no empty folder behind. The job still
-		// holds the game here: no other start can be using it.
-		q.DropEmptyFolder(id)
+	var top, dir string
+	if j != nil && j.State == StateRunning && state == StateFailed {
+		// A failed install leaves no empty folder behind.
+		top, dir = q.created[id], j.InstallDir
 	}
-	q.mu.Lock()
-	if j = q.find(id); j == nil || j.State == StateRunning || !holdsGame(j) {
+	if j == nil || j.State == StateRunning || !holdsGame(j) {
 		delete(q.created, id) // a paused job keeps its folder for its resume
 	}
 	var ended *types.Job
@@ -1139,6 +1147,7 @@ func (q *Queue) finishCoded(id, state, msg, code string, params map[string]strin
 	q.changed(true)
 	onEnded := q.onEnded
 	q.mu.Unlock()
+	dropEmpty(top, dir) // only once the job ended: a pause can't come between
 	if ended != nil && onEnded != nil {
 		onEnded(*ended)
 	}
