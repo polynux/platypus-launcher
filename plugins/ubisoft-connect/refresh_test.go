@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +118,33 @@ func TestRefreshThatFails(t *testing.T) {
 			// A library kept before 0.6.0 has no date: it reads as old.
 			if at := refreshedAt(t, sess); at == nil || *at != 0 {
 				t.Fatalf("refreshedAt = %v, want 0", at)
+			}
+		})
+	}
+}
+
+// The client may quit on MessageShutdown before its page answered the call:
+// that is a normal end. One that stays up didn't get it, and the log says so.
+func TestRefreshShutdownUnanswered(t *testing.T) {
+	const warning = "MessageShutdown wasn't delivered"
+	for _, quits := range []bool{true, false} {
+		t.Run("client quits: "+strconv.FormatBool(quits), func(t *testing.T) {
+			sess, fc, prefix := refreshStart(t, map[string]string{"PLATYPUS_UBISOFT_T_SHUTDOWN": "0.5"})
+			fc.drops = "MessageShutdown"
+			refreshSpec(t, sess, prefix, "refresh-1")
+			fc.login("r1", "refresh-1")
+			fc.waitSend("QueryGetConnectGameStateInfo")
+			fc.event("r1", "QueryResultGetConnectGameStateInfo", gameStates)
+			fc.waitSend("MessageShutdown")
+			if quits {
+				fc.state("r1", "closed", "refresh-1")
+			}
+			fc.waitJobNote("job.done", "refresh-1")
+			if warned := strings.Contains(strings.Join(fc.logs(), "\n"), warning); warned == quits {
+				t.Errorf("warned = %v; log:\n%s", warned, strings.Join(fc.logs(), "\n"))
+			}
+			if _, stops := fc.counts(); (stops == 0) != quits {
+				t.Errorf("%d stops", stops)
 			}
 		})
 	}

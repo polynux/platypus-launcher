@@ -877,10 +877,11 @@ func (r *s1Run) shutdown() s1Quit {
 	if r.frozen && !r.finishing.Load() {
 		return r.stop() // the page would pass no MessageShutdown on
 	}
+	// A client that quits at once takes its page with it before the call is
+	// answered: only one that stays up didn't get the message.
+	var undelivered error
 	if !r.finishing.Load() {
-		if err := r.send("MessageShutdown", nil); err != nil {
-			logf("warning", "stage 1 run "+r.id+": MessageShutdown wasn't delivered")
-		}
+		undelivered = r.send("MessageShutdown", nil)
 	}
 	it, err := r.wait(s1Timeout("SHUTDOWN"), "shutdown", func(it s1Item) bool {
 		return it.kind == "closed" || it.ev.Name == "MessageShutdownFailedGameRunning"
@@ -896,6 +897,9 @@ func (r *s1Run) shutdown() s1Quit {
 	}
 	if errKind(err) == "canceled" {
 		return quitStuck // the core is stopping the run
+	}
+	if undelivered != nil {
+		logf("warning", "stage 1 run "+r.id+": MessageShutdown wasn't delivered")
 	}
 	if r.refused {
 		logf("info", "stage 1 run "+r.id+": no answer, but the client last said a game runs")

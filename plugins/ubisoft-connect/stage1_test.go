@@ -61,6 +61,7 @@ type fakeCore struct {
 	stops  int
 	silent map[string]bool // __pbSend names the core never answers
 	leaves string          // the __pbSend name the client exits on, into its updater
+	drops  string          // the __pbSend name the page goes away on, before it answers
 	stuck  bool            // a stop doesn't end the run
 	frozen bool            // the page answers nothing at all
 	runs   map[string]bool // runs closed by a stop
@@ -124,6 +125,11 @@ func (fc *fakeCore) onNotify(method string, params json.RawMessage) {
 			_ = json.Unmarshal(req.Args[1], &msg.Payload)
 			fc.sends = append(fc.sends, msg)
 			if fc.silent[msg.Name] {
+				return
+			}
+			if msg.Name == fc.drops {
+				fc.send("client.bridgeResult", map[string]any{"callId": req.CallID,
+					"error": map[string]any{"code": -32002, "message": "the DevTools connection closed"}})
 				return
 			}
 			if msg.Name == fc.leaves {
