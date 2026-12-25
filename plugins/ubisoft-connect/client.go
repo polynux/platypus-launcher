@@ -183,9 +183,9 @@ func openSpec(p params) (any, error) {
 // (stage1.go). There is no visible way to do it, so what keeps the hidden
 // client from running is an error here: "unavailable right now" for what
 // ends by itself or waits for the user (a run that isn't over, an open
-// client, one not set up or never signed in to). When isolation is what's
-// missing the spec is answered all the same, the prefix left as it is: the
-// core refuses it and says what to install.
+// client, one not set up or never signed in to). A spec always comes with
+// the prefix ready and no client in it, whatever the core's own isolation
+// check says: a run that starts beside a client would stop it when it ends.
 func refreshSpec(p params) (any, error) {
 	if !negotiated127() {
 		return nil, errorf(-32601, "method not found: client.refreshSpec")
@@ -207,14 +207,15 @@ func refreshSpec(p params) (any, error) {
 	if cacheState(prefix).root == "" {
 		return nil, needsClient() // the client kept nothing yet: nobody signed in here
 	}
-	if isolationBlocked() == "" {
-		why, busy := prepareStage1(prefix)
-		if busy != nil {
+	why := isolationBlocked()
+	if why == "" {
+		var busy error
+		if why, busy = prepareStage1(prefix); busy != nil {
 			return nil, errorf(codeUnavailable, busy.Error())
 		}
-		if why != "" {
-			return nil, errorf(-32000, fmt.Sprintf(tr("no_hidden_run"), why))
-		}
+	}
+	if why != "" {
+		return nil, errorf(-32000, fmt.Sprintf(tr("no_hidden_run"), why))
 	}
 	s1AddJob(string(jobID), p["jobId"], "", "refresh", prefix)
 	return clientRun{Exe: upcExeWindows, Args: stage1Args, Isolation: stage1Isolation()}, nil

@@ -126,10 +126,11 @@ carry no `refreshedAt`: the client keeps them current. `client.refreshSpec`
 answers -32002, which counts as no failure, while a hidden run isn't over, while
 the client is open, before it is set up, and before it wrote any cache: nobody
 signed in to it yet, and the hidden client would only show its password form.
-Without `unshare`, `pasta` or user namespaces it answers the spec all the same,
-the prefix left alone, and the core refuses it with what is missing: there is
-no visible way to refresh. A run that no job or launch claims reads the library
-too, with nobody to tell.
+Without `unshare`, `pasta` or user namespaces it is refused with what is
+missing, the prefix left alone: there is no visible way to refresh, and the
+core's own check, which can find that isolation works after all, must not start
+the client in a prefix nobody readied. A run that no job or launch claims reads
+the library too, with nobody to tell.
 
 The launch preview leaves `-upc_enable_dev_ui_tools` out: copied into a
 terminal, the command would open the signed-in client's DevTools port on the

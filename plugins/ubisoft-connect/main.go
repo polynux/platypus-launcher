@@ -103,6 +103,8 @@ var locales = map[string]map[string]string{
 		"client_stuck": "Ubisoft Connect finished, but its hidden client " +
 			"doesn't stop: restart Platypus before you try anything else with it",
 		"no_hidden_run":     "Ubisoft Connect can't run in the background: %s",
+		"no_tool":           "%s isn't installed",
+		"no_namespaces":     "the system blocks user namespaces (%s)",
 		"client_closed":     "Ubisoft Connect closed before it finished",
 		"no_answer":         "Ubisoft Connect isn't answering: try again (it stalled at: %s)",
 		"step_sign_in":      "signing in",
@@ -139,6 +141,8 @@ var locales = map[string]map[string]string{
 		"client_stuck": "Ubisoft Connect a terminé, mais son client caché " +
 			"ne s'arrête pas : redémarrez Platypus avant de vous en resservir",
 		"no_hidden_run":     "Ubisoft Connect ne peut pas s'exécuter en arrière-plan : %s",
+		"no_tool":           "%s n'est pas installé",
+		"no_namespaces":     "le système bloque les espaces de noms utilisateur (%s)",
 		"client_closed":     "Ubisoft Connect s'est fermé avant d'avoir terminé",
 		"no_answer":         "Ubisoft Connect ne répond pas : réessayez (étape bloquée : %s)",
 		"step_sign_in":      "connexion",

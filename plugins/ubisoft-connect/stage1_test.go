@@ -1306,7 +1306,7 @@ func TestStage1Fallback(t *testing.T) {
 		os.WriteFile(filepath.Join(procSys, "user", "max_user_namespaces"), []byte("0\n"), 0o644)
 		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_PROC_SYS": procSys})
 		legacyInstall(t, sess, "fb-1")
-		wantLog(t, fc, "user namespaces are off")
+		wantLog(t, fc, "the system blocks user namespaces")
 		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
 		var raw json.RawMessage
 		call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, &raw)

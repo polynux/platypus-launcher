@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -142,19 +143,38 @@ func TestRefreshRefused(t *testing.T) {
 	refreshRefused(t, sess, prefix, -32002, "sign in")
 }
 
-// Without the isolation tools the core refuses the run, and says what to
-// install: the plugin answers it all the same, and leaves the prefix alone.
+// Without isolation there is no refresh, and nothing starts: the plugin says
+// why, without a spec the core's own check might let through beside a client
+// that still runs in the prefix it didn't ready.
 func TestRefreshWithoutIsolation(t *testing.T) {
-	sysctl := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(sysctl, "user"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sysctl, "user", "max_user_namespaces"), []byte("0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	sess, _, prefix := refreshStart(t, map[string]string{"PLATYPUS_UBISOFT_PROC_SYS": sysctl})
-	refreshSpec(t, sess, prefix, "refresh-1")
-	if reg, err := os.ReadFile(filepath.Join(prefix, "user.reg")); err != nil || string(reg) != stage1UserReg {
-		t.Fatalf("user.reg = %s (%v), want it untouched", reg, err)
+	for _, tc := range []struct{ sysctl, value, why string }{
+		{"user/max_user_namespaces", "0", "(user.max_user_namespaces = 0)"},
+		{"kernel/apparmor_restrict_unprivileged_userns", "1", "(AppArmor)"},
+	} {
+		t.Run(tc.sysctl, func(t *testing.T) {
+			root := t.TempDir()
+			file := filepath.Join(root, tc.sysctl)
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(tc.value+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sess, _, prefix := refreshStart(t, map[string]string{"PLATYPUS_UBISOFT_PROC_SYS": root})
+			client := exec.Command("bash", "-c", "exec -a upc.exe sleep 30")
+			client.Env = append(os.Environ(), "WINEPREFIX="+prefix)
+			if err := client.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = client.Process.Kill(); _ = client.Wait() }()
+			refreshRefused(t, sess, prefix, -32000, "can't run in the background: the system blocks user namespaces "+tc.why)
+			if err := sess.Notify("locale.changed", map[string]string{"locale": "fr-FR"}); err != nil {
+				t.Fatal(err)
+			}
+			refreshRefused(t, sess, prefix, -32000, "le système bloque les espaces de noms utilisateur "+tc.why)
+			if reg, err := os.ReadFile(filepath.Join(prefix, "user.reg")); err != nil || string(reg) != stage1UserReg {
+				t.Fatalf("user.reg = %s (%v), want it untouched", reg, err)
+			}
+		})
 	}
 }
