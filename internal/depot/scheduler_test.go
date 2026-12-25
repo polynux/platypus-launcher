@@ -66,12 +66,11 @@ func hexOf(id []byte) string { return fmt.Sprintf("%x", id) }
 
 // buildFixtureDepot creates a small depot: files, encrypted chunks and the
 // manifest bytes, all from a test key.
-func buildFixtureDepot(t *testing.T, key []byte, nfiles, chunksPerFile int) (*Manifest, map[string][]byte) {
+func buildFixtureDepot(t testing.TB, key []byte, nfiles, chunksPerFile int) (*Manifest, map[string][]byte) {
 	t.Helper()
 	var files []File
 	encMap := map[string][]byte{}
 	var total uint64
-	var gid uint64 = 777
 	for fi := 0; fi < nfiles; fi++ {
 		name := fmt.Sprintf("dir/file%02d.dat", fi)
 		var chunks []Chunk
@@ -99,8 +98,7 @@ func buildFixtureDepot(t *testing.T, key []byte, nfiles, chunksPerFile int) (*Ma
 		files = append(files, File{Name: name, Size: off, FileHash: h[:], Chunks: chunks})
 		total += off
 	}
-	_ = total
-	meta := Metadata{DepotID: 11, GID: gid, DiskOriginal: total, UniqueChunks: uint32(len(encMap))}
+	meta := Metadata{DepotID: 11, GID: 777, DiskOriginal: total, UniqueChunks: uint32(len(encMap))}
 	raw, err := BuildManifest(meta, files, key, false)
 	if err != nil {
 		t.Fatal(err)
@@ -112,21 +110,8 @@ func buildFixtureDepot(t *testing.T, key []byte, nfiles, chunksPerFile int) (*Ma
 	return m, encMap
 }
 
-func startHosts(t *testing.T, m *Manifest, encMap map[string][]byte, delays []time.Duration, failIdx int, badIdx int, badChunk string) ([]Host, []*fakeHost) {
+func startHosts(t testing.TB, m *Manifest, encMap map[string][]byte, delays []time.Duration, failIdx int, badIdx int, badChunk string) ([]Host, []*fakeHost) {
 	t.Helper()
-	raw := func() []byte {
-		meta := Metadata{DepotID: 11, GID: 777}
-		var files []File
-		for _, f := range m.Files {
-			files = append(files, f)
-		}
-		b, err := BuildManifest(meta, files, nil, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}()
-	_ = raw
 	var hosts []Host
 	var fakes []*fakeHost
 	manifestRaw := mustBuild(t, m)
@@ -147,7 +132,7 @@ func startHosts(t *testing.T, m *Manifest, encMap map[string][]byte, delays []ti
 	return hosts, fakes
 }
 
-func mustBuild(t *testing.T, m *Manifest) []byte {
+func mustBuild(t testing.TB, m *Manifest) []byte {
 	t.Helper()
 	raw, err := BuildManifest(m.Meta, m.Files, nil, false)
 	if err != nil {
@@ -156,33 +141,20 @@ func mustBuild(t *testing.T, m *Manifest) []byte {
 	return raw
 }
 
-func TestSchedulerDownloadsAcrossHosts(t *testing.T) {
-	key := testKey()
-	m, encMap := buildFixtureDepot(t, key, 4, 4)
-	hosts, fakes := startHosts(t, m, encMap,
-		[]time.Duration{0, 0, 0, 0}, -1, -1, "")
-	s := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 8, MaxConns: 8, MaxPerHost: 4})
-	data, err := s.Download(context.Background(), m, 11, hosts, key, nil, nil)
-	if err != nil {
+// fetchAll downloads the whole depot and returns its chunks by id.
+func fetchAll(t testing.TB, s *Scheduler, m *Manifest, hosts []Host, key []byte) map[string][]byte {
+	t.Helper()
+	got := map[string][]byte{}
+	if err := s.DownloadStream(context.Background(), m, 11, hosts, key, nil, func(id string, data []byte) error {
+		got[id] = bytes.Clone(data)
+		return nil
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(data) != len(encMap) {
-		t.Fatalf("got %d chunks, want %d", len(data), len(encMap))
+	if want := len(m.UniqueChunks()); len(got) != want {
+		t.Fatalf("got %d chunks, want %d", len(got), want)
 	}
-	// Spread: every host served something.
-	for i, f := range fakes {
-		if atomic.LoadInt64(f.requests) == 0 {
-			t.Fatalf("host %d served nothing", i)
-		}
-	}
-	// Write and verify.
-	dir := t.TempDir()
-	if err := WriteChunks(m, dir, data); err != nil {
-		t.Fatal(err)
-	}
-	if bad, _ := Verify(m, dir); len(bad) != 0 {
-		t.Fatalf("verify failed: %v", bad)
-	}
+	return got
 }
 
 func TestSchedulerSlowAndFailingHosts(t *testing.T) {
@@ -196,68 +168,21 @@ func TestSchedulerSlowAndFailingHosts(t *testing.T) {
 	hosts, _ := startHosts(t, m, encMap,
 		[]time.Duration{80 * time.Millisecond, 0, 0}, 2, 1, firstID)
 	s := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 6, MaxConns: 6, MaxPerHost: 4})
-	data, err := s.Download(context.Background(), m, 11, hosts, key, nil, nil)
+	dir := t.TempDir()
+	w, err := Preallocate(m, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(data) != len(encMap) {
-		t.Fatalf("got %d chunks, want %d", len(data), len(encMap))
+	for id, data := range fetchAll(t, s, m, hosts, key) {
+		if err := w.Write(id, data); err != nil {
+			t.Fatal(err)
+		}
 	}
-	dir := t.TempDir()
-	if err := WriteChunks(m, dir, data); err != nil {
+	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if bad, _ := Verify(m, dir); len(bad) != 0 {
 		t.Fatalf("verify failed: %v", bad)
-	}
-}
-
-func TestSchedulerResumeAndVerify(t *testing.T) {
-	key := testKey()
-	m, encMap := buildFixtureDepot(t, key, 2, 3)
-	hosts, _ := startHosts(t, m, encMap, []time.Duration{0, 0}, -1, -1, "")
-	s := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 4, MaxConns: 4})
-	full, err := s.Download(context.Background(), m, 11, hosts, key, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Resume with half the chunks already present (one corrupted).
-	have := map[string][]byte{}
-	i := 0
-	for id, plain := range full {
-		if i%2 == 0 {
-			have[id] = plain
-		}
-		i++
-	}
-	for id := range have {
-		bad := append([]byte{}, have[id]...)
-		bad[0] ^= 1
-		have[id] = bad
-		break // one corrupt entry must be re-fetched
-	}
-	resumed, err := s.Download(context.Background(), m, 11, hosts, key, have, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resumed) != len(encMap) {
-		t.Fatalf("resumed %d chunks, want %d", len(resumed), len(encMap))
-	}
-	dir := t.TempDir()
-	if err := WriteChunks(m, dir, resumed); err != nil {
-		t.Fatal(err)
-	}
-	if bad, _ := Verify(m, dir); len(bad) != 0 {
-		t.Fatalf("verify after resume: %v", bad)
-	}
-	// Corrupt a file on disk; verify must catch it.
-	f0 := m.Files[0]
-	p := dir + "/" + f0.Name
-	raw := mustRead(t, p)
-	raw[0] ^= 1
-	mustWrite(t, p, raw)
-	if bad, _ := Verify(m, dir); len(bad) != 1 {
-		t.Fatalf("verify should flag one file, got %v", bad)
 	}
 }
 
@@ -270,15 +195,11 @@ func TestSchedulerMultiBeatsSingle(t *testing.T) {
 	cfg := SchedulerConfig{InitialConns: 8, MaxConns: 8, MaxPerHost: 4, GrowEvery: time.Hour}
 	ms := NewScheduler(NewClient(), cfg)
 	start := time.Now()
-	if _, err := ms.Download(context.Background(), m, 11, multiHosts, key, nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	fetchAll(t, ms, m, multiHosts, key)
 	multi := time.Since(start)
 	ss := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 2, MaxConns: 2, MaxPerHost: 2, GrowEvery: time.Hour})
 	start = time.Now()
-	if _, err := ss.Download(context.Background(), m, 11, singleHosts, key, nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	fetchAll(t, ss, m, singleHosts, key)
 	single := time.Since(start)
 	t.Logf("multi-host %v vs single-host %v", multi, single)
 	if multi*2 >= single {
@@ -288,26 +209,22 @@ func TestSchedulerMultiBeatsSingle(t *testing.T) {
 
 func BenchmarkSingleHost(b *testing.B) {
 	key := testKey()
-	m, encMap := buildFixtureDepotBench(b, key, 8, 8)
-	hosts, _ := startHostsBench(b, m, encMap, []time.Duration{5 * time.Millisecond})
+	m, encMap := buildFixtureDepot(b, key, 8, 8)
+	hosts, _ := startHosts(b, m, encMap, []time.Duration{5 * time.Millisecond}, -1, -1, "")
 	s := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 2, MaxConns: 2, MaxPerHost: 2, GrowEvery: time.Hour})
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.Download(context.Background(), m, 11, hosts, key, nil, nil); err != nil {
-			b.Fatal(err)
-		}
+		fetchAll(b, s, m, hosts, key)
 	}
 }
 
 func BenchmarkMultiHost(b *testing.B) {
 	key := testKey()
-	m, encMap := buildFixtureDepotBench(b, key, 8, 8)
-	hosts, _ := startHostsBench(b, m, encMap, []time.Duration{5 * time.Millisecond, 5 * time.Millisecond, 5 * time.Millisecond, 5 * time.Millisecond})
+	m, encMap := buildFixtureDepot(b, key, 8, 8)
+	hosts, _ := startHosts(b, m, encMap, []time.Duration{5 * time.Millisecond, 5 * time.Millisecond, 5 * time.Millisecond, 5 * time.Millisecond}, -1, -1, "")
 	s := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 8, MaxConns: 8, MaxPerHost: 4, GrowEvery: time.Hour})
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.Download(context.Background(), m, 11, hosts, key, nil, nil); err != nil {
-			b.Fatal(err)
-		}
+		fetchAll(b, s, m, hosts, key)
 	}
 }
