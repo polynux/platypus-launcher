@@ -17,7 +17,7 @@ import { Button } from './ds/button';
 import { Badge } from './ds/badge';
 import { Input } from './ds/input';
 import { storeLabel } from '../lib/games';
-import { avatarHue, avatarHueStyle } from '../lib/social';
+import { avatarHueStyle } from '../lib/social';
 import { TIER_FILTERS, tierFilterValue } from '../lib/compat';
 import { FriendsSummary } from './FriendsSummary';
 import { PluginLogo } from './PluginLogo';
@@ -26,7 +26,7 @@ import { useVariant } from '../lib/theme';
 import { openCommandPalette } from './CommandPalette';
 import { STATUS_FILTERS, tierOptionLabel, statusOptionLabel, type StatusFilter } from './LibraryView';
 import type { TierFilter } from '../lib/compat';
-import type { Collection, Game, Job, SessionEvent, SocialView, StoreType, View } from '../types';
+import type { Collection, Game, Job, SessionEvent, StoreType, View } from '../types';
 import type { Ownership } from './LibraryView';
 
 type NavKey = 'dashboard' | 'library' | 'downloads' | 'activity' | 'fixes' | 'runners' | 'plugins' | 'storage' | 'settings';
@@ -331,7 +331,6 @@ function Topbar(p: ShellProps) {
 // (SourceFooter). Only the library and game views show the library bar;
 // Home and the pages get the full-width body.
 function SourcebarChrome(p: ShellProps) {
-  const { t } = useTranslation(['nav', 'common']);
   const libPage = p.view.name === 'library' || p.view.name === 'game';
   return (
     <div data-region="sourcebar" className="flex-none text-[13.5px]">

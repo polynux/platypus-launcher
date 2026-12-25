@@ -7,7 +7,6 @@ import {
   formatDate,
   formatHours,
   formatHoursValue,
-  formatLastPlayed,
   formatList,
   formatPercentValue,
   formatRelativeAge,
@@ -86,14 +85,6 @@ describe('dates and times', () => {
     expect(formatRelativeAge(now - 5 * 60_000, now)).toBe('5m ago');
     expect(formatRelativeAge(now - 3 * 3_600_000, now)).toBe('3h ago');
     expect(formatRelativeAge(now - 2 * 86_400_000, now)).toBe('2d ago');
-  });
-
-  it('labels recency, then falls back to the date', () => {
-    const now = 1_700_000_000_000;
-    expect(formatLastPlayed(undefined, now)).toBeUndefined();
-    expect(formatLastPlayed(1_699_999_000, now)).toBe('today');
-    expect(formatLastPlayed(1_699_900_000, now)).toBe('yesterday');
-    expect(formatLastPlayed(1_699_000_000, now)).toBe('11d ago');
   });
 });
 

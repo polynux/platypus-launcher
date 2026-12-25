@@ -1,5 +1,4 @@
 // i18n: converted
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import type { Job } from '../types';

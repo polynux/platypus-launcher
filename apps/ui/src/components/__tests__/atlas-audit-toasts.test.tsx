@@ -176,7 +176,7 @@ describe('F4: core errors become sentences, raw behind title/Details', () => {
       <AtlasDownloads
         jobs={[mkJob({ id: 'c', game_id: 'sub', kind: 'install', state: 'failed', error: raw })]}
         games={[mkGame('sub', { title: 'Subnautica' })]}
-        onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+        onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
     );
     expect(screen.queryByText(raw)).toBeNull();
     const status = screen.getByText('Failed: Not enough space on /tmp/games/echo');
@@ -188,7 +188,7 @@ describe('F4: core errors become sentences, raw behind title/Details', () => {
       <AtlasDownloads
         jobs={[mkJob({ id: 'c', game_id: 'sub', kind: 'install', state: 'failed', error: '' })]}
         games={[mkGame('sub', { title: 'Subnautica' })]}
-        onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+        onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
     );
     expect(screen.getByText('Failed')).toBeInTheDocument();
     expect(screen.queryByText('Failed: failed')).toBeNull();
@@ -304,7 +304,7 @@ describe('F14: queue thumbnails use the compact monogram', () => {
       <AtlasDownloads
         jobs={[mkJob({ id: 'q', game_id: 'slow', kind: 'install', state: 'queued', percent: -1, title: 'Echo Slow' })]}
         games={[game]}
-        onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+        onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
     );
     const thumb = screen.getByRole('button', { name: 'Echo Slow' });
     expect(thumb.textContent).toBe('E');

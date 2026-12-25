@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -16,7 +15,6 @@ vi.mock('../../effect/runtime', () => ({
     listPlugins: () => Effect.succeed([] as never),
     getGameSettings: () => Effect.succeed({} as never),
     getSessions: () => Effect.succeed([] as never),
-    getGameFix: () => Effect.succeed(null as never),
     getTweaks: () => Effect.succeed([] as never),
     listCollections: () => Effect.succeed([] as never),
     listActivity: () => Effect.succeed([] as never),

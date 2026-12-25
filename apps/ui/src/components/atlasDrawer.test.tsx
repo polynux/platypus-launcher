@@ -7,7 +7,7 @@ import 'vitest-axe/extend-expect';
 import { Effect } from 'effect';
 import React from 'react';
 import type { Game, StorePlugin, Tweak } from '../types';
-import { atlasFieldCategory, atlasGroups, atlasSummary, atlasUnmappedFields } from './AtlasSettings';
+import { atlasGroups, atlasSummary } from './AtlasSettings';
 import { compatTabCount } from './GameTabs';
 
 expect.extend(matchers);
@@ -46,50 +46,6 @@ const testGame = (): Game => ({
 }) as Game;
 
 describe('atlas drawer mapping', () => {
-  it('maps every known runner field into exactly one drawer category, unknowns into Fixes', () => {
-    const known = [
-      ['runner_id', 'compat'],
-      ['use_gamemode', 'performance'],
-      ['use_mangohud', 'performance'],
-      ['mangohud_preset', 'performance'],
-      ['use_gamescope', 'display'],
-      ['gamescope_resolution', 'display'],
-      ['gamescope_rate', 'display'],
-      ['gamescope_filter', 'display'],
-      ['gamescope_fullscreen', 'display'],
-      ['gamescope_borderless', 'display'],
-      ['gamescope_grab_cursor', 'display'],
-      ['gamescope_hdr', 'display'],
-      ['gamescope_vrr', 'display'],
-      ['gamescope_wayland', 'display'],
-      ['gamescope_w', 'display'],
-      ['gamescope_h', 'display'],
-      ['gamescope_r', 'display'],
-      ['upscaler', 'display'],
-      ['dx_layer', 'layers'],
-      ['sync_mode', 'layers'],
-      ['shader_cache', 'layers'],
-      ['proton_enable_nvapi', 'layers'],
-      ['proton_hide_nvidia_gpu', 'layers'],
-      ['proton_enable_wayland', 'layers'],
-      ['proton_no_d3d11', 'layers'],
-      ['proton_no_d3d12', 'layers'],
-      ['proton_force_large_address_aware', 'layers'],
-      ['proton_old_gl_string', 'layers'],
-      ['proton_log', 'env'],
-      ['wine_prefix', 'env'],
-      ['env_vars', 'env'],
-      ['launch_arguments', 'launch'],
-      ['working_dir', 'launch'],
-      ['gamescope_args', 'launch'],
-      ['eac_runtime', 'fixes'],
-      ['battleye_runtime', 'fixes'],
-      ['winetricks', 'fixes'],
-      ['some_future_runner_flag', 'fixes'],
-    ] as const;
-    for (const [field, cat] of known) expect(atlasFieldCategory(field)).toBe(cat);
-  });
-
   it('groups Everyday, Advanced and Game in drawer order, Game only with its tabs', () => {
     const full = atlasGroups(['general', 'cloud', 'versions', 'options', 'plugin', 'tweaks', 'customization', 'maintenance'] as never);
     expect(full.map((g) => g.level)).toEqual(['everyday', 'advanced', 'game']);
@@ -118,15 +74,6 @@ describe('atlas drawer mapping', () => {
     expect(atlasSummary(t, 'fixes', native)).toBe('Not needed');
     const withArgs = { ...base, game: { ...testGame(), settings: { ...testGame().settings, launch_arguments: '-novid' } } as Game };
     expect(atlasSummary(t, 'launch', withArgs)).toBe('-novid');
-  });
-
-  it('B5: atlasUnmappedFields finds future runner flags, not known ones', () => {
-    const known = [
-      { id: 'g', fields: [{ id: 'runner_id' }, { id: 'use_gamemode' }, { id: 'dx_layer' }, { id: 'winetricks' }] },
-    ] as never;
-    expect(atlasUnmappedFields(known)).toEqual([]);
-    const mixed = [{ id: 'g', fields: [{ id: 'runner_id' }, { id: 'some_future_runner_flag' }] }] as never;
-    expect(atlasUnmappedFields(mixed)).toEqual(['some_future_runner_flag']);
   });
 
   it('B4: the Compatibility tab count includes the fix-info row', () => {

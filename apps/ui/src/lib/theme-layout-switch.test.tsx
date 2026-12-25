@@ -1,7 +1,6 @@
 // useThemeLayout live-switch (issue #154): a theme with no layout falls back
 // to built-in instead of keeping the previous theme's layout, and overlapping
 // reads resolve in order.
-import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { Effect } from 'effect';

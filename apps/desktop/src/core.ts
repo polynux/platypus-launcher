@@ -70,8 +70,6 @@ export class Core {
   private closing = false;
   private started = false;
 
-  /** Methods the core serves, from initialize. */
-  methods = new Set<string>();
   info: CoreInfo = { artURL: '', artToken: '' };
 
   /** Events the core emits: {name, data}. */
@@ -117,8 +115,7 @@ export class Core {
 
   /** The version handshake; the core starts the App while answering. */
   async initialize(): Promise<void> {
-    const hello = (await this.call('initialize', [{ protocol: PROTOCOL }])) as { protocol: string; methods: string[]; info?: Partial<CoreInfo> };
-    this.methods = new Set(hello.methods);
+    const hello = (await this.call('initialize', [{ protocol: PROTOCOL }])) as { protocol: string; info?: Partial<CoreInfo> };
     this.info = { artURL: hello.info?.artURL ?? '', artToken: hello.info?.artToken ?? '' };
     this.started = true;
   }

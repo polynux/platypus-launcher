@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render as rtlRender, fireEvent, within } from '@testing-library/react';
-import { LibraryView, matchesExtraFilters, sortGames } from '../LibraryView';
+import { LibraryView, sortGames } from '../LibraryView';
+import { matchesExtraFilters } from '../../lib/libraryFilter';
 import type { Game } from '../../types';
 import { TooltipProvider } from '../ds/tooltip';
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TooltipProvider });

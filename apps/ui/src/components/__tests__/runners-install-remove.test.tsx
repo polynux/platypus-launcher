@@ -2,7 +2,6 @@
 // builds as a job with progress, and removes user-installed builds (never
 // system Wine). A test must fail without the change: the old page shows "—"
 // for size and offers no Install/Remove.
-import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ProtonVersion } from '../../types';

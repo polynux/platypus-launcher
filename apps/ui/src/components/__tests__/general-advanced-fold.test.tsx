@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -32,12 +31,12 @@ vi.mock('../../effect/runtime', () => ({
   },
 }));
 
-import { SettingsModal } from '../SettingsModal';
+import { SettingsForm } from './settingsForm';
 
 const game = (settings: object) =>
   ({ id: 'g1', title: 'G', store: 'custom', source: 'custom', executable: '/x.exe', settings: { env_vars: {}, ...settings } }) as unknown as Game;
 
-const open = (g: Game) => render(<SettingsModal game={g} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
+const open = (g: Game) => render(<SettingsForm game={g} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
 
 describe('general settings groups', () => {
   it('shows the runner choices in their groups, with no folds', async () => {

@@ -6,19 +6,16 @@ import type { ArtKind, Customization, Game } from '../types';
 
 export interface ArtKindInfo {
   kind: ArtKind;
-  label: string;
-  /** Where it shows and the shape that suits it. */
-  hint: string;
   /** Preview box: portrait art is tall, the others wide or square. */
   shape: 'portrait' | 'wide' | 'square';
 }
 
 export const ART_KINDS: ArtKindInfo[] = [
-  { kind: 'cover', label: 'Cover', hint: 'Library cards · portrait, about 2:3', shape: 'portrait' },
-  { kind: 'banner', label: 'Banner', hint: 'Top of the game page and wide cards · wide, about 3:1', shape: 'wide' },
-  { kind: 'logo', label: 'Logo', hint: 'Over the banner in place of the title · transparent PNG', shape: 'wide' },
-  { kind: 'icon', label: 'Icon', hint: 'Small lists · square', shape: 'square' },
-  { kind: 'background', label: 'Background', hint: 'Faint backdrop of the game page · wide', shape: 'wide' },
+  { kind: 'cover', shape: 'portrait' },
+  { kind: 'banner', shape: 'wide' },
+  { kind: 'logo', shape: 'wide' },
+  { kind: 'icon', shape: 'square' },
+  { kind: 'background', shape: 'wide' },
 ];
 
 /** The image the game shows for a kind now (the user's if they set one). */

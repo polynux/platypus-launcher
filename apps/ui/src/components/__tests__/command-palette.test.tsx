@@ -1,7 +1,6 @@
 // The command palette (issue #124): Ctrl K and the shell's window event open
 // it, typing filters it, the arrows and Enter pick a row, Escape closes it and
 // the focus goes back where it was.
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';

@@ -34,8 +34,3 @@ export function shortPath(path: string, home?: string): string {
   if (home && (path === home || path.startsWith(home + '/'))) return '~' + path.slice(home.length);
   return path;
 }
-
-/** The place a value ('' = the store's own folder) stands for, among those listed. */
-export function locationFor(locations: InstallLocation[], folder: string): InstallLocation | undefined {
-  return folder === '' ? locations.find((l) => l.kind === 'default') : locations.find((l) => l.folder === folder);
-}

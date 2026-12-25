@@ -8,12 +8,10 @@ vi.mock('../effect/runtime', () => ({
 }));
 
 import {
-  appIdSourceLabel,
   asOfDate,
   badgeTitle,
   cardCompat,
   clearCompatCache,
-  deckTitle,
   gameCompat,
   setGameCompat,
   tierFilterValue,
@@ -48,20 +46,6 @@ describe('wording', () => {
     expect(asOfDate(1791589136)).toBe('2026-10-09');
     const t = badgeTitle({ kind: 'online', label: 'Online required', detail: 'The store says so.', source: 'Epic', checked_at: 1791589136 });
     expect(t).toBe('The store says so. Source: Epic, checked 2026-10-09.');
-  });
-
-  it('names where a Steam AppID came from', () => {
-    expect(appIdSourceLabel('user')).toBe('set by you');
-    expect(appIdSourceLabel('plugin')).toBe('from the store');
-    expect(appIdSourceLabel('')).toBe('none');
-  });
-
-  it('words a Deck verdict with its caveats and the source', () => {
-    expect(deckTitle('verified')).toBe('Steam Deck: Verified. Steam Deck compatibility, from Steam.');
-    expect(deckTitle('playable', ["Some text is too small to read on the Deck."])).toBe(
-      "Steam Deck: Playable. Some text is too small to read on the Deck. Steam Deck compatibility, from Steam.",
-    );
-    expect(deckTitle('unsupported', [])).toBe('Steam Deck: Unsupported. Steam Deck compatibility, from Steam.');
   });
 });
 

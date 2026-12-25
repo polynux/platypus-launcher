@@ -1,15 +1,15 @@
 // i18n: converted
 import { useTranslation } from 'react-i18next';
-import React, { useMemo, useState } from 'react';
-import { FolderInput, FolderOpen, HardDrive, HardDriveDownload, Loader2, RefreshCw, ScanLine, Trash2, TriangleAlert } from 'lucide-react';
+import React, { useState } from 'react';
+import { FolderInput, FolderOpen, Loader2, RefreshCw, ScanLine, Trash2 } from 'lucide-react';
 import type { DiskUsage, Game, Job, PrefixBackup, RemoveOptions } from '../types';
-import { Cover, EmptyState, MonoLabel, ViewHeader } from './ui';
+import { EmptyState, MonoLabel, ViewHeader } from './ui';
 import { Button } from './ds/button';
 import { Badge } from './ds/badge';
 import { RemoveConfirmPanel, RemoveFirstRow, parentFolder, useRemoveCheck } from './MaintenanceTab';
 import { MoveDialog } from './MoveDialog';
 import { Modal, ModalFoot, ModalHead } from './Modal';
-import { formatBytes, heroImages, isPluginGame, lastPlayedAgo, storeLabel } from '../lib/games';
+import { formatBytes, isPluginGame, storeLabel } from '../lib/games';
 import { ThemeLayout } from '../lib/layout';
 import { useThemeLayout, useVariant } from '../lib/theme';
 import { BUILTIN_LAYOUTS } from '../gen/builtinLayouts';

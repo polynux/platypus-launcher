@@ -99,7 +99,7 @@ describe('CompatFacts', () => {
       badges: [{ kind: 'drm-removed', label: 'Denuvo removed', detail: 'Removed.', source: 'PCGamingWiki', checked_at: 1791589136 }],
       wiki: { title: 'Portal 2', url: 'https://www.pcgamingwiki.com/wiki/Portal_2', fetched_at: 1791589136, licence_url: 'https://creativecommons.org/licenses/by-nc-sa/3.0/' },
     };
-    const { getByLabelText, getByRole, getByText } = render(<CompatFacts compat={wiki} />);
+    const { getByLabelText, getByRole } = render(<CompatFacts compat={wiki} />);
     const credit = getByLabelText('PCGamingWiki credit');
     expect(credit.textContent).toContain('Source: PCGamingWiki contributors, CC BY-NC-SA 3.0');
     expect(credit.textContent).toContain('read 2026-10-09');

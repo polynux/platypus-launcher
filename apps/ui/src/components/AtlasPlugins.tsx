@@ -14,8 +14,8 @@ import { PluginSettingsPanel } from './PluginSettings';
 import { ClientCardActions } from './ClientCardActions';
 import { offers, offerLabel } from '../lib/capabilities';
 import { coreErrMsg } from '../lib/coreError';
-import { DataPluginCard, PluginsBuiltIn, PluginsData, STATUS, hasAuth } from './PluginsView';
-import type { PluginsAuthState, usePluginsData } from './usePluginsData';
+import { DataPluginCard, PluginsBuiltIn, PluginsData, STATUS } from './PluginsView';
+import { hasPluginAuth, type PluginsAuthState, type usePluginsData } from './usePluginsData';
 
 /** The /22 Plugins page (issue #138, Atlas only): the plugin list on the left
  *  and the selected plugin's detail on the right, with the same cards,
@@ -39,7 +39,7 @@ export function AtlasPlugins({ plugins, games, warnings, auth, busy, data, onNot
   const current = plugins.find((p) => p.id === selected) ?? store[0] ?? rest[0];
   const statusDot = (p: StorePlugin): string | null => {
     switch (p.status) {
-      case 'ready': { const a = auth[p.id]; return hasAuth(p) && a && !('error' in a) && !a.loggedIn ? 'bg-attention' : null; }
+      case 'ready': { const a = auth[p.id]; return hasPluginAuth(p) && a && !('error' in a) && !a.loggedIn ? 'bg-attention' : null; }
       case 'disabled': return 'bg-text-faint';
       case 'invalid': return 'bg-danger';
       case 'unapproved':
@@ -50,7 +50,7 @@ export function AtlasPlugins({ plugins, games, warnings, auth, busy, data, onNot
   const accountOf = (p: StorePlugin): string => {
     const a = auth[p.id];
     if (a && !('error' in a) && a.loggedIn) return a.user || t('plugins:auth.loggedIn');
-    if (!hasAuth(p)) return p.capabilities.map(offerLabel).find((s): s is string => Boolean(s)) ?? '';
+    if (!hasPluginAuth(p)) return p.capabilities.map(offerLabel).find((s): s is string => Boolean(s)) ?? '';
     return t('plugins:auth.loggedOut');
   };
   return (
@@ -164,7 +164,7 @@ export function AtlasPluginDetail({ plugin: p, gameCount, authState: a, warning,
     'needs-newer-platypus': 'bg-attention',
     'too-old': 'bg-attention',
   };
-  const needsLogin = p.status === 'ready' && hasAuth(p) && a !== undefined && !('error' in a) && !a.loggedIn;
+  const needsLogin = p.status === 'ready' && hasPluginAuth(p) && a !== undefined && !('error' in a) && !a.loggedIn;
   const pill = p.status !== 'ready' || needsLogin;
   return (
     <div className="grid content-start gap-4">
@@ -209,7 +209,7 @@ export function AtlasPluginDetail({ plugin: p, gameCount, authState: a, warning,
           </Button>
         </div>
       )}
-      {p.status === 'ready' && hasAuth(p) && (
+      {p.status === 'ready' && hasPluginAuth(p) && (
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] border-b border-hairline py-3.5">
           <div className="grid min-w-0 gap-[3px]">
             <span className="text-[13px] font-semibold text-text">{t('plugins:atlas.account')}</span>

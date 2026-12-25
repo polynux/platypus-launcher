@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -72,7 +71,7 @@ const game = {
 } as unknown as Game;
 
 const pageProps = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {},
 };
 

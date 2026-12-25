@@ -2,9 +2,8 @@
 // A theme picks one page presentation without the rest. Matchers are unique
 // to each presentation (not shared headings), each test asserts the other
 // presentation is absent, and both directions are covered.
-import React from 'react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { Dashboard } from '../Dashboard';
 import { FixesView } from '../FixesView';

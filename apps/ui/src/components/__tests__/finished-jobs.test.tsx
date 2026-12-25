@@ -1,6 +1,5 @@
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import i18n from '../../lib/i18n';
 
@@ -30,6 +29,8 @@ vi.mock('../../lib/notify', () => ({
 }));
 
 import { App } from '../../App';
+import { applyTheme } from '../../lib/theme';
+import { DEFAULT_THEME } from '../../gen/defaultTheme';
 
 const ok = <T,>(v: T) => () => Effect.succeed(v);
 const game = {
@@ -75,5 +76,28 @@ describe('finished jobs', () => {
     await act(async () => { await i18n.changeLanguage(lang); });
     for (const kind of ['move', 'verify', 'remove', 'runner-install', 'client-setup', 'workshop', 'uninstall']) await finish(kind);
     expect(h.toasts).toEqual(want);
+  });
+});
+
+describe('the Downloads page', () => {
+  // One core call each: the core pauses queued downloads before the running
+  // one, so the next download never starts in between.
+  it('pauses and resumes every download with one call', async () => {
+    const pauseAllJobs = vi.fn(ok(undefined));
+    const resumeAllJobs = vi.fn(ok(undefined));
+    const pauseJob = vi.fn(ok(undefined));
+    const resumeJob = vi.fn(ok(undefined));
+    const job = (id: string, state: string) => ({ id, state, kind: 'install', game_id: 'g1', title: 'Test Game', source: 'steam', percent: 1 });
+    const listJobs = ok([job('a', 'running'), job('b', 'queued'), job('c', 'paused')]);
+    Object.assign(h.api, { listJobs, pauseAllJobs, resumeAllJobs, pauseJob, resumeJob });
+    applyTheme(DEFAULT_THEME);
+    window.location.hash = '#/downloads';
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause all' }));
+    expect(pauseAllJobs).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume all' }));
+    expect(resumeAllJobs).toHaveBeenCalledTimes(1);
+    expect(pauseJob).not.toHaveBeenCalled();
+    expect(resumeJob).not.toHaveBeenCalled();
   });
 });

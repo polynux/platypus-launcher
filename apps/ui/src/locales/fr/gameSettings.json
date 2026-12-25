@@ -1,8 +1,4 @@
 {
-  "modal": {
-    "title": "Paramètres du lanceur pour {{title}}",
-    "heading": "Paramètres du lanceur"
-  },
   "steamNotice": "Les jeux Steam démarrent via le client Steam, qui choisit la version de Proton et ignore les variables d'environnement de Platypus. Pour appliquer ces réglages, collez ceci dans Steam → Propriétés → Options de lancement :",
   "steamCopy": "Copier",
   "groups": {
@@ -13,8 +9,7 @@
   "runner": {
     "nativeNote": "Ce jeu propose une version Linux native de la boutique. Il démarre directement, sans Proton — runner, couche DX et options Proton ne s'appliquent pas.",
     "savedMissing": "Le runner enregistré n'est pas installé. Choisissez-en un autre, sinon le lancement échouera.",
-    "noneInstalled": "Aucun runner Proton ou Wine détecté.",
-    "umuOption": "Proton via umu (recommandé)"
+    "noneInstalled": "Aucun runner Proton ou Wine détecté."
   },
   "winetricks": {
     "kicker": "winetricks",
@@ -92,7 +87,6 @@
   "summary": {
     "native": "Linux natif",
     "auto": "Runner automatique",
-    "args": "{{runner}} · {{args}}",
     "cloudStore": "Synchronisé par la boutique",
     "cloudPlatypus": "Synchronisé par Platypus",
     "pinned": "Version figée : {{version}}",
@@ -100,7 +94,6 @@
     "latest": "Dernière version",
     "options": "Extensions et options d'installation",
     "plugin": "Plugin de la boutique",
-    "tweaks": "{{count}} suggérés",
     "customized": "{{count}} personnalisés",
     "customization": "Visuel, titre et tri",
     "maintenance": "Vérifier, déplacer, sauvegardes",

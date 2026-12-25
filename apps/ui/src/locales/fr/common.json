@@ -5,11 +5,9 @@
   "back": "Retour",
   "retry": "Réessayer",
   "dismiss": "Ignorer",
-  "remove": "Retirer",
   "open": "Ouvrir",
   "later": "Plus tard",
   "details": "Détails",
-  "retrying": "Nouvel essai…",
   "done": "Terminé",
   "toast": {
     "close": "Fermer la notification",
@@ -20,7 +18,6 @@
   "settingsSaved": "Paramètres enregistrés",
   "redeem": {
     "label": "Utiliser un code",
-    "heading": "utiliser",
     "title": "Utiliser un code",
     "sub": "Clés produit des bundles, coffrets et cadeaux.",
     "store": "Boutique",

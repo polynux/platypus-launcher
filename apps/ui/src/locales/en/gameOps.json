@@ -39,7 +39,6 @@
   },
   "move": {
     "title": "Move {{title}}",
-    "kicker": "move",
     "description": "The game's folder moves into the folder you pick. If the disk changes, Platypus copies it, checks the copy and removes the old folder only then. Canceling leaves the game where it is.",
     "from": "From",
     "to": "To",
@@ -52,7 +51,6 @@
   },
   "verify": {
     "title": "Verify {{title}}",
-    "kicker": "verify files",
     "starting": "Starting the check…",
     "checking": "Checking the files{{progress}}",
     "repairing": "Repairing the files{{progress}}",

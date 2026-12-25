@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -48,7 +47,7 @@ const emptyDetails = {
 
 const baseProps = {
   runners: [], activity: [], backLabel: 'Library',
-  onBack: () => {}, onPlay: () => {}, onStop: () => {}, onForceStop: () => {},
+  onBack: () => {}, onStop: () => {}, onForceStop: () => {},
   launching: false, tweaks: [], onChangeSettings: () => {}, onSaveSettings: async () => {},
   onJob: () => {}, onJobAction: () => {}, onAllowFolder: () => {}, onNavigate: () => {},
 };

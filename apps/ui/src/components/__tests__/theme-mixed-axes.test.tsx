@@ -204,7 +204,7 @@ describe('mixed themes: dialogs follow their flow (issue #168)', () => {
 
 describe('mixed themes: the game install flow follows the structure (issue #168)', () => {
   const base = {
-    runners: [], activity: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {},
+    runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {},
     launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJobAction() {},
     onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
   };
@@ -256,22 +256,11 @@ describe('mixed themes: the list-detail keys follow the library (issue #168)', (
     theme.shell = 'sidebar';
     theme.library = 'list-detail';
     render(
-      <LibraryListDetail games={games()} ownership="owned" source="all" onPlay={noop} renderStage={(g) => <div data-testid="stage">{g.title}</div>} />,
+      <LibraryListDetail games={games()} ownership="owned" source="all" onPlay={noop} tierValue="all" onTierChange={noop} statusValue="all" onStatusChange={noop} lendingValue="all" onLendingChange={noop} queryValue="" onQueryChange={noop} renderStage={(g) => <div data-testid="stage">{g.title}</div>} />,
     );
     expect(screen.getByTestId('stage')).toHaveTextContent('alpha');
     fireEvent.keyDown(document.body, { key: 'j' });
     expect(screen.getByTestId('stage')).toHaveTextContent('beta');
-  });
-
-  it('the keys stay off without the list-detail presentation', () => {
-    theme.shell = 'sourcebar';
-    theme.library = 'grid';
-    render(
-      <LibraryListDetail games={games()} ownership="owned" source="all" onPlay={noop} renderStage={(g) => <div data-testid="stage">{g.title}</div>} />,
-    );
-    expect(screen.getByTestId('stage')).toHaveTextContent('alpha');
-    fireEvent.keyDown(document.body, { key: 'j' });
-    expect(screen.getByTestId('stage')).toHaveTextContent('alpha');
   });
 });
 

@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -32,7 +31,7 @@ const game = (o: Partial<Game> = {}) =>
   ({ id: 'p.echo.tiny', source: 'echo', store: 'echo', store_app_id: 'tiny', title: 'Tiny', cover_url: '', banner_url: '', install_dir: '/g', executable: '', is_installed: true, settings, ...o }) as unknown as Game;
 
 const props = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {},
 };
 

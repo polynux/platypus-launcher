@@ -125,14 +125,6 @@ func (a *App) ratingAppID(game types.Game, hints *types.GameDetails) (id, source
 	return "", ""
 }
 
-// GetGameFix returns a game's curated fix, if any. Provider lookups are
-// queued in the background and never delay rendering.
-func (a *App) GetGameFix(game types.Game) *types.GameFixInfo {
-	hints := a.pluginHints(game)
-	a.requestCompatFacts([]types.Game{game}, func(types.Game) *types.GameDetails { return hints })
-	return a.gameFix(game)
-}
-
 // gameFix finds a curated fix using the title and, for Steam, its store AppID.
 func (a *App) gameFix(game types.Game) *types.GameFixInfo {
 	storeAppID := ""

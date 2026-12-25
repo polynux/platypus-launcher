@@ -4,7 +4,7 @@
 // prefix is missing and Open once it is there, so the user can sign into
 // the client with no game to launch from. Both the classic card and the
 // Atlas detail render this.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { Loader2, Play } from 'lucide-react';

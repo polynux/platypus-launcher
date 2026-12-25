@@ -29,7 +29,6 @@ import type {
   GameDetails,
   RedeemResult,
   WorkshopItem,
-  GameFixInfo,
   Compat,
   CrashHints,
   GameSettings,
@@ -173,14 +172,6 @@ export const LauncherApi = {
   forceStopGame: (gameId: string) => call<void>('ForceStopGame', () => App.ForceStopGame(gameId)),
 
   previewCommand: (game: Game) => call<string>('PreviewLaunchCommand', () => App.PreviewLaunchCommand(backend(game))),
-
-  // Curated fix recipe and Deck verdict. Compatibility provider badges arrive
-  // on the library game and in getGameCompat.
-  getGameFix: (game: Game) =>
-    call<GameFixInfo | null>('GetGameFix', async () => {
-      const fix = await App.GetGameFix(backend(game));
-      return fix && (fix.tier || fix.description) ? fix : null;
-    }),
 
   // Compatibility and protection facts from providers, DRM and anti-cheat.
   getGameCompat: (game: Game) =>

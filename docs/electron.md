@@ -159,10 +159,9 @@ UI extension point).
 
 - One allowlist per surface: `apps/desktop/src/allowlist.ts` holds the app
   page's list — exactly the methods `apps/ui/src` calls (`allowlist.test.ts`
-  fails when the two drift apart) — instead of `core.methods`, which is what
-  the core serves, not what a caller may use. A future surface (another
-  WebContents, e.g. a theme or plugin-defined UI view) gets its own list
-  here, starting empty. Methods the UI never calls (`GetGameStatus`,
+  fails when the two drift apart), not everything the core serves. A future
+  surface (another WebContents, e.g. a theme or plugin-defined UI view) gets
+  its own list here, starting empty. Methods the UI never calls (`GetGameStatus`,
   `RefreshSavePaths`, `SetSystemLanguages`, `Locale`) stay off the page's
   list; they remain core methods (main calls `SetSystemLanguages` straight at
   the core, `GetGameStatus` backs its setters in Go).

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import i18n from './i18n';
-import { freeLabel, isShort, kindLabel, locationFor } from './installLocation';
-import type { InstallLocation } from '../types';
+import { freeLabel, isShort, kindLabel } from './installLocation';
 
 const t = i18n.t.bind(i18n);
 
@@ -24,14 +23,5 @@ describe('install location helpers', () => {
   it('names each kind of place', () => {
     expect(kindLabel('default', t)).toBe('Default');
     expect(kindLabel('picked', t)).toBe('Chosen');
-  });
-
-  it('finds the place a value stands for', () => {
-    const l = [
-      { folder: '/a', kind: 'default' }, { folder: '/b', kind: 'recent' },
-    ] as InstallLocation[];
-    expect(locationFor(l, '')?.folder).toBe('/a');
-    expect(locationFor(l, '/b')?.kind).toBe('recent');
-    expect(locationFor(l, '/zzz')).toBeUndefined();
   });
 });

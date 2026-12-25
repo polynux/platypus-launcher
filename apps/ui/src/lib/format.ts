@@ -42,27 +42,20 @@ export function formatBytes(n?: number, locale: string = currentLocale()): strin
 }
 
 /** Hours from minutes, one decimal (a number, for tooltips to compose). */
-export function formatHoursValue(minutes: number, locale: string = currentLocale()): number {
-  void locale;
+export function formatHoursValue(minutes: number): number {
   return Math.round(minutes / 6) / 10;
 }
 
 /** Localized hours figure ("1.5 h" in English). */
 export function formatHours(minutes: number, locale: string = currentLocale()): string {
-  const h = formatHoursValue(minutes, locale);
+  const h = formatHoursValue(minutes);
   const num = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(h);
   return `${num} h`;
 }
 
-/** Localized zero size ("0 B"). Non-zero empties stay '' like before. */
-export function formatZeroBytes(locale: string = currentLocale()): string {
-  void locale;
-  return '0 B';
-}
-
 /** The room at a place as the dialog says it ("120 GB free" in English). */
 export function formatFreeBytes(free: number, locale: string = currentLocale()): string {
-  const size = formatBytes(free, locale) || formatZeroBytes(locale);
+  const size = formatBytes(free, locale) || '0 B';
   if (baseLanguage(locale) === 'fr') return `${size} d'espace libre`;
   return `${size} free`;
 }
@@ -98,7 +91,7 @@ export function formatClock(ms: number, locale: string = currentLocale()): strin
  * Stays in the compact launcher style across locales for now; the shape is
  * covered by tests so phase-2 threads can localize it deliberately.
  */
-export function formatRelativeAge(ts: number, now: number = Date.now(), _locale: string = currentLocale()): string {
+export function formatRelativeAge(ts: number, now: number = Date.now()): string {
   const s = Math.max(0, Math.round((now - ts) / 1000));
   if (s < 60) return 'just now';
   const m = Math.round(s / 60);
@@ -106,20 +99,6 @@ export function formatRelativeAge(ts: number, now: number = Date.now(), _locale:
   const h = Math.round(m / 60);
   if (h < 24) return `${h}h ago`;
   return `${Math.round(h / 24)}d ago`;
-}
-
-/** "today" / "yesterday" / "5d ago" style recency, else a calendar date. */
-export function formatLastPlayed(
-  unixSeconds: number | undefined,
-  now: number = Date.now(),
-  locale: string = currentLocale(),
-): string | undefined {
-  if (!unixSeconds) return undefined;
-  const days = Math.floor((now / 1000 - unixSeconds) / 86400);
-  if (days < 1) return 'today';
-  if (days < 2) return 'yesterday';
-  if (days < 30) return `${days}d ago`;
-  return formatDate(unixSeconds, locale);
 }
 
 /** Join list parts the locale's way ("a, b and c" in English). */

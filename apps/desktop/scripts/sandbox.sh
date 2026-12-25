@@ -185,16 +185,6 @@ claim_ports() {
 }
 
 claim_ports || { echo "sandbox.sh: no free display/ports for another sandbox" >&2; exit 1; }
-# RESV_KEYS reads e.g. "D-99 V-5193 P-9233": split each tag back out.
-for k in $RESV_KEYS; do
-  case "$k" in
-    D-*) N=${k#D-};;
-    V-*) VP=${k#V-};;
-    P-*) DP=${k#P-};;
-    Q-*) VNP=${k#Q-};;
-    W-*) WP=${k#W-};;
-  esac
-done
 export PLATYPUS_XVFB_DISPLAY="$N"
 export PLATYPUS_VITE_PORT="$VP"
 export PLATYPUS_REMOTE_DEBUGGING_PORT="$DP"

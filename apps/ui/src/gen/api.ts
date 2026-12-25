@@ -56,7 +56,6 @@ export interface CoreApi {
   GetGameAutoUpdate(gameID: string): Promise<boolean>;
   GetGameCompat(game: types.Game): Promise<types.Compat>;
   GetGameDetails(game: types.Game): Promise<types.GameDetails | null>;
-  GetGameFix(game: types.Game): Promise<types.GameFixInfo | null>;
   GetGameFolders(): Promise<types.GameFolder[]>;
   GetGameOptions(game: types.Game): Promise<types.GameOptions>;
   GetGameSaveBackup(gameID: string): Promise<string>;
@@ -267,7 +266,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'GetGameAutoUpdate',
   'GetGameCompat',
   'GetGameDetails',
-  'GetGameFix',
   'GetGameFolders',
   'GetGameOptions',
   'GetGameSaveBackup',

@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -18,8 +17,6 @@ vi.mock('../../effect/runtime', () => ({
 }));
 
 import { AddGameModal, suggestTitle, type AddGameOptions } from '../AddGameModal';
-
-const ok = <T,>(v: T) => Effect.succeed(v);
 
 function open(onAdd: (title: string, exe: string, opts: AddGameOptions) => Promise<void> | void = vi.fn()) {
   const onClose = vi.fn();

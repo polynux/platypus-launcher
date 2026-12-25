@@ -10,10 +10,6 @@ import type { StoreType } from '../types';
 import type { TierFilter } from '../lib/compat';
 import type { StatusFilter } from './LibraryView';
 
-export { filterLibrary, type LibraryFilterOptions } from '../lib/libraryFilter';
-
-export type AtlasPageView = 'list' | 'grid' | 'table';
-
 export function useLibraryFilters() {
   const [ownership, setOwnership] = useState<'installed' | 'owned'>('installed');
   const [source, setSource] = useState<StoreType | 'all'>('all');

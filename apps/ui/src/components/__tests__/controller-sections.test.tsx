@@ -2,7 +2,6 @@
 // presentations: the classic sidebar (the default theme) and the Atlas
 // sourcebar. The pad is stubbed; without the gamepad wiring the view never
 // changes, so the hash assertions fail.
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';

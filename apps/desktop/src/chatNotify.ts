@@ -107,18 +107,10 @@ export type NotifyOutcome = 'shown' | 'updated' | 'dropped';
 export function createChatNotifier(deps: {
   show: (title: string, body: string, onClick: () => void) => ShownNotification;
   windowMs?: number;
-}): { notify(msg: ChatNotifyMessage, ctx: ChatNotifyContext, onClick: () => void): NotifyOutcome; dispose(): void } {
+}): { notify(msg: ChatNotifyMessage, ctx: ChatNotifyContext, onClick: () => void): NotifyOutcome } {
   const windowMs = deps.windowMs ?? NOTIFY_WINDOW_MS;
   const active = new Map<string, { notification: ShownNotification; count: number; timer: ReturnType<typeof setTimeout> }>();
   const keyOf = (msg: ChatNotifyMessage) => `${msg.plugin}|${msg.friendId}`;
-
-  const drop = (key: string): void => {
-    const e = active.get(key);
-    if (e) {
-      clearTimeout(e.timer);
-      active.delete(key);
-    }
-  };
 
   return {
     notify(msg, ctx, onClick): NotifyOutcome {
@@ -129,18 +121,10 @@ export function createChatNotifier(deps: {
       prev?.notification.close();
       if (prev) clearTimeout(prev.timer);
       const notification = deps.show(msg.title, coalescedBody(msg.name, count, msg.body, ctx.lang ?? 'en'), onClick);
-      const timer = setTimeout(() => drop(key), windowMs);
-      // A late timer must not drop a newer entry that reused the key.
-      const entry = { notification, count, timer };
-      active.set(key, entry);
+      const timer = setTimeout(() => active.delete(key), windowMs);
+      timer.unref(); // a pending window must not keep the process alive
+      active.set(key, { notification, count, timer });
       return prev ? 'updated' : 'shown';
-    },
-    dispose(): void {
-      for (const e of active.values()) {
-        clearTimeout(e.timer);
-        e.notification.close();
-      }
-      active.clear();
     },
   };
 }

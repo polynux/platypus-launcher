@@ -4,7 +4,7 @@
 // button; while the setup job runs it shows "Setting up {client}…" instead
 // of Play. Shared by the tabs strip and the hero actions so both game page
 // arrangements behave the same.
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { Download, Loader2, X } from 'lucide-react';

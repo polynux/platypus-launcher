@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -41,7 +40,6 @@ function baseApi() {
     listPlugins: ok([]),
     getGameSettings: ok({}),
     getSessions: ok([]),
-    getGameFix: ok(null),
     getTweaks: ok([]),
     listJobs: ok([]),
   });
