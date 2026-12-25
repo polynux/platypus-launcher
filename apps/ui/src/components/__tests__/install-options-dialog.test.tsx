@@ -300,15 +300,25 @@ describe('InstallOptionsDialog install location', () => {
 // The Atlas game settings show the add-ons inside their own page: no dialog
 // frame, so the dialog's footer isn't there to save them.
 describe('add-ons embedded in the Atlas game settings', () => {
-  it('can be applied', async () => {
+  it('can be applied or undone without closing the settings around them', async () => {
     applyTheme(DEFAULT_THEME);
+    const onClose = vi.fn();
     api.getGameOptions.mockResolvedValue(options());
     api.getInstallFreeSpace.mockResolvedValue(100 * MiB);
     api.getInstallSize.mockResolvedValue(0);
     api.updateGameWithOptions.mockResolvedValue({ id: 'j' });
-    render(<InstallOptionsDialog embedded game={game({ is_installed: true })} plugin={plugin} mode="update" onClose={() => {}} onChanged={() => {}} onNotify={() => {}} />);
-    fireEvent.click(await ready());
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await waitFor(() => expect(api.updateGameWithOptions).toHaveBeenCalled());
+    render(<InstallOptionsDialog embedded game={game({ is_installed: true })} plugin={plugin} mode="update" onClose={onClose} onChanged={() => {}} onNotify={() => {}} />);
+    const apply = () => screen.getByRole('button', { name: 'Apply' });
+    const addOn = await ready();
+    fireEvent.click(addOn);
+    expect(apply()).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(apply()).toBeDisabled();
+    expect(api.updateGameWithOptions).not.toHaveBeenCalled();
+    fireEvent.click(addOn);
+    fireEvent.click(apply());
+    await waitFor(() => expect(api.updateGameWithOptions).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apply()).toBeDisabled()); // what was applied is the new start
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

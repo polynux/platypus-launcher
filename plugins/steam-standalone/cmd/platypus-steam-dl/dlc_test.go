@@ -131,7 +131,7 @@ func TestRemoveRetiredDepotsKeepsSharedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &session{dataDir: dataDir}
-	if err := removeRetiredDepots(s, appID, map[uint32]bool{11: true}, combined, installDir); err != nil {
+	if err := removeRetiredDepots(s, appID, map[uint32]bool{11: true}, []fetchedDepot{{man: combined}}, installDir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(installDir, "dlc.dat")); !os.IsNotExist(err) {
@@ -149,7 +149,7 @@ func TestRemoveRetiredDepotsKeepsSharedFiles(t *testing.T) {
 		t.Fatalf("kept depot manifests must stay, have %d", len(got))
 	}
 	// Nothing retired: no PICS, no error, nothing touched.
-	if err := removeRetiredDepots(s, appID, map[uint32]bool{11: true}, combined, installDir); err != nil {
+	if err := removeRetiredDepots(s, appID, map[uint32]bool{11: true}, []fetchedDepot{{man: combined}}, installDir); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -197,7 +197,7 @@ func TestRetireDepotKeepsDirsWithUserFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{dlcMan}, combined, nil); err != nil {
+	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{dlcMan}, []fetchedDepot{{man: combined}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(installDir, "dlc", "a.dat")); !os.IsNotExist(err) {
@@ -217,7 +217,7 @@ func TestRetireDepotKeepsDirsWithUserFiles(t *testing.T) {
 	if err := os.Remove(filepath.Join(installDir, "dlc", "keep.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{dlcMan}, combined, nil); err != nil {
+	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{dlcMan}, []fetchedDepot{{man: combined}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(installDir, "dlc")); !os.IsNotExist(err) {
@@ -253,7 +253,7 @@ func TestRetireDepotEncryptedNames(t *testing.T) {
 	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{man}, combined, key); err != nil {
+	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{man}, []fetchedDepot{{man: combined}}, key); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p); !os.IsNotExist(err) {
@@ -266,7 +266,7 @@ func TestRetireDepotEncryptedNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{man}, combined, bytes.Repeat([]byte{0xB5}, 32)); err == nil {
+	if err := retireDepot(t.TempDir(), installDir, 4321, 12, []*depot.Manifest{man}, []fetchedDepot{{man: combined}}, bytes.Repeat([]byte{0xB5}, 32)); err == nil {
 		t.Fatal("wrong key must error")
 	}
 	if _, err := os.Stat(p); err != nil {

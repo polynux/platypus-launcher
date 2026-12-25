@@ -179,6 +179,21 @@ describe('Version dialog', () => {
   });
 });
 
+describe('versions embedded in the game settings', () => {
+  it('shows the new state after a switch, without closing the settings around it', async () => {
+    api.getGameVersions.mockResolvedValue(info());
+    const onClose = vi.fn();
+    render(<VersionsDialog embedded game={game()} plugin={plugin} onClose={onClose} onChanged={() => {}} onNotify={() => {}} />);
+    fireEvent.click(await screen.findByRole('radio', { name: '2.0.0' }));
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull(); // it would close the settings
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to this version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch anyway' }));
+    await waitFor(() => expect(api.updateGameVersion).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.getGameVersions).toHaveBeenCalledTimes(2));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe('Channel passwords', () => {
   it('locks a password channel until the right password is sent, and forgets it right away', async () => {
     api.unlockVersionChannel.mockResolvedValueOnce(false).mockResolvedValueOnce(true);

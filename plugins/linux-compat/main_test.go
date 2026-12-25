@@ -215,6 +215,43 @@ func TestLookupAsksAgainWhenProtonDBDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// A source that doesn't answer leaves the fact incomplete: it is asked again
+// after the core's retry delay, not in a week.
+func TestLookupAsksAgainWhenDeckOrWikiDoesNotAnswer(t *testing.T) {
+	down := errors.New("temporary network error")
+	deck := func(err error) deckLookupFunc {
+		return func(context.Context, string) (compat.DeckReport, error) {
+			return compat.DeckReport{Rating: "verified"}, err
+		}
+	}
+	wiki := func(err error) wikiLookupFunc {
+		return func(context.Context, string) (compat.WikiRecord, error) {
+			return compat.WikiRecord{Title: "Portal 2"}, err
+		}
+	}
+	for name, c := range map[string]struct {
+		deck, wiki error
+		again      bool
+	}{
+		"both answer": {},
+		"deck down":   {deck: down, again: true},
+		"wiki down":   {wiki: down, again: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			useService(t, &compat.Service{Ratings: ratingLookupFunc(noReports), Deck: deck(c.deck), Wiki: wiki(c.wiki)})
+			params, _ := json.Marshal(lookupParams{Games: []game{{ID: "one", SteamAppID: "620", Online: true, ProtectionOnline: true}}})
+			got, rpcErr := lookup(context.Background(), params)
+			if rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			f := got.(map[string]any)["facts"].([]fact)[0]
+			if again := f.TTLSeconds == 0; again != c.again {
+				t.Errorf("ttlSeconds = %d, want asked again soon = %v", f.TTLSeconds, c.again)
+			}
+		})
+	}
+}
+
 // Protection facts have their own switch (issue #150): with it off, the wiki
 // source is never asked, while ProtonDB ratings still go out.
 func TestProtectionSwitchKeepsTheWikiSourceOffline(t *testing.T) {

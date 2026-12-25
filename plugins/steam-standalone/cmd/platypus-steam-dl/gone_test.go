@@ -28,7 +28,10 @@ func TestRemoveObsoleteKeepsMovedAndUserFiles(t *testing.T) {
 	folder := func(name string) depot.File { return depot.File{Name: name, Flags: depot.FlagDirectory} }
 	moved, dropped, mine, empty := write("moved.pak"), write("mods/base.cfg"), write("mods/mine.cfg"), write("old/data.bin")
 	old := manifestOf(depot.File{Name: "moved.pak"}, folder("mods"), depot.File{Name: "mods/base.cfg"}, folder("old"), depot.File{Name: "old/data.bin"})
-	now := manifestOf(depot.File{Name: "game.sh"}, depot.File{Name: "moved.pak"}) // another depot has it now
+	now := []fetchedDepot{
+		{man: manifestOf(depot.File{Name: "moved.pak"})}, // another depot has it now
+		{man: manifestOf(depot.File{Name: "game.sh"})},   // what is left of the old one
+	}
 	if err := removeObsolete(dir, []*depot.Manifest{old}, now); err != nil {
 		t.Fatal(err)
 	}

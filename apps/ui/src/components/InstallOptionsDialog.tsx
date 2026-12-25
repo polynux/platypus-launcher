@@ -47,7 +47,7 @@ export function InstallOptionsDialog({ game, plugin, mode, onClose, onChanged, o
   const tabs = useVariant('game.structure') === 'tabs';
   const [groups, setGroups] = useState<OptionGroup[] | null>(null);
   const [choices, setChoices] = useState<InstallChoices>({});
-  // What the choices were when the dialog opened: an update compares with it.
+  // The choices when the dialog opened, or last applied: an update compares with them.
   const [saved, setSaved] = useState<InstallChoices>({});
   const [free, setFree] = useState<number | null>(null);
   // Where a fresh install goes: '' is the store's own folder. The room there replaces the default's.
@@ -112,7 +112,10 @@ export function InstallOptionsDialog({ game, plugin, mode, onClose, onChanged, o
       if (installing) onNotify(t('gameOps:options.queuedInstall', { title: game.title }), 'busy');
       else onNotify(t('gameOps:options.queuedUpdate', { title: game.title }), 'busy');
       onChanged();
-      onClose();
+      // Closing an embedded page would close the settings around it, with
+      // whatever else is unsaved there.
+      if (embedded) { setSaved(choices); setConfirmed(''); }
+      else onClose();
     } catch (e) {
       const action = loginActionFor(e, game.source, t('gameOps:install.logIn'));
       if (action) notify.error(coreErrMsg(e), { action });
@@ -197,7 +200,7 @@ export function InstallOptionsDialog({ game, plugin, mode, onClose, onChanged, o
       )}
 
         {(!tabs || embedded) && <div className="mt-6 flex justify-end gap-2.5">
-        <Button variant="neutral" size="sm" disabled={busy} onClick={onClose}>{t('common:cancel')}</Button>
+        <Button variant="neutral" size="sm" disabled={busy || (embedded && unchanged)} onClick={embedded ? () => setChoices(saved) : onClose}>{t('common:cancel')}</Button>
         <Button variant="primary" size="sm" disabled={busy || !groups || short || unchanged} onClick={apply}>
           {installing ? t('gameOps:options.install') : t('gameOps:options.apply')}
         </Button>

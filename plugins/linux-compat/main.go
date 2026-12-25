@@ -169,6 +169,9 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 			} else {
 				d, ok = svc.DeckRatingCacheOnly(id)
 			}
+			if !ok && id != "" && g.Online {
+				f.TTLSeconds = 0
+			}
 			if ok && d.Found {
 				b := badge{Kind: "verdict", Label: d.Report.Rating, Tone: d.Report.Rating, Link: compat.DeckPage(id), Source: "Steam Deck", CheckedAt: d.FetchedAt.Unix()}
 				f.Badges = append(f.Badges, b)
@@ -207,6 +210,9 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 				w, ok = svc.WikiPage(ctx, id)
 			} else {
 				w, ok = svc.WikiPageCacheOnly(id)
+			}
+			if !ok && g.ProtectionOnline {
+				f.TTLSeconds = 0
 			}
 			if ok && w.Found {
 				drm := compat.WikiDRMBadges(w.Record, w.FetchedAt, g.StoreDRM)

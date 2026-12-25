@@ -156,7 +156,6 @@ func runUpdate(ctx context.Context, req request) error {
 	if jobID == "" {
 		jobID = "update-" + fmt.Sprint(req.AppID)
 	}
-	installed := installedManifests(depots)
 	var base uint64
 	for _, d := range depots {
 		oldManifests := loadInstalledAll(ss.dataDir, req.AppID, d.ref.DepotID)
@@ -170,7 +169,7 @@ func runUpdate(ctx context.Context, req request) error {
 				}
 			}
 		}
-		if err := removeObsolete(req.InstallDir, oldManifests, installed); err != nil {
+		if err := removeObsolete(req.InstallDir, oldManifests, depots); err != nil {
 			return err
 		}
 		// Streaming update (STEAM-1): preallocate, copy reusable chunks
@@ -213,7 +212,7 @@ func runUpdate(ctx context.Context, req request) error {
 	for _, d := range depots {
 		kept[d.ref.DepotID] = true
 	}
-	if err := removeRetiredDepots(ss, req.AppID, kept, installed, req.InstallDir); err != nil {
+	if err := removeRetiredDepots(ss, req.AppID, kept, depots, req.InstallDir); err != nil {
 		return err
 	}
 	clearStaging(ss.dataDir, jobID)
@@ -535,7 +534,7 @@ func clearStaging(dataDir, jobID string) {
 // still carries stay. Filenames-encrypted manifests need the depot's key,
 // fetched like any other depot key; the retired depot's saved manifests
 // are forgotten, so reselecting downloads from scratch.
-func removeRetiredDepots(s *session, appID uint32, kept map[uint32]bool, combined *depot.Manifest, installDir string) error {
+func removeRetiredDepots(s *session, appID uint32, kept map[uint32]bool, depots []fetchedDepot, installDir string) error {
 	dir := filepath.Join(s.dataDir, "manifests", fmt.Sprint(appID))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -601,7 +600,7 @@ func removeRetiredDepots(s *session, appID uint32, kept map[uint32]bool, combine
 				continue
 			}
 		}
-		if err := retireDepot(s.dataDir, installDir, appID, depotID, olds, combined, key); err != nil {
+		if err := retireDepot(s.dataDir, installDir, appID, depotID, olds, depots, key); err != nil {
 			return err
 		}
 		forgetManifests(dir, entries, depotID)
@@ -635,7 +634,7 @@ func retiredDepotIDs(entries []os.DirEntry, kept map[uint32]bool) []uint32 {
 // when the names were never encrypted) and deletes the files no kept depot
 // carries. A bad key is an error: the caller decides whether to fail or to
 // leave the files and forget the manifests.
-func retireDepot(dataDir, installDir string, appID, depotID uint32, olds []*depot.Manifest, combined *depot.Manifest, key []byte) error {
+func retireDepot(dataDir, installDir string, appID, depotID uint32, olds []*depot.Manifest, depots []fetchedDepot, key []byte) error {
 	for _, old := range olds {
 		if old.Meta.FilenamesEncrypted {
 			if err := old.DecryptFilenames(key); err != nil {
@@ -643,13 +642,14 @@ func retireDepot(dataDir, installDir string, appID, depotID uint32, olds []*depo
 			}
 		}
 	}
-	return removeObsolete(installDir, olds, combined)
+	return removeObsolete(installDir, olds, depots)
 }
 
 // removeObsolete deletes the files of a depot's saved manifests (one per
 // branch: the disk may match any of them) that no depot of the installed set
 // carries anymore. A file that moved to another depot is still carried.
-func removeObsolete(installDir string, olds []*depot.Manifest, installed *depot.Manifest) error {
+func removeObsolete(installDir string, olds []*depot.Manifest, depots []fetchedDepot) error {
+	installed := installedManifests(depots)
 	var gone []string
 	seen := map[string]bool{}
 	for _, old := range olds {

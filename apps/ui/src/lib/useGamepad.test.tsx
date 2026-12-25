@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { cleanup, render, waitFor } from '@testing-library/react';
-import { padDirectionHolds, readPadSnapshot, useGamepad, type PadAction } from './useGamepad';
+import { PAD_REPEAT_MS, padDirectionHolds, readPadSnapshot, useGamepad, type PadAction } from './useGamepad';
 
 function pad(over: { buttons?: boolean[]; axes?: number[] } = {}): {
   connected: boolean;
@@ -100,13 +100,19 @@ describe('useGamepad', () => {
   it('sends nothing while paused, not even what is still held when it resumes', async () => {
     const onAction = vi.fn();
     let paused = true;
-    stubPads(pad({ buttons: [true] }));
+    const held = Array(16).fill(false);
+    held[0] = held[13] = true;
+    stubPads(pad({ buttons: held }));
     render(<Harness onAction={onAction} paused={() => paused} />);
     window.dispatchEvent(new Event('gamepadconnected'));
     await new Promise((r) => setTimeout(r, 60));
     paused = false;
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, PAD_REPEAT_MS + 100)); // past the repeat too
     expect(onAction).not.toHaveBeenCalled();
+    stubPads(pad({ buttons: Array(16).fill(false) }));
+    await new Promise((r) => setTimeout(r, 60));
+    stubPads(pad({ buttons: held }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith('down'));
   });
 
   it('stays quiet with no pad connected', async () => {

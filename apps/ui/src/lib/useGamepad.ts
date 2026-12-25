@@ -107,6 +107,9 @@ export function useGamepad(onAction: (a: PadAction) => void, paused: () => boole
     let prevPressed: boolean[] = [];
     let heldDirs: PadAction[] = [];
     let lastFire = 0;
+    // A stick still held when the pause ends belongs to the game: directions
+    // wait until it has been let go.
+    let waitNeutral = false;
     const frame = (now: number): void => {
       if (!alive) return;
       raf = requestAnimationFrame(frame);
@@ -118,6 +121,7 @@ export function useGamepad(onAction: (a: PadAction) => void, paused: () => boole
       if (pausedRef.current()) {
         prevPressed = pressed;
         heldDirs = [];
+        waitNeutral = true;
         return;
       }
       const edge = (i: number): boolean => !!pressed[i] && !prevPressed[i];
@@ -127,6 +131,8 @@ export function useGamepad(onAction: (a: PadAction) => void, paused: () => boole
       if (edge(5)) cb.current('nextSection');
       prevPressed = pressed;
       const dirs = padDirectionHolds(snap);
+      if (dirs.length === 0) waitNeutral = false;
+      if (waitNeutral) return;
       const same =
         dirs.length === heldDirs.length && dirs.every((d) => heldDirs.includes(d));
       if (dirs.length > 0 && (!same || now - lastFire >= PAD_REPEAT_MS)) {
