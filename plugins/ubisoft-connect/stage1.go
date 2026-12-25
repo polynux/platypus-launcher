@@ -341,8 +341,8 @@ func s1Busy() string {
 }
 
 // s1Refuse is the error, with that code, that refuses what while a hidden
-// run is up, or nil. Logged once per run: the core asks for the client's
-// opening each time the plugin card reads its state.
+// run is up, or nil. Logged once per run and reason: the core asks for the
+// client's opening each time the plugin card reads its state.
 func s1Refuse(code int, what string) error {
 	busy := s1Busy()
 	if busy == "" {
@@ -350,9 +350,10 @@ func s1Refuse(code int, what string) error {
 	}
 	s1.Lock()
 	first := false
+	said := what + " (" + busy + ")" // a new reason is logged too
 	for _, r := range s1.runs {
-		if !slices.Contains(r.held, what) {
-			r.held, first = append(r.held, what), true
+		if !slices.Contains(r.held, said) {
+			r.held, first = append(r.held, said), true
 		}
 	}
 	s1.Unlock()
@@ -909,11 +910,11 @@ func (r *s1Run) shutdown() s1Quit {
 		r.refused = true
 		return quitRefused
 	}
-	if errKind(err) == "canceled" {
-		return quitStuck // the core is stopping the run
-	}
 	if undelivered != nil {
 		logf("warning", "stage 1 run "+r.id+": MessageShutdown wasn't delivered")
+	}
+	if errKind(err) == "canceled" {
+		return quitStuck // the core is stopping the run
 	}
 	if r.refused {
 		logf("info", "stage 1 run "+r.id+": no answer, but the client last said a game runs")
