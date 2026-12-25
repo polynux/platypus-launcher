@@ -636,7 +636,7 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 		}
 		if a.cloud.Info(g).Busy != "" {
 			a.host.Emit("backups", savebackup.Event{Kind: savebackup.EvFailed, GameID: game.ID, Trigger: j.Destination, Message: "skipped: cloud sync is busy for this game"})
-			a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: "skipped: cloud sync is busy for this game"})
+			a.jobs.Fail(j.Source, j.ID, apperr.New("savebackup.cloudBusy", "skipped: cloud sync is busy for this game", map[string]string{"title": j.Title}))
 			return
 		}
 	}
@@ -663,7 +663,7 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 		if ctx.Err() != nil {
 			return
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
@@ -693,13 +693,13 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		game = full
 	}
 	if a.isRunning(game.ID) {
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: fmt.Sprintf("%s is running", game.Title)})
+		a.jobs.Fail(j.Source, j.ID, apperr.New("savebackup.running", fmt.Sprintf("%s is running", game.Title), map[string]string{"title": game.Title}))
 		return
 	}
 	steamID, gogID := a.backupIDs(game)
 	prefix, err := a.gamePrefix(game)
 	if err != nil {
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	rctx := a.backupCtx(game, steamID, gogID, prefix)
@@ -724,7 +724,7 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		if ctx.Err() != nil {
 			return
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})

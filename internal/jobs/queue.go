@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -390,7 +391,7 @@ func (q *Queue) prepare(ctx context.Context, job types.Job) error {
 	case errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound:
 		// The plugin can't tell; install without the check.
 	case err != nil:
-		return fmt.Errorf("size check: %w", err)
+		return checkFailed("size check", err, apperr.New("jobs.sizeCheck", fmt.Sprintf("size check: %v", err), map[string]string{"error": err.Error()}))
 	default:
 		need := size.DiskBytes
 		if job.Kind == KindUpdate {
@@ -398,10 +399,10 @@ func (q *Queue) prepare(ctx context.Context, job types.Job) error {
 		}
 		free, err := q.freeSpace(job.InstallDir)
 		if err != nil {
-			return fmt.Errorf("free space check: %w", err)
+			return checkFailed("free space check", err, apperr.New("jobs.freeSpaceCheck", fmt.Sprintf("free space check: %v", err), map[string]string{"error": err.Error()}))
 		}
 		if float64(need)*sizeMargin > float64(free) {
-			return fmt.Errorf("not enough space in %s: needs %s, %s free", job.InstallDir, human(need), human(int64(free)))
+			return NoSpace(job.InstallDir, need, int64(free))
 		}
 		q.mu.Lock()
 		// The probe just ran, so its size is newer than any total kept
@@ -434,6 +435,21 @@ func (q *Queue) prepare(ctx context.Context, job types.Job) error {
 		q.mu.Unlock()
 	}
 	return nil
+}
+
+// NoSpace is the refusal of a job whose folder has too little room.
+func NoSpace(dir string, need, free int64) error {
+	return apperr.New("jobs.noSpace", fmt.Sprintf("not enough space in %s: needs %s, %s free", dir, human(need), human(free)),
+		map[string]string{"dir": dir, "need": human(need), "free": human(free)})
+}
+
+// checkFailed is a failed check: err's own code says more when it has one,
+// else coded.
+func checkFailed(what string, err error, coded *apperr.Error) error {
+	if apperr.CodeOf(err) != "" {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return coded
 }
 
 // DropEmptyFolder removes the folders the queue created for a running
@@ -957,7 +973,9 @@ func (q *Queue) Notify(source, method string, u plugins.JobUpdate) {
 		if msg == "" {
 			msg = "failed"
 		}
-		q.finishFrom(source, u.JobID, StateFailed, msg)
+		if q.runsFor(source, u.JobID) {
+			q.finish(u.JobID, StateFailed, msg)
+		}
 		return
 	case "job.terms":
 		q.mu.Lock()
@@ -1031,6 +1049,7 @@ func (q *Queue) SetLeftover(id, msg string) {
 // manager waits out its restart backoff when the job starts again.
 func (q *Queue) PluginExited(source string, err error) {
 	core, _ := q.b.(CoreRunner)
+	var gaveUp []string
 	q.mu.Lock()
 	for _, j := range q.jobs {
 		if j.Source != source || j.State != StateRunning {
@@ -1040,15 +1059,18 @@ func (q *Queue) PluginExited(source string, err error) {
 			continue // core's own move: its goroutine is still at work, not the plugin
 		}
 		if j.Attempts >= maxAttempts {
-			j.State, j.Error = StateFailed, fmt.Sprintf("the plugin crashed %d times: %v", j.Attempts, err)
-		} else {
-			j.State, j.Phase = StateQueued, "plugin restarted, resuming"
+			gaveUp = append(gaveUp, j.ID)
+			continue
 		}
-		j.Speed = 0
+		j.State, j.Phase, j.Speed = StateQueued, "plugin restarted, resuming", 0
 		j.UpdatedAt = time.Now().UnixMilli()
 	}
 	q.changed(true)
 	q.mu.Unlock()
+	for _, id := range gaveUp {
+		q.fail(id, apperr.New("jobs.pluginCrashed", fmt.Sprintf("the plugin crashed %d times: %v", maxAttempts, err),
+			map[string]string{"count": strconv.Itoa(maxAttempts)}))
+	}
 	q.signal()
 }
 
@@ -1068,21 +1090,20 @@ func (q *Queue) FailSource(source, msg string) {
 	}
 }
 
-// finishFrom ends a running job that source owns and returns it (as it was
-// when it ended).
-func (q *Queue) finishFrom(source, id, state, msg string) (types.Job, bool) {
+// Fail ends a running job that source owns with a core error. A coded one,
+// wrapped or not, keeps its code for the UI.
+func (q *Queue) Fail(source, id string, err error) {
+	if q.runsFor(source, id) {
+		q.fail(id, err)
+	}
+}
+
+// runsFor says whether id is a running job that source owns.
+func (q *Queue) runsFor(source, id string) bool {
 	q.mu.Lock()
+	defer q.mu.Unlock()
 	j := q.find(id)
-	ok := j != nil && j.Source == source && j.State == StateRunning
-	var snapshot types.Job
-	if ok {
-		snapshot = *j
-	}
-	q.mu.Unlock()
-	if ok {
-		q.finish(id, state, msg)
-	}
-	return snapshot, ok
+	return j != nil && j.Source == source && j.State == StateRunning
 }
 
 // fail ends a running job with err; a coded error keeps its code and
@@ -1094,15 +1115,21 @@ func (q *Queue) fail(id string, err error) {
 func (q *Queue) finish(id, state, msg string) { q.finishCoded(id, state, msg, "", nil) }
 
 func (q *Queue) finishCoded(id, state, msg, code string, params map[string]string) {
-	if state == StateFailed {
+	q.mu.Lock()
+	j := q.find(id)
+	runs := j != nil && j.State == StateRunning
+	q.mu.Unlock()
+	if runs && state == StateFailed {
 		// A failed install leaves no empty folder behind. The job still
 		// holds the game here: no other start can be using it.
 		q.DropEmptyFolder(id)
 	}
 	q.mu.Lock()
-	delete(q.created, id)
+	if j = q.find(id); j == nil || j.State == StateRunning || !holdsGame(j) {
+		delete(q.created, id) // a paused job keeps its folder for its resume
+	}
 	var ended *types.Job
-	if j := q.find(id); j != nil && j.State == StateRunning {
+	if j != nil && j.State == StateRunning {
 		end(j, state, msg)
 		j.ErrorCode, j.ErrorParams = code, params
 		snapshot := *j

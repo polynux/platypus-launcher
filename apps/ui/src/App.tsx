@@ -305,7 +305,7 @@ export function AppContent() {
     // Known engine strings become sentences (audit F4), with the raw behind.
     const fallback = t('errors:fallback');
     if (kind === 'err') {
-      const parts = errorToastParts(msg, t, fallback);
+      const parts = errorToastParts(msg, fallback);
       toastNotify.error(parts.title, { description: parts.description ?? options.description, action: options.action });
       return;
     }

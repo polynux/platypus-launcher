@@ -33,6 +33,8 @@ describe('localizedJob', () => {
     await i18n.changeLanguage('fr');
     const coded = job({ error: 'Platypus knows no save paths for Game', error_code: 'savebackup.noPaths', error_params: { title: 'Game' } });
     expect(localizedJob(coded).error).toMatch(/^Platypus ne connaît aucun chemin de sauvegarde pour Game/);
+    const full = job({ error: 'not enough space in /g: needs 2 GB, 1 GB free', error_code: 'jobs.noSpace', error_params: { dir: '/g', need: '2 GB', free: '1 GB' } });
+    expect(localizedJob(full).error).toBe('Pas assez de place dans /g : il faut 2 GB, 1 GB libres.');
     const own = job({ error: 'Ubisoft Connect ne répond pas' });
     expect(localizedJob(own)).toBe(own);
   });

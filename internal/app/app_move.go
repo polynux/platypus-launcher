@@ -302,7 +302,7 @@ func (a *App) runCoreMove(ctx context.Context, j types.Job) {
 			return
 		}
 		// A cancel ends the job as canceled already; the note is for the rest.
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	if res.Leftover != "" {

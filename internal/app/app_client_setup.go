@@ -63,7 +63,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 		if ctx.Err() != nil {
 			return // canceled: the queue already marked it, later notifications are ignored
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 	}
 
 	spec, err := a.fetchClientSetupSpec(ctx, j.Source, j.InstallDir, j.ID)
@@ -98,8 +98,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 			return
 		}
 		if free < uint64(spec.Size) {
-			fail(fmt.Errorf("not enough space in %s: needs %s, %s free",
-				j.InstallDir, jobs.HumanBytes(spec.Size), jobs.HumanBytes(int64(free))))
+			fail(jobs.NoSpace(j.InstallDir, spec.Size, int64(free)))
 			return
 		}
 	}

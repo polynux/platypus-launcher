@@ -195,10 +195,10 @@ func (a *App) awaitPluginEnd(j types.Job) {
 	if p, ok := a.plugins.Plugin(j.Source); ok {
 		name = p.Manifest.Name
 	}
-	enNoun, _ := clientRunNoun(j.Kind)
-	a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{
-		JobID: j.ID, Error: fmt.Sprintf("%s stopped its client but never ended %s; try again", name, enNoun),
-	})
+	enNoun, frNoun := clientRunNoun(j.Kind)
+	a.jobs.Fail(j.Source, j.ID, apperr.New("client.runNeverEnded",
+		fmt.Sprintf("%s stopped its client but never ended %s; try again", name, enNoun),
+		map[string]string{"client": name, "action": enNoun, "actionFr": frNoun}))
 }
 
 // clientRunVerb names what a clientRun job does, for hold messages.
@@ -240,7 +240,6 @@ func (a *App) failClientRuns(source string) {
 		a.sessions.Note(game, types.NewNotice("session.unfollowed",
 			name+"'s plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it.",
 			map[string]string{"client": name}))
-
 	}
 	live := a.clientRunJobs(source)
 	for _, j := range live {
@@ -254,10 +253,10 @@ func (a *App) failClientRuns(source string) {
 		if ok {
 			name = p.Manifest.Name
 		}
-		enNoun, _ := clientRunNoun(j.Kind)
-		a.jobs.Notify(source, "job.failed", plugins.JobUpdate{
-			JobID: j.ID, Error: fmt.Sprintf("%s stopped during %s; try again", name, enNoun),
-		})
+		enNoun, frNoun := clientRunNoun(j.Kind)
+		a.jobs.Fail(source, j.ID, apperr.New("client.runPluginStopped",
+			fmt.Sprintf("%s stopped during %s; try again", name, enNoun),
+			map[string]string{"client": name, "action": enNoun, "actionFr": frNoun}))
 	}
 }
 
@@ -276,7 +275,7 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		if ctx.Err() != nil {
 			return // canceled: the queue already marked it, later notifications are ignored
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 	}
 
 	clientDir := stores.ClientPrefixDir(j.Source, a.effectivePrefixesFolder())
@@ -306,8 +305,7 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 			return
 		}
 		if free < uint64(answer.Size) {
-			fail(fmt.Errorf("not enough space in %s: needs %s, %s free",
-				dir, jobs.HumanBytes(answer.Size), jobs.HumanBytes(int64(free))))
+			fail(jobs.NoSpace(dir, answer.Size, int64(free)))
 			return
 		}
 	}

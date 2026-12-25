@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/dataplug"
 	"platypus/internal/platform"
 	"platypus/internal/settings"
@@ -770,11 +771,11 @@ func AllowDenyReasonFor(path, home string) string {
 func checkAllowableFor(path, home string) error {
 	switch AllowDenyReasonFor(path, home) {
 	case "root":
-		return errors.New("refusing to allow the whole filesystem")
+		return apperr.New("plugin.allowRoot", "refusing to allow the whole filesystem", nil)
 	case "home":
-		return errors.New("refusing to allow your whole home folder; pick the game's folder")
+		return apperr.New("plugin.allowHome", "refusing to allow your whole home folder; pick the game's folder", nil)
 	case "system":
-		return fmt.Errorf("refusing to allow system folder %s", path)
+		return apperr.New("plugin.allowSystemFolder", "refusing to allow system folder "+path, map[string]string{"path": path})
 	}
 	return nil
 }

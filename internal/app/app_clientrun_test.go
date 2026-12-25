@@ -372,7 +372,8 @@ func TestClientRunPluginExitFailsJob(t *testing.T) {
 	}
 	e.a.failClientRuns("echo")
 	got := e.waitJob(t, j.ID, jobs.StateFailed)
-	if !strings.Contains(got.Error, "stopped during the install") {
+	if got.ErrorCode != "client.runPluginStopped" || got.ErrorParams["actionFr"] != "l'installation" ||
+		!strings.Contains(got.Error, "stopped during the install") {
 		t.Fatalf("job error = %q, want the stopped-plugin failure", got.Error)
 	}
 	// The command was stopped (no session lives, so the wineserver stop ran).

@@ -81,7 +81,8 @@ func TestIsolatedClientNeedsTheTools(t *testing.T) {
 		t.Fatalf("InstallGame: %v", err)
 	}
 	got := e.waitJob(t, j.ID, jobs.StateFailed)
-	if !strings.Contains(got.Error, "needs pasta to run its client isolated") {
+	if got.ErrorCode != "client.isolationTool" || got.ErrorParams["tool"] != "pasta" ||
+		!strings.Contains(got.Error, "needs pasta to run its client isolated") {
 		t.Fatalf("clientRun job error = %q, want the isolation refusal", got.Error)
 	}
 	if n := checks.Load(); n != 3 {
@@ -561,7 +562,7 @@ func TestJobOutlivesTheRunItsPluginStopped(t *testing.T) {
 
 	e.a.pluginEndWait = 300 * time.Millisecond
 	j = stopped("s2")
-	if got := e.waitJob(t, j.ID, jobs.StateFailed); !strings.Contains(got.Error, "never ended the install") {
+	if got := e.waitJob(t, j.ID, jobs.StateFailed); got.ErrorCode != "client.runNeverEnded" || !strings.Contains(got.Error, "never ended the install") {
 		t.Fatalf("job error = %q, want the silent plugin named", got.Error)
 	}
 }

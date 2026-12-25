@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"platypus/internal/apperr"
 	"platypus/internal/compat"
 	"platypus/internal/types"
 )
@@ -326,17 +327,17 @@ func UnpackTarGz(ctx context.Context, r io.Reader, destDir string, maxBytes int6
 			continue
 		}
 		if !filepath.IsLocal(name) {
-			return "", fmt.Errorf("refusing tar entry %q: escapes the runner folder", hdr.Name)
+			return "", unsafeArchive("refusing tar entry %q: escapes the runner folder", hdr.Name)
 		}
 		entries++
 		if entries > maxRunnerEntries {
-			return "", fmt.Errorf("refusing tar archive: over %d entries", maxRunnerEntries)
+			return "", unsafeArchive("refusing tar archive: over %d entries", maxRunnerEntries)
 		}
 		if top == "" {
 			top = strings.Split(name, string(filepath.Separator))[0]
 		}
 		if name != top && !strings.HasPrefix(name, top+string(filepath.Separator)) {
-			return "", fmt.Errorf("refusing tar entry %q: outside the build folder %q", hdr.Name, top)
+			return "", unsafeArchive("refusing tar entry %q: outside the build folder %q", hdr.Name, top)
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
@@ -345,7 +346,7 @@ func UnpackTarGz(ctx context.Context, r io.Reader, destDir string, maxBytes int6
 			}
 		case tar.TypeReg, tar.TypeRegA:
 			if hdr.Size < 0 || hdr.Size > remaining {
-				return "", fmt.Errorf("refusing tar entry %q: unpacked data over %d MB (size bomb?)", hdr.Name, maxBytes>>20)
+				return "", unsafeArchive("refusing tar entry %q: unpacked data over %d MB (size bomb?)", hdr.Name, maxBytes>>20)
 			}
 			if dir := filepath.Dir(name); dir != "." {
 				if err := root.MkdirAll(dir, 0o755); err != nil {
@@ -363,7 +364,7 @@ func UnpackTarGz(ctx context.Context, r io.Reader, destDir string, maxBytes int6
 			n, err := io.CopyN(out, tr, remaining+1)
 			if err == nil {
 				_ = out.Close()
-				return "", fmt.Errorf("refusing tar entry %q: doesn't fit the remaining %d bytes", hdr.Name, remaining)
+				return "", unsafeArchive("refusing tar entry %q: doesn't fit the remaining %d bytes", hdr.Name, remaining)
 			}
 			if err != io.EOF {
 				_ = out.Close()
@@ -377,11 +378,11 @@ func UnpackTarGz(ctx context.Context, r io.Reader, destDir string, maxBytes int6
 			// The target is read relative to the link's own folder, like the
 			// filesystem reads it, and must stay under the build folder.
 			if filepath.IsAbs(filepath.FromSlash(hdr.Linkname)) {
-				return "", fmt.Errorf("refusing tar entry %q: symlink target is absolute", hdr.Name)
+				return "", unsafeArchive("refusing tar entry %q: symlink target is absolute", hdr.Name)
 			}
 			t := filepath.Join(filepath.Dir(name), filepath.FromSlash(hdr.Linkname))
 			if !filepath.IsLocal(t) || (t != top && !strings.HasPrefix(t, top+string(filepath.Separator))) {
-				return "", fmt.Errorf("refusing tar entry %q: symlink points outside the runner folder", hdr.Name)
+				return "", unsafeArchive("refusing tar entry %q: symlink points outside the runner folder", hdr.Name)
 			}
 			if dir := filepath.Dir(name); dir != "." {
 				if err := root.MkdirAll(dir, 0o755); err != nil {
@@ -394,7 +395,7 @@ func UnpackTarGz(ctx context.Context, r io.Reader, destDir string, maxBytes int6
 			}
 			links = append(links, linkCheck{path: name})
 		default:
-			return "", fmt.Errorf("refusing tar entry %q: not a file, folder or symlink", hdr.Name)
+			return "", unsafeArchive("refusing tar entry %q: not a file, folder or symlink", hdr.Name)
 		}
 	}
 	if top == "" {
@@ -411,10 +412,10 @@ func UnpackTarGz(ctx context.Context, r io.Reader, destDir string, maxBytes int6
 	for _, l := range links {
 		resolved, err := filepath.EvalSymlinks(filepath.Join(resolvedDest, l.path))
 		if err != nil {
-			return "", fmt.Errorf("refusing tar symlink %q: broken", relOf(resolvedDest, filepath.Join(resolvedDest, l.path)))
+			return "", unsafeArchive("refusing tar symlink %q: broken", relOf(resolvedDest, filepath.Join(resolvedDest, l.path)))
 		}
 		if !sameOrWithin(buildRoot, resolved) {
-			return "", fmt.Errorf("refusing tar symlink %q: escapes the runner build", relOf(resolvedDest, filepath.Join(resolvedDest, l.path)))
+			return "", unsafeArchive("refusing tar symlink %q: escapes the runner build", relOf(resolvedDest, filepath.Join(resolvedDest, l.path)))
 		}
 	}
 	return top, nil
@@ -470,4 +471,9 @@ func relOf(base, path string) string {
 		return rel
 	}
 	return path
+}
+
+// unsafeArchive is a release archive Platypus won't unpack.
+func unsafeArchive(format string, args ...any) error {
+	return apperr.New("runner.unsafeArchive", fmt.Sprintf(format, args...), nil)
 }

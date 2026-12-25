@@ -3,9 +3,11 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"platypus/internal/apperr"
 	"platypus/internal/types"
@@ -74,6 +76,91 @@ func TestFailedJobKeepsTheErrorCode(t *testing.T) {
 	}
 	if got := waitState(t, q, j.ID, StateRunning); got.ErrorCode != "" || got.ErrorParams != nil {
 		t.Errorf("a retried job keeps %q %v", got.ErrorCode, got.ErrorParams)
+	}
+}
+
+// An install whose plugin keeps crashing ends like any failed one: coded, no
+// empty folder left, and its end is told.
+func TestCrashLimitEndsLikeAFailure(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ubisoft", "game")
+	b := &fakeBackend{}
+	q, _ := newQueue(t, b)
+	ended := make(chan types.Job, 1)
+	q.SetOnEnded(func(j types.Job) { ended <- j })
+	j, err := q.Add(KindInstall, "echo", "g", "g", "G", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= maxAttempts; i++ {
+		waitState(t, q, j.ID, StateRunning)
+		b.waitStarts(i, 3*time.Second)
+		q.PluginExited("echo", errors.New("signal: killed"))
+	}
+	got := waitState(t, q, j.ID, StateFailed)
+	if got.ErrorCode != "jobs.pluginCrashed" || got.ErrorParams["count"] != "4" {
+		t.Errorf("job = %q %q %v, want the coded crash limit", got.Error, got.ErrorCode, got.ErrorParams)
+	}
+	if _, err := os.Stat(filepath.Dir(dir)); err == nil {
+		t.Error("the empty folder the queue made stayed")
+	}
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Error("the job's end wasn't told")
+	}
+}
+
+// A job paused while its start still runs keeps the folder for its resume,
+// whatever that start answers.
+func TestPausedMidStartKeepsItsFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ubisoft", "game")
+	started, answer := make(chan struct{}, 1), make(chan struct{})
+	b := &landingBackend{err: errors.New("stopped"), land: func(string) error {
+		started <- struct{}{}
+		<-answer
+		return nil
+	}}
+	q, _ := newQueue(t, b)
+	j, err := q.Add(KindInstall, "p", "p.p.1", "1", "Game", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := q.Pause(context.Background(), j.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(answer)
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(dir); err != nil {
+		t.Errorf("the paused job lost its folder: %v", err)
+	}
+	// Failing for good later still cleans up what the first start made.
+	if err := q.Resume(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, q, j.ID, StateFailed)
+	if _, err := os.Stat(filepath.Dir(dir)); err == nil {
+		t.Error("the folder stayed after the job failed")
+	}
+}
+
+// A core failure keeps its code through a wrap, and only ends its own
+// source's running job.
+func TestFailKeepsAWrappedCode(t *testing.T) {
+	q, _ := newQueue(t, &fakeBackend{})
+	j, err := q.Add(KindInstall, "p", "p.p.1", "1", "Game", filepath.Join(t.TempDir(), "g"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, q, j.ID, StateRunning)
+	coded := fmt.Errorf("client command: %w", apperr.New("client.isolationTool", "needs pasta", map[string]string{"tool": "pasta"}))
+	q.Fail("other", j.ID, coded)
+	if got := waitState(t, q, j.ID, StateRunning); got.Error != "" {
+		t.Fatalf("another source failed the job: %q", got.Error)
+	}
+	q.Fail("p", j.ID, coded)
+	if got := waitState(t, q, j.ID, StateFailed); got.ErrorCode != "client.isolationTool" || got.ErrorParams["tool"] != "pasta" || got.Error != "client command: needs pasta" {
+		t.Errorf("job = %q %q %v", got.Error, got.ErrorCode, got.ErrorParams)
 	}
 }
 

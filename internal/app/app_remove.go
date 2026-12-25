@@ -515,22 +515,22 @@ func (a *App) startCoreRemove(j types.Job) error {
 // lists what's left in Leftover.
 func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 	fail := func(format string, args ...any) {
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: fmt.Sprintf(format, args...)})
+		a.jobs.Fail(j.Source, j.ID, fmt.Errorf(format, args...))
 	}
 	opts := types.RemoveOptions{DeletePrefix: j.DeletePrefix, DeleteFiles: j.DeleteFiles, AllowNoSaves: j.AllowNoSaves}
 	game, err := a.customGameByID(j.GameID)
 	if err != nil {
-		fail("removing %s: %v", j.Title, err)
+		fail("removing %s: %w", j.Title, err)
 		return
 	}
 	targets, err := a.removeTargets(game, opts)
 	if err != nil {
-		fail("removing %s: %v", j.Title, err)
+		fail("removing %s: %w", j.Title, err)
 		return
 	}
 	checked, err := a.checkRemoveTargets(game.ID, targets)
 	if err != nil {
-		fail("removing %s: %v", j.Title, err)
+		fail("removing %s: %w", j.Title, err)
 		return
 	}
 	// remaining names what is still on disk, for cancels and failures.
@@ -550,7 +550,7 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 	}
 	// The gate runs before any deletion: a failed backup deletes nothing.
 	if _, err := a.backupBeforeDelete(ctx, game, "remove", opts.AllowNoSaves); err != nil {
-		fail("backing up the saves of %s first: %v", j.Title, err)
+		fail("backing up the saves of %s first: %w", j.Title, err)
 		return
 	}
 	if ctx.Err() != nil {
@@ -572,7 +572,7 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 			done[t.path] = false
 			left := remaining(done)
 			a.jobs.SetLeftover(j.ID, fmt.Sprintf("still on disk: %s", strings.Join(left, ", ")))
-			fail("deleting %s: %v", t.path, err)
+			fail("deleting %s: %w", t.path, err)
 			return
 		}
 		done[t.path] = true
@@ -581,7 +581,7 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 	// per-game rows, see settings.RemoveCustomGame).
 	if err := a.settings.RemoveCustomGame(game.ID); err != nil {
 		a.jobs.SetLeftover(j.ID, fmt.Sprintf("%s is still in the library: %v", j.Title, err))
-		fail("forgetting %s: %v", j.Title, err)
+		fail("forgetting %s: %w", j.Title, err)
 		return
 	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})

@@ -152,7 +152,7 @@ func TestNotEnoughSpace(t *testing.T) {
 	q, _ := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "Huge", filepath.Join(t.TempDir(), "x"))
 	got := waitState(t, q, j.ID, StateFailed)
-	if !strings.Contains(got.Error, "not enough space") || b.starts() != 0 {
+	if !strings.Contains(got.Error, "not enough space") || got.ErrorCode != "jobs.noSpace" || b.starts() != 0 {
 		t.Fatalf("want space failure before start: %+v, starts %d", got, b.starts())
 	}
 }
