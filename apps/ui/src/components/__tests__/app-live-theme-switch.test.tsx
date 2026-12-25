@@ -14,7 +14,7 @@ vi.mock('../../effect/runtime', () => {
   return {
     LauncherApi: new Proxy({}, { get: (_target, key: string) => () => Effect.succeed(values[key]) }),
     onJobs: () => () => {}, onLibrary: () => () => {}, onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {}, onActivity: () => () => {},
+    onPlaytime: () => () => {}, onNotice: () => () => {}, onActivity: () => () => {},
   onSession: () => () => {}, onSocial: () => () => {},
     onChat: () => () => {}, onAuth: () => () => {}, onCloud: () => () => {},
     onFamily: () => () => {},

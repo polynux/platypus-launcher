@@ -179,11 +179,10 @@ type Queue struct {
 	lastEmit     time.Time
 	wake         chan struct{}
 	pending      chan []types.Job // latest snapshot for the emitter
-	// saveErrs counts failed persistence attempts and lastSaveErr is the
-	// latest save error, so a full disk or crash can't silently lose the
-	// queue (CORE-12). The queue keeps emitting live state regardless.
-	saveErrs    int
-	lastSaveErr string
+	// saveErr is why the last save failed, "" when it worked, so a full disk
+	// can't silently lose the queue (CORE-12). The queue keeps emitting live
+	// state regardless.
+	saveErr string
 }
 
 type file struct {
@@ -1278,15 +1277,15 @@ func (q *Queue) SetAllowNoSaves(id string) error {
 }
 
 // changed saves and emits. State changes do both at once; progress is
-// throttled. A failed state save is counted and remembered (see SaveErrors)
-// but never blocks the live UI. Callers hold q.mu.
+// throttled. A failed save is remembered (see SaveError) but never blocks the
+// live UI. Callers hold q.mu.
 func (q *Queue) changed(state bool) {
 	now := time.Now()
 	if state || now.Sub(q.lastSave) >= saveEvery {
 		q.lastSave = now
+		q.saveErr = ""
 		if err := q.save(); err != nil {
-			q.saveErrs++
-			q.lastSaveErr = err.Error()
+			q.saveErr = err.Error()
 		}
 	}
 	if q.emit != nil && (state || now.Sub(q.lastEmit) >= emitEvery) {
@@ -1440,18 +1439,11 @@ func (q *Queue) Discard(ctx context.Context, id string) error {
 	return nil
 }
 
-// SaveErrors counts failed queue persistence attempts since Open.
-func (q *Queue) SaveErrors() int {
+// SaveError is why the queue's last save failed, "" when it worked.
+func (q *Queue) SaveError() string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.saveErrs
-}
-
-// LastSaveError is the latest queue persistence error, or "".
-func (q *Queue) LastSaveError() string {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.lastSaveErr
+	return q.saveErr
 }
 
 func newID() string {

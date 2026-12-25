@@ -118,7 +118,8 @@
     "sizeCheck": "La taille n'a pas pu être vérifiée : {{error}}",
     "freeSpaceCheck": "L'espace libre n'a pas pu être vérifié : {{error}}",
     "pluginCrashed": "Le plugin de la boutique a planté {{count}} fois.",
-    "pluginStopped": "Le plugin de la boutique a été arrêté avant la fin. Vérifiez-le dans Extensions, puis réessayez."
+    "pluginStopped": "Le plugin de la boutique a été arrêté avant la fin. Vérifiez-le dans Extensions, puis réessayez.",
+    "unsaved": "La file de téléchargements n'a pas pu être enregistrée et risque d'être perdue à la fermeture de Platypus : {{error}}"
   },
   "lutris": {
     "slug": {

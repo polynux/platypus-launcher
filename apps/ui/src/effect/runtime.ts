@@ -685,6 +685,11 @@ export function onNetState(cb: (s: gen.NetState) => void): () => void {
   return onEvent('netstate', cb);
 }
 
+/** Subscribe to notices about the core itself, such as a queue that can't be saved. */
+export function onNotice(cb: (n: Notice) => void): () => void {
+  return onEvent('notice', cb);
+}
+
 /** Subscribe to playtime changes: a plugin's report changed a library value. */
 export function onPlaytime(cb: () => void): () => void {
   return onEvent('playtime', cb);

@@ -9,6 +9,7 @@ import type { Notice } from '../../types';
 const h = vi.hoisted(() => ({
   launches: [] as { id: string; answer: (n: Notice) => void }[],
   sessions: new Set<(e: object) => void>(),
+  notice: (_: Notice) => {},
 }));
 
 vi.mock('../../effect/runtime', () => {
@@ -28,7 +29,7 @@ vi.mock('../../effect/runtime', () => {
     LauncherApi: new Proxy({}, {
       get: (_t, k: string) => (k === 'launchGame' ? launchGame : () => Effect.succeed(answers[k])),
     }),
-    onJobs: none, onLibrary: none, onLibraryPartial: none, onPlaytime: none, onActivity: none,
+    onJobs: none, onLibrary: none, onLibraryPartial: none, onPlaytime: none, onNotice: (cb: (n: Notice) => void) => { h.notice = cb; return () => {}; }, onActivity: none,
     onSession: (cb: (e: object) => void) => { h.sessions.add(cb); return () => h.sessions.delete(cb); },
     onSocial: none, onChat: none, onCloud: none, onFamily: none, onAuth: none,
   };
@@ -70,4 +71,11 @@ it('counts a crash as a session, but not a launch that failed or was stopped bef
   session('running');
   session('failed');
   expect(await screen.findByRole('tab', { name: /Activity.*1/ })).toBeInTheDocument();
+});
+
+it('shows a notice of the core as an error, in the UI language', async () => {
+  render(<App />);
+  await act(async () => h.notice({ message: 'core text', code: 'jobs.unsaved', params: { error: 'no space left on device' } }));
+  const text = await screen.findByText('The download queue couldn\'t be saved, so it may be lost when Platypus closes: no space left on device');
+  expect(text.closest('[role="alert"]')).not.toBeNull();
 });

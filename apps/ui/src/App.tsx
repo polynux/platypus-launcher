@@ -34,7 +34,7 @@ import { JobTermsHost } from './components/JobTermsDialog';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
 import { TooltipProvider } from './components/ds/tooltip';
-import { LauncherApi, onActivity, onCloud, onJobs, onLibrary, onLibraryPartial, onPlaytime, onSession, onSocial } from './effect/runtime';
+import { LauncherApi, onActivity, onCloud, onJobs, onLibrary, onLibraryPartial, onNotice, onPlaytime, onSession, onSocial } from './effect/runtime';
 import type { types as gen } from './gen/models';
 import { reconcileViews, upsertView } from './lib/social';
 import { ensureTerms } from './lib/termsRequest';
@@ -770,6 +770,8 @@ export function AppContent() {
     };
     read();
   }, []);
+
+  useEffect(() => onNotice((n) => notify(noticeText(n), 'err')), [notify]);
 
   // A plugin's playtime report changed a library value (protocol 1.7).
   useEffect(() => onPlaytime(() => refreshLibraryQuietly(mergePlaytime)), [refreshLibraryQuietly]);

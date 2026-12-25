@@ -45,10 +45,15 @@ func TestStateSaveErrorsSurfaced(t *testing.T) {
 	q.mu.Lock()
 	q.changed(true)
 	q.mu.Unlock()
-	if q.SaveErrors() == 0 {
-		t.Fatal("state-save failure was swallowed: SaveErrors() == 0")
+	if q.SaveError() == "" {
+		t.Fatal("SaveError() empty after a failed save")
 	}
-	if q.LastSaveError() == "" {
-		t.Fatal("LastSaveError() empty after failed save")
+	// The next save that works clears it.
+	q.mu.Lock()
+	q.path = filepath.Join(t.TempDir(), "jobs.json")
+	q.changed(true)
+	q.mu.Unlock()
+	if got := q.SaveError(); got != "" {
+		t.Fatalf("SaveError() = %q after a save that worked", got)
 	}
 }

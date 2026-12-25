@@ -75,7 +75,7 @@ vi.mock('../../effect/runtime', () => ({
   onSocialViews: () => () => {},
   onLibrary: () => () => {},
   onLibraryPartial: () => () => {},
-  onPlaytime: () => () => {},
+  onPlaytime: () => () => {}, onNotice: () => () => {},
 }));
 
 vi.mock('../../lib/compat', async (importOriginal) => {

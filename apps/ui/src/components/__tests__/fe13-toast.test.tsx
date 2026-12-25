@@ -24,7 +24,7 @@ vi.mock('../../effect/runtime', () => ({
   onFamily: () => () => {},
   onActivity: () => () => {},
   onSession: () => () => {},
-  onPlaytime: () => () => {},
+  onPlaytime: () => () => {}, onNotice: () => () => {},
   onLibraryPartial: () => () => {},
   onLibrary: () => () => {},
   onCloud: () => () => {},

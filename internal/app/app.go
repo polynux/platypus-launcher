@@ -54,6 +54,7 @@ type App struct {
 	plugins     *plugins.Manager
 	settings    *settings.Store
 	jobs        *jobs.Queue
+	queueLost   bool // the queue's last save failed and the user was told (queueSaved)
 	compatHints compatHintCache
 	compatFacts *compatFactsCache
 	stores      *stores.Registry
@@ -403,10 +404,7 @@ func (a *App) startup(ctx context.Context) {
 		a.host.Errorf("customization: %v", err)
 	}
 
-	a.jobs, err = jobs.Open(filepath.Join(dataDir, "jobs.json"), jobBackend{a}, func(list []types.Job) {
-		a.host.Emit("jobs", list)
-	})
-	if err != nil {
+	if err := a.openQueue(dataDir); err != nil {
 		a.host.Errorf("jobs: %v", err)
 	}
 	a.jobs.SetCleanupAfter(cleanupAfter(a.settings.CancelCleanupDays()))

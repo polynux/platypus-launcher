@@ -55,6 +55,7 @@ vi.mock('../../effect/runtime', () => ({
     state.onPlaytime = cb;
     return () => {};
   },
+  onNotice: () => () => {},
   onCloud: () => () => {},
   onLibraryPartial: () => () => {},
   onLibrary: () => () => {},

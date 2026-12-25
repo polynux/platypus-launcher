@@ -118,7 +118,8 @@
     "sizeCheck": "The size couldn't be checked: {{error}}",
     "freeSpaceCheck": "The free space couldn't be checked: {{error}}",
     "pluginCrashed": "The store's plugin crashed {{count}} times.",
-    "pluginStopped": "The store's plugin was stopped before this finished. Check it in Plugins, then try again."
+    "pluginStopped": "The store's plugin was stopped before this finished. Check it in Plugins, then try again.",
+    "unsaved": "The download queue couldn't be saved, so it may be lost when Platypus closes: {{error}}"
   },
   "lutris": {
     "slug": {

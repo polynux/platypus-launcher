@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"platypus/internal/apperr"
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
@@ -14,6 +15,32 @@ import (
 	"slices"
 	"time"
 )
+
+// openQueue loads the download queue and passes its changes to the UI.
+func (a *App) openQueue(dataDir string) (err error) {
+	a.jobs, err = jobs.Open(filepath.Join(dataDir, "jobs.json"), jobBackend{a}, func(list []types.Job) {
+		a.host.Emit("jobs", list)
+		a.queueSaved(a.jobs.SaveError())
+	})
+	return err
+}
+
+// queueSaved hears how each queue save went ("" when it worked) and tells the
+// user once when they start failing. Only the queue's emitter calls it.
+func (a *App) queueSaved(saveErr string) {
+	lost := saveErr != ""
+	if lost == a.queueLost {
+		return
+	}
+	a.queueLost = lost
+	if !lost {
+		a.host.Infof("jobs: the queue is saved again")
+		return
+	}
+	a.host.Errorf("jobs: the queue can't be saved: %s", saveErr)
+	a.host.Emit("notice", types.NewNotice("jobs.unsaved",
+		"The download queue couldn't be saved, so it may be lost when Platypus closes: "+saveErr, map[string]string{"error": saveErr}))
+}
 
 // jobBackend runs queue jobs through the owning plugin.
 type jobBackend struct{ a *App }
