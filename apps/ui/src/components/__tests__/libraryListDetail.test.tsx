@@ -2,7 +2,7 @@
 // Library list-detail selection and keys (issue #126).
 import React, { useState } from 'react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LibraryListDetail } from '../LibraryListDetail';
 import { TooltipProvider } from '../ds/tooltip';

@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render as rtlRender, screen } from '@testing-library/react';
 import i18n from '../../lib/i18n';
 import { Dashboard } from '../Dashboard';
-import { ActivityFeed, ActivityPanel } from '../ActivityFeed';
+import { ActivityPanel } from '../ActivityFeed';
 import { TooltipProvider } from '../ds/tooltip';
 import type { ActivityEvent, Game } from '../../types';
 

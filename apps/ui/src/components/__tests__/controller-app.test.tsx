@@ -2,7 +2,6 @@
 // App renders for real — permanent listbox scope, friends panel arrows,
 // B through the real gamepad path, and LB/RB refocus. The pad is stubbed;
 // without the wiring the hashes and focus never move.
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Effect } from 'effect';

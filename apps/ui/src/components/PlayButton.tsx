@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Play, Square } from 'lucide-react';
 import type { SessionEvent } from '../types';

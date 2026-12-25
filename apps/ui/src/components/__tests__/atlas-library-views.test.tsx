@@ -2,7 +2,7 @@
 // render under atlas with real-shaped data.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { act, cleanup, render as rtlRender, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TooltipProvider } from '../ds/tooltip';
 import { AtlasLibraryGrid, AtlasLibraryTable, AtlasLibraryPage, AtlasActiveChips, AtlasGameBadges, AtlasWarnings } from '../AtlasLibraryViews';

@@ -4,7 +4,7 @@
 // shows under the strip, and the drawer categories map to real settings.
 import React from 'react';
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
-import { fireEvent, render as rtlRender, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Effect } from 'effect';
 

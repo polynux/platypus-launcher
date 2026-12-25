@@ -1,8 +1,7 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Effect } from 'effect';
-import type { Game, Job, StorePlugin } from '../../types';
+import type { Game, StorePlugin } from '../../types';
 
 const api = vi.hoisted(() => ({
   verifyGame: vi.fn(),

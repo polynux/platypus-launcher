@@ -1,9 +1,8 @@
 // i18n: converted
-import React from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 import type { Game, GameSettings, Tweak } from '../types';
 import { Button } from '@/components/ds/button';
-import { MonoLabel, Panel, TogglePill, cx } from './ui';
+import { MonoLabel, Panel, TogglePill } from './ui';
 import { setTweak, tweakApplied } from '../lib/settings';
 
 /** The tweaks Platypus suggests for this machine, one switch each. `framed` wraps

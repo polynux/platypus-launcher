@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Effect } from 'effect';
 import { Shell, SourceFooter } from './components/Shell';
 import { AtlasFriendsPanel, AtlasChatView } from './components/AtlasFriendsPanel';

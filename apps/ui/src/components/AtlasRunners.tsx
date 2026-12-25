@@ -3,18 +3,18 @@
 // Moved out of SystemView.tsx (issue #156) so each file holds one presentation.
 import { useTranslation } from 'react-i18next';
 import { Download, Loader2, RefreshCw, Trash2 } from 'lucide-react';
-import type { Game, Job } from '../types';
+import type { Game } from '../types';
 import type { types as gen } from '../gen/models';
 import { ATLAS_PAGE, Cover, EmptyState } from './ui';
 import { Button } from './ds/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ds/select';
 import { heroImages } from '../lib/games';
-import { formatBytes } from '../lib/games';
 import type { SystemViewProps } from './SystemView';
 
 import { useThemeLayout } from '../lib/theme';
 import { BUILTIN_LAYOUTS } from '../gen/builtinLayouts';
 import { ThemeLayout } from '../lib/layout';
+/** The picker's value for "no default": Radix needs a non-empty item value. */
 const AUTOMATIC = 'automatic';
 
 /** The /22 Runners page (issue #138, Atlas only): the default picker row is

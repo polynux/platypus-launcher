@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { FolderOpen, Plus, X } from 'lucide-react';

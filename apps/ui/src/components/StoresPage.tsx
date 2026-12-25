@@ -4,7 +4,6 @@
 // store below. Tab switches navigate (the router URL stays the store), so the
 // browser back/forward and the native view follow the selection. Other themes
 // keep the bare StoreView.
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Ticket } from 'lucide-react';
 import type { StorePlugin } from '../types';

@@ -1,7 +1,6 @@
 // The game page's Workshop section (protocol 1.22): subscribed items, their
 // disk state, and the Sync action that queues the plugin's job. The data hook
 // goes through the same LauncherApi call as the real page.
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import i18n from '../../lib/i18n';

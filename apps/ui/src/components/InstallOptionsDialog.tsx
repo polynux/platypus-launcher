@@ -1,8 +1,8 @@
 // i18n: converted
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, TriangleAlert, Folder } from 'lucide-react';
+import { ExternalLink, TriangleAlert } from 'lucide-react';
 import type { Game, InstallChoices, OptionGroup, StorePlugin } from '../types';
 import { ModalOrInline, ModalHead, ModalFoot } from './Modal';
 import { InstallLocationPicker } from './InstallLocationPicker';

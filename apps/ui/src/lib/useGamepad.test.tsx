@@ -2,7 +2,7 @@
 // polling only while a pad is connected. The navigator stub below is the
 // point: without the hook nothing observes it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { padDirectionHolds, readPadSnapshot, useGamepad, type PadAction } from './useGamepad';
 

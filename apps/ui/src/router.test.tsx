@@ -1,7 +1,6 @@
 // Navigation router tests (issue #140): every View round-trips through
 // viewToLocation/useView, a reload restores the route from the initial hash,
 // and back returns to the previous view.
-import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { RouterProvider } from '@tanstack/react-router';

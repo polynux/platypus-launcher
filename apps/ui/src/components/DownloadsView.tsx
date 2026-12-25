@@ -1,9 +1,9 @@
 // i18n: converted
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
-import { Download, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react';
+import { Pause, Play, RotateCcw, Trash2, X } from 'lucide-react';
 import type { Game, Job } from '../types';
-import { Cover, EmptyState, ListRow, MonoLabel, Section, ViewHeader, cx, relTime } from './ui';
+import { EmptyState, ListRow, MonoLabel, Section, ViewHeader, cx } from './ui';
 import { Button } from './ds/button';
 import { saveSkippedNote } from '../lib/plainError';
 import { formatBytes } from '../lib/games';

@@ -17,7 +17,6 @@ import { Badge } from './ds/badge';
 import { Lightbox, type MediaItem } from './Lightbox';
 import { CopyCompareDialog } from './CopyCompareDialog';
 import { PluginLogo } from './PluginLogo';
-import { ErrorNotice } from './ErrorNotice';
 import { CrashHintsPanel } from './CrashHints';
 import { ClientSetupAction } from './ClientSetupAction';
 import { CapabilitySurface, offers } from '../lib/capabilities';

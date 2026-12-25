@@ -204,7 +204,7 @@ describe('finding 7: downloads recent rows', () => {
 
   it('shows the failed label for the screenshot error, with the raw text in a tooltip', () => {
     const raw = 'size check: unknown game "bulk-0001"';
-    const { container } = render(
+    render(
       <AtlasDownloads {...dlProps([mkJob({ id: 'c', game_id: 'sub', kind: 'install', state: 'failed', error: raw })])} />,
     );
     // The engine string never shows in the narrow status column (audit F4:

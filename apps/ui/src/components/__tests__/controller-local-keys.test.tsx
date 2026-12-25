@@ -2,7 +2,6 @@
 // installed (issue #53, findings 1 and 4): the library list owns its keys,
 // the palette owns its list, and Tune / Maintenance / friends keep their
 // Escape behaviour while arrows move spatially inside them.
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { Effect } from 'effect';

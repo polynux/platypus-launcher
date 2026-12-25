@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { ChevronDown } from 'lucide-react';

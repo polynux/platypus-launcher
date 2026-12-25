@@ -3,7 +3,7 @@
 // their views (only the Atlas branch renders here).
 import React from 'react';
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
-import { render as rtlRender, cleanup, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+import { render as rtlRender, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import '../../lib/i18n';
 import { TooltipProvider } from '../ds/tooltip';

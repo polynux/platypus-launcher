@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState } from 'react';
 import { ArrowDownToLine, CircleDot, Clock, Cloud, Download, RefreshCw, Trophy } from 'lucide-react';
 import type { ActivityEvent, ActivityType, Game } from '../types';
-import { ActivityFeed } from './ActivityFeed';
 import { ATLAS_PAGE, EmptyState, clock, cx } from './ui';
 import { Button } from './ds/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ds/select';

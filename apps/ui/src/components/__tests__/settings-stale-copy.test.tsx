@@ -2,7 +2,6 @@
 // pins each existing prefix, a prefix preset fills in several keys. Every save
 // sends the whole object, so the UI must hold the core's settings by then or
 // the save erases what the core wrote.
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

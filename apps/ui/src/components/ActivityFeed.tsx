@@ -1,5 +1,4 @@
 // i18n: converted
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ds/button';
 import type { ActivityEvent, ActivityType } from '../types';
