@@ -1995,9 +1995,10 @@ job.failed          { jobId, error, code? }    plugin -> core
   `job.cancel` and `job.progress` is ignored. End it with `job.done` once
   `library.list` answers the new list and the client is gone, or with
   `job.failed`; `code: -32001` says that the user has to sign in to the client
-  again, which Platypus says in its own words, with where to do it. A command
-  that exited, with an error or not, and got neither fails after 2 minutes. Platypus stops a run after
-  15 minutes, when the plugin exits or is turned off, and when it quits.
+  again, which Platypus says in its own words, with where to do it. Either wins
+  over how the command exited; without one, the refresh fails 2 minutes after
+  the exit. Platypus stops a run after 15 minutes, when the plugin exits or is
+  turned off, and when it quits.
 - **After.** Platypus lists the library again. Until then the store shows that
   its library is being read, in place of its `-32002` message.
 
