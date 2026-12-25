@@ -1,0 +1,60 @@
+// i18n: converted
+import { useEffect, useState } from 'react';
+import { Effect } from 'effect';
+import { useTranslation } from 'react-i18next';
+import { RefreshCw, X } from 'lucide-react';
+import { LauncherApi, onCloud } from '../effect/runtime';
+import { coreErrMsg } from '../lib/coreError';
+import { cx } from './ui';
+
+export interface CloudProgress { phase?: string; done: number; total: number }
+
+/** The game's running cloud sync, as far as the plugin reports it (files, not
+ *  bytes); null when none runs. */
+export function useCloudProgress(gameId: string): CloudProgress | null {
+  const [progress, setProgress] = useState<CloudProgress | null>(null);
+  useEffect(() => {
+    setProgress(null);
+    return onCloud((e) => {
+      if (e.game_id !== gameId) return;
+      // Every other kind of event ends the sync.
+      setProgress(e.kind === 'progress' ? { phase: e.phase, done: e.done ?? 0, total: e.total ?? 0 } : null);
+    });
+  }, [gameId]);
+  return progress;
+}
+
+/** One line for a running sync: what it does, how far it is, and Cancel. The
+ *  launch waits for a download, so it must never look stuck. */
+export function CloudSyncProgress({ gameId, progress, onError, className }: {
+  gameId: string;
+  progress: CloudProgress | null;
+  onError: (message: string) => void;
+  className?: string;
+}) {
+  const { t } = useTranslation('cloud');
+  const label = progress?.phase === 'download' ? t('cloud:sync.download')
+    : progress?.phase === 'upload' ? t('cloud:sync.upload')
+      : progress?.phase === 'check' ? t('cloud:sync.check') : t('cloud:sync.other');
+  const cancel = () => {
+    Effect.runPromise(LauncherApi.cancelCloudSync(gameId)).catch((e) => onError(coreErrMsg(e)));
+  };
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 text-[13px] text-text-muted', className)}>
+      <span role="status" className="inline-flex items-center gap-1.5">
+        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden />
+        {label}
+        {progress && progress.total > 1 && <span className="tabular-nums">{progress.done}/{progress.total}</span>}
+      </span>
+      <button
+        type="button"
+        onClick={cancel}
+        aria-label={t('cloud:panel.cancelSync')}
+        title={t('cloud:panel.cancelSync')}
+        className="grid size-6 place-items-center rounded-md transition hover:bg-surface-strong hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        <X className="h-3.5 w-3.5" aria-hidden />
+      </button>
+    </span>
+  );
+}

@@ -10,6 +10,7 @@ import { CapabilitySurface } from '../lib/capabilities';
 import { LauncherApi, onCloud, onSession } from '../effect/runtime';
 import { agoLabel, asCloudMode, describeCounts, modeHelp, modeName, stateChip } from '../lib/cloud';
 import { CloudConflictDialog } from './CloudSavesConflict';
+import { useCloudProgress } from './CloudSyncProgress';
 import { ErrorNotice, RawDetails } from './ErrorNotice';
 import { MonoLabel, Panel, SegRow, cx } from './ui';
 import { coreErrMsg } from '../lib/coreError';
@@ -17,8 +18,6 @@ import { coreErrMsg } from '../lib/coreError';
 /** Games already checked on their own this session: opening a game page checks
  *  once, then "Check now" is the user's. */
 const autoChecked = new Set<string>();
-
-interface Progress { phase?: string; done: number; total: number }
 
 /** The "Cloud saves" panel of a game page: state, counts, the plugin's reason
  *  when it can't sync, Check now, the conflict dialog and the sync mode. It
@@ -36,7 +35,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
   const [info, setInfo] = useState<CloudInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<Progress | null>(null);
+  const progress = useCloudProgress(game.id);
   const [resolving, setResolving] = useState(false);
   const gameRef = useRef(game);
   gameRef.current = game;
@@ -51,10 +50,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
     return Effect.runPromise(LauncherApi.checkCloudSaves(gameRef.current))
       .then(setInfo)
       .catch((e) => setError(coreErrMsg(e)))
-      .finally(() => {
-        setChecking(false);
-        setProgress(null);
-      });
+      .finally(() => setChecking(false));
   }, []);
 
   // Load the last known state; look once per session when there is none yet.
@@ -62,7 +58,6 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
     let live = true;
     setInfo(null);
     setError(null);
-    setProgress(null);
     Effect.runPromise(LauncherApi.getCloudInfo(game))
       .then((i) => {
         if (!live) return;
@@ -81,13 +76,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
   useEffect(
     () =>
       onCloud((e) => {
-        if (e.game_id !== game.id) return;
-        if (e.kind === 'progress') {
-          setProgress({ phase: e.phase, done: e.done ?? 0, total: e.total ?? 0 });
-          return;
-        }
-        setProgress(null);
-        void refresh();
+        if (e.game_id === game.id && e.kind !== 'progress') void refresh();
       }),
     [game.id, refresh],
   );

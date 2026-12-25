@@ -107,10 +107,13 @@ export function toActivityRow(
   };
   let detail = '';
   let meta: string | undefined;
+  let session: ActivityEvent['session'];
   if (e.kind === 'session') {
     detail = t('activity:log.sessionStopped', { title });
     const secs = Number(e.args?.seconds ?? 0);
-    if (secs > 0) meta = t('activity:log.sessionMinutes', { count: Math.max(1, Math.round(secs / 60)) });
+    const minutes = secs > 0 ? Math.max(1, Math.round(secs / 60)) : 0;
+    if (minutes > 0) meta = t('activity:log.sessionMinutes', { count: minutes });
+    session = { phase: 'ended', minutes };
   } else if (e.kind === 'install' || e.kind === 'update' || e.kind === 'uninstall' || e.kind === 'verify' || e.kind === 'move' || e.kind === 'workshop') {
     detail = t('activity:log.jobDone', { action: verb(e.kind), title });
     meta = e.args?.store ?? e.args?.version;
@@ -127,7 +130,7 @@ export function toActivityRow(
   }
   // Stable ids (A6): stored rows keep their core id in a high lane, synth
   // session rows keep their negative id; the ephemeral log owns the low lane.
-  return { id: (e.id ?? 0) >= 0 ? 1e12 + (e.id ?? 0) : (e.id ?? 0), ts: e.ts, type, game: e.game_id || title || undefined, detail, meta };
+  return { id: (e.id ?? 0) >= 0 ? 1e12 + (e.id ?? 0) : (e.id ?? 0), ts: e.ts, type, game: e.game_id || title || undefined, detail, meta, ...(session && { session }) };
 }
 
 export function AppContent() {
@@ -600,7 +603,7 @@ export function AppContent() {
           if (e.state === 'running') {
             sessionStart.current[e.game_id] = Date.now();
             if (!isListDetail) notify(t('game:nowRunning', { title }), 'busy');
-            log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStarted', { title }), meta: e.pid ? t('activity:log.sessionPid', { pid: e.pid }) : undefined });
+            log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStarted', { title }), meta: e.pid ? t('activity:log.sessionPid', { pid: e.pid }) : undefined, session: { phase: 'started', minutes: 0 } });
           }
           return;
         }
@@ -608,15 +611,15 @@ export function AppContent() {
           const { [e.game_id]: _, ...rest } = prev;
           return rest;
         });
+        const started = sessionStart.current[e.game_id];
+        delete sessionStart.current[e.game_id];
+        const minutes = started ? Math.round((Date.now() - started) / 60000) : 0;
         if (e.state === 'failed') {
           setSessionFailures((prev) => ({ ...prev, [e.game_id]: e }));
           notify(t('errors:gameFailed', { title, error: e.message ?? t('errors:launchFailedText') }), 'err');
-          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionFailed', { title }), meta: e.message?.slice(0, 80) });
+          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionFailed', { title }), meta: e.message?.slice(0, 80), session: { phase: 'failed', minutes } });
         } else {
-          const started = sessionStart.current[e.game_id];
-          delete sessionStart.current[e.game_id];
-          const mins = started ? Math.round((Date.now() - started) / 60000) : 0;
-          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStopped', { title }), meta: started ? t('activity:log.sessionMinutes', { count: mins }) : undefined });
+          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStopped', { title }), meta: started ? t('activity:log.sessionMinutes', { count: minutes }) : undefined, session: { phase: 'ended', minutes } });
         }
       }),
     [log, notify, isListDetail, t]

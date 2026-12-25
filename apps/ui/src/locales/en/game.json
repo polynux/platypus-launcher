@@ -421,7 +421,6 @@
     "starting": "Starting",
     "saveConflict": "Save conflict, resolve",
     "saveSynced": "Saves in sync",
-    "saveSyncing": "Uploading save",
     "saveUnchecked": "Saves not checked",
     "saveOff": "Cloud saves off",
     "launchFrom": "Launch from",
@@ -482,7 +481,7 @@
     "crashed": "Crashed"
   },
   "compatTab": {
-    "crashBanner": "{{count}} of the last runs crashed.",
+    "crashBanner": "The last launch crashed.",
     "seeFixes": "See fixes",
     "suggestedTitle": "Suggested tweaks",
     "suggestedMeta": "{{count}} suggested",

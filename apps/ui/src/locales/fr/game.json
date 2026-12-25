@@ -421,7 +421,6 @@
     "starting": "Démarrage",
     "saveConflict": "Conflit de sauvegardes, résoudre",
     "saveSynced": "Sauvegardes synchronisées",
-    "saveSyncing": "Envoi de la sauvegarde",
     "saveUnchecked": "Sauvegardes non vérifiées",
     "saveOff": "Sauvegardes cloud désactivées",
     "launchFrom": "Lancer depuis",
@@ -482,7 +481,7 @@
     "crashed": "Planté"
   },
   "compatTab": {
-    "crashBanner": "{{count}} des derniers lancements ont planté.",
+    "crashBanner": "Le dernier lancement a planté.",
     "seeFixes": "Voir les correctifs",
     "suggestedTitle": "Ajustements suggérés",
     "suggestedMeta": "{{count}} suggérés",

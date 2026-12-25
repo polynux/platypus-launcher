@@ -218,6 +218,8 @@ export interface ActivityEvent {
   game?: string;
   detail: string;
   meta?: string;
+  /** What a `session` row says about the run; the text above is only for people. */
+  session?: { phase: 'started' | 'ended' | 'failed'; minutes: number };
 }
 
 export type View =

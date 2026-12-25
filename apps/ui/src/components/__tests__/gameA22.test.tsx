@@ -4,11 +4,15 @@
 // shows under the strip, and the drawer categories map to real settings.
 import React from 'react';
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
-import { fireEvent, render as rtlRender, cleanup, screen, within } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Effect } from 'effect';
 
-const cloudState = vi.hoisted(() => ({ status: null as null | { state: string; conflicts: unknown[]; checkedAt: number } }));
+const cloudState = vi.hoisted(() => ({
+  status: null as null | { state: string; conflicts: unknown[]; checkedAt: number },
+  handlers: new Set<(e: unknown) => void>(),
+  cancel: vi.fn(),
+}));
 
 vi.mock('../../lib/theme', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../lib/theme')>();
@@ -62,6 +66,7 @@ vi.mock('../../effect/runtime', () => ({
     getGameAchievements: () => Effect.fail(new Error('no achievements')),
     getCloudInfo: () => Effect.succeed({ mode: 'auto', plugin_mode: 'auto', game_mode: '', status: cloudState.status, running: false } as never),
     checkCloudSaves: () => Effect.succeed({ mode: 'auto', plugin_mode: 'auto', game_mode: '', status: cloudState.status, running: false } as never),
+    cancelCloudSync: (id: string) => { cloudState.cancel(id); return Effect.succeed(true as never); },
     listSaveBackups: () => Effect.succeed([] as never),
     setGameStatus: () => Effect.succeed({ status: 'backlog', user_notes: '' } as never),
     setGameNotes: () => Effect.succeed(undefined as never),
@@ -70,7 +75,7 @@ vi.mock('../../effect/runtime', () => ({
   onJobs: () => () => {},
   onActivity: () => () => {},
   onSession: () => () => {},
-  onCloud: () => () => {},
+  onCloud: (cb: (e: unknown) => void) => { cloudState.handlers.add(cb); return () => cloudState.handlers.delete(cb); },
   onFamily: () => () => {},
   onSocial: () => () => {},
   onPlaytime: () => () => {},
@@ -295,6 +300,32 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     expect(screen.queryByRole('button', { name: 'Library' })).toBeNull();
   });
 
+  it('shows a running save download beside Play, and cancels it', async () => {
+    const g = game();
+    page(g);
+    const emit = (e: object) => act(() => cloudState.handlers.forEach((cb) => cb({ game_id: g.id, ...e })));
+    await screen.findByText('Saves not checked');
+    emit({ kind: 'progress', phase: 'download', done: 3, total: 12 });
+    expect(screen.getByRole('status')).toHaveTextContent('Downloading saves3/12');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel cloud sync' }));
+    expect(cloudState.cancel).toHaveBeenCalledWith(g.id);
+    emit({ kind: 'canceled' });
+    expect(await screen.findByText('Saves not checked')).toBeInTheDocument();
+  });
+
+  it('lists finished runs only, and calls a short one normal', async () => {
+    const g = game();
+    const row = (id: number, phase: 'started' | 'ended' | 'failed', minutes: number, ageDays = 0) =>
+      ({ id, ts: Date.now() - ageDays * 86_400_000, type: 'session' as const, game: g.id, detail: '', session: { phase, minutes } });
+    // Six newer rows used to push older runs out of the tab.
+    const installs = Array.from({ length: 6 }, (_, i) => ({ id: 100 + i, ts: Date.now(), type: 'download' as const, game: g.id, detail: '' }));
+    page(g, { activity: [...installs, row(1, 'ended', 0), row(2, 'started', 0), row(3, 'failed', 90), row(4, 'ended', 30, 20)] });
+    fireEvent.click(await screen.findByRole('tab', { name: /Activity.*2/ }));
+    expect(screen.getAllByText('Quit normally')).toHaveLength(1);
+    expect(screen.getAllByText('Crashed')).toHaveLength(1);
+    expect(screen.getByText('2 sessions in the last two weeks, 1 h 30 min in all.')).toBeInTheDocument();
+  });
+
   it('tabs carry counts: achievements, activity, saves, compat', async () => {
     const g = game();
     render(
@@ -302,7 +333,7 @@ describe('/22 hero, tabs and side (issue #137)', () => {
         game={g}
         plugin={plugin()}
         runners={base.runners as never}
-        activity={[{ id: 1, ts: Date.now(), type: 'session', game: g.id, detail: 'played' }]}
+        activity={[{ id: 1, ts: Date.now(), type: 'session', game: g.id, detail: 'played', session: { phase: 'ended', minutes: 5 } }]}
         {...base}
         collections={[]}
         onManageCollections={() => {}}
