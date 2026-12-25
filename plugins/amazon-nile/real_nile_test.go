@@ -133,7 +133,7 @@ func TestAmazonMissingFilesAreRepaired(t *testing.T) {
 			if j.State != jobs.StateFailed || !strings.Contains(j.Error, "couldn't be downloaded") {
 				t.Fatalf("install: %+v", j)
 			}
-			if got := calls(t); strings.Count(got, "verify amzn1.tt.1") != 1 {
+			if got := calls(t); strings.Count(got, "verify amzn1.tt.1") != 1 || strings.Index(got, "update amzn1.tt.1") > strings.Index(got, "verify amzn1.tt.1") {
 				t.Fatalf("calls, want one repair:\n%s", got)
 			}
 			amazonStore(t, map[string]any{})
@@ -143,36 +143,101 @@ func TestAmazonMissingFilesAreRepaired(t *testing.T) {
 			if j = waitJob(t, q, j.ID); j.State != jobs.StateDone {
 				t.Fatalf("retry: %+v", j)
 			}
-			if st, err := os.Stat(filepath.Join(folder, "Amazon Game", "data.pak")); err != nil || st.Size() != 3*MIB {
-				t.Fatalf("data.pak after the retry: %v, %v", st, err)
-			}
-			if left, _ := filepath.Glob(filepath.Join(folder, "Amazon Game", "*.patch")); len(left) != 0 {
-				t.Fatalf("left behind: %v", left)
-			}
+			checkFiles(t, filepath.Join(folder, "Amazon Game"), "v1")
 		})
 	}
 }
 
-// An update of a game with missing files repairs it first: nile would only
-// fetch what changed between the versions.
-func TestAmazonUpdateOfAnIncompleteGame(t *testing.T) {
+// The files of the version the store has now, and nothing else.
+func checkFiles(t *testing.T, dir, version string) {
+	t.Helper()
+	if raw, _ := os.ReadFile(filepath.Join(dir, "bin", "game.exe")); string(raw) != "MZ"+version {
+		t.Errorf("game.exe = %q, want version %s", raw, version)
+	}
+	if st, err := os.Stat(filepath.Join(dir, "data.pak")); err != nil || st.Size() != 3*MIB {
+		t.Errorf("data.pak: %v, %v", st, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*", "*.patch")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+// A game with missing files ends complete and at the store's version, however
+// it got there. nile takes a version for installed once it saw it, so the
+// order of its commands matters, and so does remembering what failed.
+func TestAmazonIncompleteGamesBecomeCurrent(t *testing.T) {
+	incomplete := map[string]any{"drop": []string{"data.pak"}}
+	v2 := map[string]any{"version": "v2"}
+	for name, c := range map[string]struct {
+		install map[string]any // the store during the install
+		update  map[string]any // during a first update, if any
+		kind    string         // the job that must repair it
+	}{
+		"an update of an incomplete install": {install: incomplete, kind: jobs.KindUpdate},
+		"a retried install, a version later": {install: incomplete, kind: jobs.KindInstall},
+		"an update whose repair failed too": {install: map[string]any{}, kind: jobs.KindUpdate, update: map[string]any{
+			"version": "v2", "drop": []string{"bin/game.exe"}, "noManifest": []string{"verify"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, q, store, folder := setup(t)
+			login(t, m)
+			game := listed(t, store)[0]
+			amazonStore(t, c.install)
+			last := run(t, q, jobs.KindInstall, game, folder)
+			if c.update != nil {
+				amazonStore(t, c.update)
+				last = run(t, q, jobs.KindUpdate, listed(t, store)[0], folder)
+			}
+			if last.State != jobs.StateFailed {
+				t.Fatalf("with files missing: %+v", last)
+			}
+			// The next job comes later: what is left on the disk is old by then.
+			_ = filepath.WalkDir(folder, func(p string, _ os.DirEntry, _ error) error {
+				old := time.Now().Add(-time.Hour)
+				return os.Chtimes(p, old, old)
+			})
+			amazonStore(t, v2)
+			if j := run(t, q, c.kind, listed(t, store)[0], folder); j.State != jobs.StateDone {
+				t.Fatalf("%s: %+v", c.kind, j)
+			}
+			if game = listed(t, store)[0]; game.Version != "v2" || game.UpdateAvailable {
+				t.Fatalf("afterwards: %+v", game)
+			}
+			checkFiles(t, game.InstallDir, "v2")
+		})
+	}
+}
+
+// nile only deletes the game's own files: what a failed download left, maybe
+// gigabytes, goes too.
+func TestAmazonUninstallOfAnIncompleteGame(t *testing.T) {
 	m, q, store, folder := setup(t)
 	login(t, m)
-	amazonStore(t, map[string]any{"drop": []string{"data.pak"}})
-	if j := run(t, q, jobs.KindInstall, listed(t, store)[0], folder); j.State != jobs.StateFailed {
+	game := listed(t, store)[0]
+	amazonStore(t, map[string]any{"drop": []string{"data.pak", "bin/game.exe"}})
+	if j := run(t, q, jobs.KindInstall, game, folder); j.State != jobs.StateFailed {
 		t.Fatalf("install: %+v", j)
 	}
-	amazonStore(t, map[string]any{"version": "v2"})
-	before := len(calls(t))
-	if j := run(t, q, jobs.KindUpdate, listed(t, store)[0], folder); j.State != jobs.StateDone {
-		t.Fatalf("update: %+v", j)
+	if j := run(t, q, jobs.KindUninstall, game, folder); j.State != jobs.StateDone {
+		t.Fatalf("uninstall: %+v", j)
 	}
-	got := calls(t)[before:]
-	if v, u := strings.Index(got, "verify amzn1.tt.1"), strings.Index(got, "update amzn1.tt.1"); v < 0 || u < v {
-		t.Fatalf("calls, want a repair and then the update:\n%s", got)
+	if left, _ := filepath.Glob(filepath.Join(folder, "Amazon Game", "*")); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
 	}
-	if game := listed(t, store)[0]; game.Version != "v2" || game.UpdateAvailable {
-		t.Fatalf("after the update: %+v", game)
+}
+
+// nile keeps the login keys until Amazon confirms the logout: say so.
+func TestAmazonLogoutThatFails(t *testing.T) {
+	m, _, _, _ := setup(t)
+	login(t, m)
+	amazonStore(t, map[string]any{"down": true})
+	if err := call(t, m, "auth.logout", nil, nil); err == nil || !strings.Contains(err.Error(), "still logged in") {
+		t.Fatalf("logout without a connection: %v", err)
+	}
+	amazonStore(t, map[string]any{})
+	var st types.AuthStatus
+	if err := call(t, m, "auth.logout", nil, &st); err != nil || st.LoggedIn {
+		t.Fatalf("logout: %+v, %v", st, err)
 	}
 }
 

@@ -258,8 +258,11 @@ def auth_complete(params):
 
 def auth_logout(_params):
     setup_env()
-    nile("auth", "--logout", timeout=120)
-    return {"loggedIn": False}
+    _code, _out, err = nile("auth", "--logout", timeout=120)
+    status = auth_status()
+    if status["loggedIn"]:  # nile keeps the keys until Amazon confirms
+        raise RPCError(f"still logged in, Amazon didn't confirm the logout: {reason(err)}")
+    return status
 
 
 # --- library ------------------------------------------------------------
@@ -354,13 +357,11 @@ def start_job(params, kind):
             raise RPCError("installDir is missing or relative; Platypus always sends one")
         ig = installed_games().get(app)
         if ig:
-            # nile finds the folder of an installed game only when told. An
-            # install of one is the retry of an incomplete one, and so may an
-            # update be: nile calls those up to date, only verify looks at the
-            # files.
-            cmds = [["update", app, "--path", ig["path"]]] if kind == "update" else []
-            if kind != "update" or app in incomplete_games():
-                cmds.insert(0, ["verify", app, "--path", ig["path"]])
+            # An install of an installed game is the retry of an incomplete
+            # one, and so may an update be.
+            cmds = repair(app, ig)
+            if kind == "update" and app not in incomplete_games():
+                cmds = cmds[:1]
         elif kind == "update":
             raise RPCError(f"{app} is not installed")
         else:
@@ -369,6 +370,15 @@ def start_job(params, kind):
     if claim_job(job_id, app):
         threading.Thread(target=target, args=args, daemon=True).start()
     return {}
+
+
+def repair(app, ig):
+    """The commands that make an installed game complete and current. The order
+    matters: verify is the one that looks at the files, but it checks those of
+    the version nile last saw and then takes the store's current version for
+    seen, so an update after it would find nothing to do. (nile finds the
+    folder of an installed game only when told.)"""
+    return [[cmd, app, "--path", ig["path"]] for cmd in ("update", "verify")]
 
 
 def run_nile(job_id, cmd, on_line=lambda line: None):
@@ -433,25 +443,27 @@ def follow_install(job_id, app, cmds):
 
     failure, ig, repaired = None, {}, False
     try:
-        while cmds and not failure and not canceled(job_id):
+        while cmds:
             started = time.time()
             bad.clear()
             failure = run_nile(job_id, cmds.pop(0), on_line)
             if failure or canceled(job_id):
                 break
+            if cmds:
+                continue  # the last one, a verify, has the say about the files
             ig = installed_games().get(app)
             if not ig:
                 failure = "nile ended without installing the game"
                 break
             # nile says nothing about files it couldn't download and marks the
-            # game installed: look, and let it verify the files once.
+            # game installed: look, remember it whatever happens next, and
+            # repair it once.
             failure = missing_files(ig, started, bad)
+            remember_incomplete(app, bool(failure))
             if failure and not repaired:
-                failure, repaired = None, True
+                repaired = True
                 state.update(phase="repairing", percent=0)
-                cmds.insert(0, ["verify", app, "--path", ig["path"]])
-            else:
-                remember_incomplete(app, bool(failure))
+                cmds = repair(app, ig)
     except Exception as e:  # a job always ends
         failure = str(e) if isinstance(e, RPCError) else f"{type(e).__name__}: {e}"
     if end_job(job_id):
@@ -514,10 +526,22 @@ def remember_incomplete(app, missing):
         os.replace(tmp, incomplete_path())
 
 
+def remove_partial_files(path):
+    """Deletes what failed downloads left in a game that is being uninstalled:
+    nile only deletes the game's own files."""
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            if name.endswith(".patch"):
+                os.remove(os.path.join(root, name))
+
+
 def follow_uninstall(job_id, app):
     failure = None
     try:
-        if app in installed_games():
+        ig = installed_games().get(app)
+        if ig:
+            if app in incomplete_games():
+                remove_partial_files(ig["path"])
             failure = run_nile(job_id, ["uninstall", app])
             if app not in installed_games():
                 failure = None
