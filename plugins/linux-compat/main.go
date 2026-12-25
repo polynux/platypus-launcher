@@ -157,8 +157,12 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 				}
 			case ok:
 				f.Report = &report{State: "none"}
+				f.TTLSeconds = int(compat.ProtonMissTTL.Seconds()) // the first reports may come any day
 			case g.Online:
 				f.TTLSeconds = 0 // no answer: the core asks again after its retry delay
+			}
+			if g.Online && rating.Stale {
+				f.TTLSeconds = 0 // a fresh answer is on its way
 			}
 		}
 		if svc.Deck != nil {
@@ -169,7 +173,7 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 			} else {
 				d, ok = svc.DeckRatingCacheOnly(id)
 			}
-			if !ok && id != "" && g.Online {
+			if id != "" && g.Online && (!ok || d.Stale) {
 				f.TTLSeconds = 0
 			}
 			if ok && d.Found {
@@ -211,7 +215,7 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 			} else {
 				w, ok = svc.WikiPageCacheOnly(id)
 			}
-			if !ok && g.ProtectionOnline {
+			if g.ProtectionOnline && (!ok || w.Stale) {
 				f.TTLSeconds = 0
 			}
 			if ok && w.Found {

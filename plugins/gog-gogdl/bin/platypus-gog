@@ -50,7 +50,7 @@ import urllib.request
 import zlib
 
 API = 1
-PLUGIN_VERSION = "0.5.2"
+PLUGIN_VERSION = "0.5.3"
 CODE_AUTH_REQUIRED = -32001
 # GOG build ids are long digits (e.g. 57200821661238017).
 BUILD_ID_RE = re.compile(r"[0-9]{4,32}")

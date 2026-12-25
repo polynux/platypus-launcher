@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"platypus/internal/compat"
 	"platypus/internal/types"
@@ -173,8 +174,8 @@ func TestLookupReportsFewAndNoReports(t *testing.T) {
 	if len(facts) != 2 || facts[0].Report == nil || facts[0].Report.State != "few" || facts[0].Report.Count != 2 {
 		t.Fatalf("few reports = %+v", facts)
 	}
-	if facts[1].Report == nil || facts[1].Report.State != "none" {
-		t.Fatalf("no reports = %+v", facts[1])
+	if facts[1].Report == nil || facts[1].Report.State != "none" || facts[1].TTLSeconds != int(compat.ProtonMissTTL.Seconds()) {
+		t.Fatalf("no reports = %+v, want asked again after a day", facts[1])
 	}
 }
 
@@ -245,6 +246,46 @@ func TestLookupAsksAgainWhenDeckOrWikiDoesNotAnswer(t *testing.T) {
 				t.Fatal(rpcErr)
 			}
 			f := got.(map[string]any)["facts"].([]fact)[0]
+			if again := f.TTLSeconds == 0; again != c.again {
+				t.Errorf("ttlSeconds = %d, want asked again soon = %v", f.TTLSeconds, c.again)
+			}
+		})
+	}
+}
+
+// An old saved answer is shown while a fresh one is fetched; the core comes
+// back for the fresh one soon.
+func TestLookupComesBackAfterAnOldAnswer(t *testing.T) {
+	old := time.Now().Add(-60 * 24 * time.Hour)
+	fresh := time.Now()
+	for name, c := range map[string]struct {
+		proton, deck, wiki time.Time
+		again              bool
+	}{
+		"all fresh":  {fresh, fresh, fresh, false},
+		"old rating": {old, fresh, fresh, true},
+		"old deck":   {fresh, old, fresh, true},
+		"old wiki":   {fresh, fresh, old, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			down := errors.New("temporary network error")
+			useService(t, &compat.Service{
+				Ratings: ratingLookupFunc(func(context.Context, string) (compat.Summary, error) { return compat.Summary{}, down }),
+				Deck:    deckLookupFunc(func(context.Context, string) (compat.DeckReport, error) { return compat.DeckReport{}, down }),
+				Wiki:    wikiLookupFunc(func(context.Context, string) (compat.WikiRecord, error) { return compat.WikiRecord{}, down }),
+			})
+			_ = svc.Cache.SetProtonDB("620", compat.ProtonEntry{Found: true, Tier: "gold", Confidence: "strong", Total: 10, FetchedAt: c.proton})
+			_ = svc.Cache.SetDeck("620", compat.DeckEntry{Found: true, Rating: "verified", FetchedAt: c.deck})
+			_ = svc.Cache.SetWiki("620", compat.WikiEntry{Found: true, FetchedAt: c.wiki})
+			params, _ := json.Marshal(lookupParams{Games: []game{{ID: "one", SteamAppID: "620", Online: true, ProtectionOnline: true}}})
+			got, rpcErr := lookup(context.Background(), params)
+			if rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			f := got.(map[string]any)["facts"].([]fact)[0]
+			if f.Report == nil || f.Report.Tier != "gold" || len(f.Badges) != 2 {
+				t.Errorf("saved answers not shown: %+v", f)
+			}
 			if again := f.TTLSeconds == 0; again != c.again {
 				t.Errorf("ttlSeconds = %d, want asked again soon = %v", f.TTLSeconds, c.again)
 			}

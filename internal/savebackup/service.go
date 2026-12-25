@@ -321,8 +321,8 @@ func (s *Service) Restore(game types.Game, backupID string, ctx Context, safety 
 	return Restore(s.backupsRoot(), game.ID, backupID, ctx)
 }
 
-// BackupsApplies says whether backups apply to a game: the global mode is
-// not off and the per-game override is not off.
+// BackupsApplies says whether backups apply to a game: its own setting wins,
+// and a game that follows the global mode is backed up unless that is off.
 func BackupsApplies(st *settings.Store, gameID string) bool {
 	if st == nil {
 		return true
