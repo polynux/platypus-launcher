@@ -150,6 +150,25 @@ func TestRefreshShutdownUnanswered(t *testing.T) {
 	}
 }
 
+// The core asks for the opening spec each time the card reads the client's
+// state: the refusal is logged once per run.
+func TestRefusedOpeningLoggedOncePerRun(t *testing.T) {
+	sess, fc, prefix := refreshStart(t, nil)
+	for i, run := range []string{"r1", "r2"} {
+		job := "refresh-" + run
+		refreshSpec(t, sess, prefix, job)
+		fc.state(run, "started", job)
+		for range 3 {
+			visibleRefused(t, sess, prefix, "reading your library")
+		}
+		if n := strings.Count(strings.Join(fc.logs(), "\n"), "the client's opening waits"); n != i+1 {
+			t.Fatalf("%d refused openings logged after run %d, want one per run", n, i+1)
+		}
+		fc.state(run, "closed", job)
+		fc.waitJobNote("job.failed", job)
+	}
+}
+
 // What a run can't change is "unavailable right now", with why: the core
 // tries again later instead of counting a failure.
 func TestRefreshRefused(t *testing.T) {

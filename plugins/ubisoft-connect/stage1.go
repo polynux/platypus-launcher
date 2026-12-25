@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -126,6 +127,8 @@ type s1Run struct {
 	finishing atomic.Bool
 	// stuck: nothing ended the run, not even the core's stop.
 	stuck atomic.Bool
+	// held is what the log already said waits for this run (under s1's lock).
+	held []string
 	// refused: the client refused to quit because a game runs, until every
 	// game it tracks ended (MessagePlayEnd), or a tracked session ended
 	// with none left. No stop goes through then, whether or not a game
@@ -338,13 +341,24 @@ func s1Busy() string {
 }
 
 // s1Refuse is the error, with that code, that refuses what while a hidden
-// run is up, or nil.
+// run is up, or nil. Logged once per run: the core asks for the client's
+// opening each time the plugin card reads its state.
 func s1Refuse(code int, what string) error {
 	busy := s1Busy()
 	if busy == "" {
 		return nil
 	}
-	logf("info", "stage 1: the "+what+" waits for the last hidden run ("+busy+")")
+	s1.Lock()
+	first := false
+	for _, r := range s1.runs {
+		if !slices.Contains(r.held, what) {
+			r.held, first = append(r.held, what), true
+		}
+	}
+	s1.Unlock()
+	if first {
+		logf("info", "stage 1: the "+what+" waits for the last hidden run ("+busy+")")
+	}
 	return errorf(code, tr(busy))
 }
 
