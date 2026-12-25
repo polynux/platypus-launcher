@@ -1,0 +1,160 @@
+// Library refreshes (protocol 1.27) through the built plugin, with the fake
+// core of stage1_test.go on the other side of the page bridge.
+package main_test
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"platypus/internal/jsonrpc"
+	"platypus/internal/plugins"
+	"platypus/internal/plugtest"
+)
+
+// refreshStart is stage1Start on a prefix whose caches are encrypted: the
+// library can only come from a client run.
+func refreshStart(t *testing.T, extra map[string]string) (*plugtest.Session, *fakeCore, string) {
+	t.Helper()
+	sess, fc, prefix := stage1Start(t, extra)
+	encryptCaches(t, sess, prefix)
+	return sess, fc, prefix
+}
+
+func refreshSpec(t *testing.T, sess *plugtest.Session, prefix, jobID string) {
+	t.Helper()
+	var run plugins.ClientRunSpec
+	call(t, sess, "client.refreshSpec", map[string]any{"prefix": prefix, "jobId": jobID}, &run)
+	wantStage1Run(t, plugins.InstallAnswer{ClientRun: &run, ClientOwnsLocation: true})
+}
+
+// refreshRefused checks client.refreshSpec answers code with want in its message.
+func refreshRefused(t *testing.T, sess *plugtest.Session, prefix string, code int, want string) {
+	t.Helper()
+	err := sess.Call("client.refreshSpec", map[string]any{"prefix": prefix, "jobId": "refused"}, nil)
+	var rpcErr *jsonrpc.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code != code || !strings.Contains(rpcErr.Message, want) {
+		t.Fatalf("client.refreshSpec: %v; want %d with %q", err, code, want)
+	}
+}
+
+func refreshedAt(t *testing.T, sess *plugtest.Session) *int64 {
+	t.Helper()
+	var lib plugins.LibraryList
+	call(t, sess, "library.list", nil, &lib)
+	return lib.RefreshedAt
+}
+
+// The core asks for a run and gets the hidden isolated client. Its run reads
+// the library, quits the client, and ends the core's job once it is gone;
+// library.list then says when that was. A launch that was answered and never
+// started doesn't claim the run: a refresh must not start a game.
+func TestRefreshReadsTheLibrary(t *testing.T) {
+	sess, fc, prefix := refreshStart(t, nil)
+	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
+	call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, nil)
+
+	refreshSpec(t, sess, prefix, "refresh-1")
+	fc.login("r1", "refresh-1")
+	fc.waitSend("QueryGetConnectGameStateInfo")
+	startsRefused(t, sess, "reading your library")
+	visibleRefused(t, sess, prefix, "reading your library")
+	refreshRefused(t, sess, prefix, -32002, "reading your library")
+	fc.event("r1", "QueryResultGetConnectGameStateInfo", gameStates)
+	fc.waitSend("MessageShutdown")
+	if n := fc.jobNotes("job.done", "refresh-1"); len(n) != 0 {
+		t.Fatal("the refresh ended before the client quit")
+	}
+	fc.state("r1", "closed", "refresh-1")
+	fc.waitJobNote("job.done", "refresh-1")
+	if slices.Contains(fc.sendNames(), "MessagePlayGame") {
+		t.Fatal("the refresh started a game")
+	}
+	at := refreshedAt(t, sess)
+	if at == nil || time.Since(time.Unix(*at, 0)) > time.Minute || time.Since(time.Unix(*at, 0)) < -time.Second {
+		t.Fatalf("refreshedAt = %v, want now", at)
+	}
+	refreshSpec(t, sess, prefix, "refresh-2") // the client is free again
+}
+
+// An expired session ends the refresh with the code for it, a client that
+// stalls without one; the kept library stays, as old as it was.
+func TestRefreshThatFails(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code int
+		want string
+		fail func(fc *fakeCore)
+	}{
+		{"expired session", plugins.CodeAuthRequired, "sign in again", func(fc *fakeCore) {
+			fc.event("r1", "QueryResultDeleteSecureStorageItem", nil)
+		}},
+		{"stalled client", 0, "isn't answering", func(*fakeCore) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, fc, prefix := refreshStart(t, map[string]string{"PLATYPUS_UBISOFT_T_LOGIN": "0.5"})
+			kept := `{"prefix": ` + mustJSON(t, prefix) + `, "games": [{"id": "111", "title": "PoP", "state": 1}]}`
+			if err := os.WriteFile(keptFile(sess), []byte(kept), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			refreshSpec(t, sess, prefix, "refresh-1")
+			fc.state("r1", "started", "refresh-1")
+			fc.state("r1", "attached", "refresh-1")
+			tc.fail(fc)
+			fc.waitSend("MessageShutdown")
+			fc.state("r1", "closed", "refresh-1")
+			var u plugins.JobUpdate
+			_ = json.Unmarshal(fc.waitJobNote("job.failed", "refresh-1"), &u)
+			if u.Code != tc.code || !strings.Contains(u.Error, tc.want) {
+				t.Fatalf("job.failed = %+v, want code %d with %q", u, tc.code, tc.want)
+			}
+			// A library kept before 0.6.0 has no date: it reads as old.
+			if at := refreshedAt(t, sess); at == nil || *at != 0 {
+				t.Fatalf("refreshedAt = %v, want 0", at)
+			}
+		})
+	}
+}
+
+// What a run can't change is "unavailable right now", with why: the core
+// tries again later instead of counting a failure.
+func TestRefreshRefused(t *testing.T) {
+	sess, _, prefix := refreshStart(t, nil)
+	wantCode(t, sess, "client.refreshSpec", map[string]any{"prefix": prefix}, jsonrpc.CodeInvalidParams)
+	refreshRefused(t, sess, filepath.Join(t.TempDir(), "none"), -32002, "isn't set up yet")
+
+	// The caches the client writes itself need no refresh, and no date.
+	plantCaches(t, prefix, [][]byte{configRecord(635, 0, gameYAML("Game", "Game.exe"))}, 635)
+	if at := refreshedAt(t, sess); at != nil {
+		t.Fatalf("refreshedAt = %d over the client's own caches, want none", *at)
+	}
+
+	// Nobody signed in to this client yet: the hidden one would only show
+	// its password form.
+	if err := os.RemoveAll(filepath.Join(cacheDir(prefix), "cache")); err != nil {
+		t.Fatal(err)
+	}
+	refreshRefused(t, sess, prefix, -32002, "sign in")
+}
+
+// Without the isolation tools the core refuses the run, and says what to
+// install: the plugin answers it all the same, and leaves the prefix alone.
+func TestRefreshWithoutIsolation(t *testing.T) {
+	sysctl := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(sysctl, "user"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sysctl, "user", "max_user_namespaces"), []byte("0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sess, _, prefix := refreshStart(t, map[string]string{"PLATYPUS_UBISOFT_PROC_SYS": sysctl})
+	refreshSpec(t, sess, prefix, "refresh-1")
+	if reg, err := os.ReadFile(filepath.Join(prefix, "user.reg")); err != nil || string(reg) != stage1UserReg {
+		t.Fatalf("user.reg = %s (%v), want it untouched", reg, err)
+	}
+}

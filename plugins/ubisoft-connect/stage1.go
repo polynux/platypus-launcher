@@ -32,7 +32,8 @@ import (
 //   - the job: install (MessageDownloadGame ... LicensesAccepted, the
 //     licence shown in Platypus first), uninstall (MessageUninstallGame,
 //     then ...Confirmed with both ids), launch (MessagePlayGame), or, for
-//     a run nothing claims, the library alone;
+//     a library refresh (protocol 1.27) or a run nothing claims, the
+//     library alone;
 //   - MessageShutdown once the job is done: no idle client. A launch
 //     shuts down on MessagePlayEnd, and waits when the client refuses
 //     because a game still runs. A client that neither quits nor refuses
@@ -102,8 +103,8 @@ type s1Item struct {
 type s1Job struct {
 	key      string          // the jobId's canonical JSON
 	id       json.RawMessage // the jobId as sent
-	app      string
-	action   string // "install" or "uninstall"
+	app      string          // "" for a refresh
+	action   string          // "install", "uninstall" or "refresh"
 	prefix   string
 	at       time.Time
 	run      *s1Run
@@ -112,7 +113,7 @@ type s1Job struct {
 
 type s1Run struct {
 	id     string
-	job    *s1Job // an install or uninstall
+	job    *s1Job // an install, an uninstall or a library refresh
 	launch string // the game of a launch
 	prefix string
 
@@ -175,7 +176,8 @@ var s1 = struct {
 	calls: map[string]chan bridgeResult{}, status: map[string]launchState{},
 }
 
-// s1AddJob records an install or uninstall answered with a stage-1 spec;
+// s1AddJob records an install, uninstall or refresh answered with a stage-1
+// spec;
 // its run claims it by jobId when the core starts the client.
 func s1AddJob(key string, id json.RawMessage, app, action, prefix string) {
 	s1.Lock()
@@ -321,6 +323,9 @@ func s1Busy() string {
 		switch {
 		case r.finishing.Load():
 		case r.job != nil && s1.jobs[r.job.key] == r.job:
+			if r.job.action == "refresh" {
+				return "client_refresh"
+			}
 			return "client_job"
 		case launch && st.State != "idle":
 			return "client_game"
@@ -661,6 +666,8 @@ func (r *s1Run) drive() {
 		s1.Unlock()
 	}()
 	switch {
+	case r.job != nil && r.job.action == "refresh":
+		logf("info", "stage 1 run "+r.id+": library refresh")
 	case r.job != nil:
 		logf("info", "stage 1 run "+r.id+": "+r.job.action+" of "+r.job.app)
 	case r.launch != "":
@@ -674,7 +681,7 @@ func (r *s1Run) drive() {
 		switch {
 		case r.launch != "":
 			err = r.play()
-		case r.job == nil:
+		case r.job == nil || r.job.action == "refresh":
 			err = r.refresh()
 		case r.job.action == "install":
 			err = r.install()
@@ -753,13 +760,18 @@ func (r *s1Run) login() error {
 	return nil
 }
 
-// refresh is a run no job or launch claims: it waits for the library the
-// login asked for, then asks the client to quit.
+// refresh waits for the library the login asked for, then asks the client to
+// quit, and ends the core's refresh once it did. A run no job or launch claims
+// does the same, with nobody to tell.
 func (r *s1Run) refresh() error {
 	if _, err := r.waitFor(s1Timeout("STEP"), nil, "QueryResultGetConnectGameStateInfo"); err != nil {
 		return err
 	}
-	r.shutdown()
+	if r.job == nil {
+		r.shutdown()
+		return nil
+	}
+	r.finish(func() bool { return true }, "")
 	return nil
 }
 
@@ -817,18 +829,27 @@ func (r *s1Run) end(err error) {
 		setLaunchStatus(r.launch, "idle", msg)
 	}
 	r.shutdown()
-	if r.job != nil {
+	switch {
+	case r.job == nil:
+	case r.job.action == "refresh" && kind == "login":
+		r.failWith(msg, codeAuthRequired) // the core says it in its own words
+	default:
 		r.fail(msg)
 	}
-	// A library refresh fails nothing: the library keeps what it had.
 }
 
-func (r *s1Run) fail(msg string) {
+func (r *s1Run) fail(msg string) { r.failWith(msg, 0) }
+
+// failWith is fail with a code (protocol 1.27), none when 0.
+func (r *s1Run) failWith(msg string, code int) {
 	if r.canceled() {
 		return
 	}
-	text, _ := json.Marshal(msg)
-	notify("job.failed", map[string]json.RawMessage{"jobId": r.job.id, "error": text})
+	u := map[string]any{"jobId": r.job.id, "error": msg}
+	if code != 0 {
+		u["code"] = code
+	}
+	notify("job.failed", u)
 }
 
 func (r *s1Run) canceled() bool {

@@ -1398,8 +1398,17 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
 	fc.waitSend("MessageShutdown")
 	fc.state("r1", "closed", "")
 
+	got, err := os.ReadFile(keptFile(sess))
+	var kept struct {
+		RefreshedAt int64 `json:"refreshedAt"`
+	}
+	_ = json.Unmarshal(got, &kept)
+	if since := time.Now().Unix() - kept.RefreshedAt; since < 0 || since > 60 {
+		t.Errorf("refreshedAt = %d, want now", kept.RefreshedAt)
+	}
 	want := `{
   "prefix": ` + mustJSON(t, prefix) + `,
+  "refreshedAt": ` + mustJSON(t, kept.RefreshedAt) + `,
   "games": [
     {
       "id": "635",
@@ -1419,7 +1428,7 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
   ]
 }
 `
-	if got, err := os.ReadFile(keptFile(sess)); err != nil || string(got) != want {
+	if err != nil || string(got) != want {
 		t.Fatalf("kept library = %s (%v), want:\n%s", got, err, want)
 	}
 	pop := filepath.Join(prefix, "drive_c", "Games", "PoP")

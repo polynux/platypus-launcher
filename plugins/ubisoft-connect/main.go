@@ -10,8 +10,8 @@
 // the specs this plugin answers.
 //
 // Speaks Platypus's plugin protocol (api 1, docs/plugins/protocol.md): JSON-RPC
-// 2.0 over stdin/stdout, one object per line. Negotiates 1.20, 1.23, 1.25 or
-// 1.26 (whichever the core offers highest): the `install` capability is on only
+// 2.0 over stdin/stdout, one object per line. Negotiates 1.20, 1.23, 1.25,
+// 1.26 or 1.27 (whichever the core offers highest): the `install` capability is on only
 // over 1.23 and later, where game.install/game.update/game.uninstall answer a
 // clientRun command (`uplay://install/<id>` / `uplay://uninstall/<id>`) the
 // core runs in the pinned client prefix as part of the plugin's job, and the
@@ -23,8 +23,8 @@
 //   - library.go: the clean-room reader of the client's caches and install
 //     registry (issue #192, docs/research/ubisoft-library-format.md).
 //   - installer.go: the pinned Connect installer and client.setup.
-//   - client.go: the client specs (launchSpec, openSpec, clientRun) and
-//     clientStatus.
+//   - client.go: the client specs (launchSpec, openSpec, refreshSpec,
+//     clientRun) and clientStatus.
 //   - jobs.go: the install/update/uninstall watch that ends the core's job.
 //   - process.go: the /proc scan behind the signin heuristic.
 //   - isolation.go, stage1.go, realign.go, regedit.go: stage 1 over protocol
@@ -60,21 +60,26 @@ import (
 
 const (
 	api           = 1
-	pluginVersion = "0.5.0"
+	pluginVersion = "0.6.0"
 )
 
 // protocols are the versions spoken: 1.20 (setup + launch), 1.23 (plus
 // install via clientRun, and the signin clientStatus state) and 1.25 (plus
-// client.openSpec, so the card can open the client with no game) and 1.26
-// (plus isolated client runs and their page bridge: stage 1). The install
-// capability is on only when 1.23 or later is negotiated.
-var protocols = []string{"1.20", "1.23", "1.25", "1.26"}
+// client.openSpec, so the card can open the client with no game), 1.26
+// (plus isolated client runs and their page bridge: stage 1) and 1.27 (plus
+// client.refreshSpec, so the core can have the library read again). The
+// install capability is on only when 1.23 or later is negotiated.
+var protocols = []string{"1.20", "1.23", "1.25", "1.26", "1.27"}
 
 // codeUnavailable is the "library not readable" state: -32002 is the
 // protocol's "unavailable right now", which the core shows as a library
 // warning with the message as written and no login prompt (there is no auth
 // capability here).
 const codeUnavailable = -32002
+
+// codeAuthRequired is the protocol's "log in first": a library refresh whose
+// saved session expired ends with it (protocol 1.27).
+const codeAuthRequired = -32001
 
 // locales hold the user-facing strings, keyed by the BCP 47 primary tag.
 var locales = map[string]map[string]string{
@@ -93,8 +98,11 @@ var locales = map[string]map[string]string{
 			"first, then try again",
 		"client_job": "Ubisoft Connect is installing or uninstalling a game: " +
 			"stop that first or let it finish, then try again",
+		"client_refresh": "Ubisoft Connect is reading your library in the " +
+			"background: try again in a moment",
 		"client_stuck": "Ubisoft Connect finished, but its hidden client " +
 			"doesn't stop: restart Platypus before you try anything else with it",
+		"no_hidden_run":     "Ubisoft Connect can't run in the background: %s",
 		"client_closed":     "Ubisoft Connect closed before it finished",
 		"no_answer":         "Ubisoft Connect isn't answering: try again (it stalled at: %s)",
 		"step_sign_in":      "signing in",
@@ -126,8 +134,11 @@ var locales = map[string]map[string]string{
 			"d'abord, puis réessayez",
 		"client_job": "Ubisoft Connect installe ou désinstalle un jeu : " +
 			"arrêtez l'opération d'abord ou laissez-la finir, puis réessayez",
+		"client_refresh": "Ubisoft Connect lit votre bibliothèque en " +
+			"arrière-plan : réessayez dans un instant",
 		"client_stuck": "Ubisoft Connect a terminé, mais son client caché " +
 			"ne s'arrête pas : redémarrez Platypus avant de vous en resservir",
+		"no_hidden_run":     "Ubisoft Connect ne peut pas s'exécuter en arrière-plan : %s",
 		"client_closed":     "Ubisoft Connect s'est fermé avant d'avoir terminé",
 		"no_answer":         "Ubisoft Connect ne répond pas : réessayez (étape bloquée : %s)",
 		"step_sign_in":      "connexion",
@@ -350,10 +361,10 @@ func tr(key string) string {
 // needsClient is the one status every unreadable library answers.
 func needsClient() *rpcError { return errorf(codeUnavailable, tr("needs_client")) }
 
-// pickProtocol is the highest protocol both sides speak (1.20, 1.23, 1.25
-// or 1.26); 1.20 when the core offers no later one.
+// pickProtocol is the highest protocol both sides speak (1.20, 1.23, 1.25,
+// 1.26 or 1.27); 1.20 when the core offers no later one.
 func pickProtocol(offered []string) string {
-	for _, version := range []string{"1.26", "1.25", "1.23"} {
+	for _, version := range []string{"1.27", "1.26", "1.25", "1.23"} {
 		if slices.Contains(offered, version) && slices.Contains(protocols, version) {
 			return version
 		}
@@ -366,14 +377,22 @@ func pickProtocol(offered []string) string {
 func negotiated123() bool {
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	return negotiated == "1.23" || negotiated == "1.25" || negotiated == "1.26"
+	return negotiated != "1.20"
 }
 
-// negotiated126 reports whether 1.26 was negotiated (isolated runs: stage 1).
+// negotiated126 reports whether 1.26 or later was negotiated (isolated runs:
+// stage 1).
 func negotiated126() bool {
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	return negotiated == "1.26"
+	return negotiated == "1.26" || negotiated == "1.27"
+}
+
+// negotiated127 reports whether 1.27 was negotiated (library refreshes).
+func negotiated127() bool {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	return negotiated == "1.27"
 }
 
 type initResult struct {
@@ -383,6 +402,8 @@ type initResult struct {
 	Protocol     string   `json:"protocol"`
 	Capabilities []string `json:"capabilities"`
 	Missing      []string `json:"missing"`
+	// Features: over 1.27, the core may have the library read again.
+	Features map[string]map[string]bool `json:"features,omitempty"`
 }
 
 func initialize(p params) (any, error) {
@@ -408,22 +429,27 @@ func initialize(p params) (any, error) {
 	negotiated = picked
 	stateMu.Unlock()
 	resetClientSeen()
-	return initResult{Name: "Ubisoft Connect", Version: pluginVersion, API: api,
-		Protocol: picked, Capabilities: caps, Missing: []string{}}, nil
+	res := initResult{Name: "Ubisoft Connect", Version: pluginVersion, API: api,
+		Protocol: picked, Capabilities: caps, Missing: []string{}}
+	if negotiated127() {
+		res.Features = map[string]map[string]bool{"library": {"clientRefresh": true}}
+	}
+	return res, nil
 }
 
 var methods = map[string]func(params) (any, error){
-	"initialize":        initialize,
-	"library.list":      libraryList,
-	"game.details":      gameDetails,
-	"game.install":      func(p params) (any, error) { return startClientCommand(p, "install") },
-	"game.update":       func(p params) (any, error) { return startClientCommand(p, "update") },
-	"game.uninstall":    func(p params) (any, error) { return startClientCommand(p, "uninstall") },
-	"job.cancel":        jobCancel,
-	"client.setup":      clientSetup,
-	"client.openSpec":   openSpec,
-	"game.launchSpec":   launchSpec,
-	"game.clientStatus": clientStatus,
+	"initialize":         initialize,
+	"library.list":       libraryList,
+	"game.details":       gameDetails,
+	"game.install":       func(p params) (any, error) { return startClientCommand(p, "install") },
+	"game.update":        func(p params) (any, error) { return startClientCommand(p, "update") },
+	"game.uninstall":     func(p params) (any, error) { return startClientCommand(p, "uninstall") },
+	"job.cancel":         jobCancel,
+	"client.setup":       clientSetup,
+	"client.openSpec":    openSpec,
+	"client.refreshSpec": refreshSpec,
+	"game.launchSpec":    launchSpec,
+	"game.clientStatus":  clientStatus,
 }
 
 // methodName is the request's method as text ("None" when absent).

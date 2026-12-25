@@ -325,9 +325,9 @@ func plantClient(t *testing.T, prefix, layout, name string) {
 func TestUbisoftHandshake(t *testing.T) {
 	s := suite(nil).Handshake(t)
 	// The manifest speaks 1.20 (setup + launch), 1.23 (plus the core-run
-	// client commands), 1.25 (plus client.openSpec for the plugin card) and
-	// 1.26 (isolated client runs: stage 1); a core offering up to 1.25
-	// negotiates exactly that.
+	// client commands), 1.25 (plus client.openSpec for the plugin card),
+	// 1.26 (isolated client runs: stage 1) and 1.27 (library refreshes); a
+	// core offering up to 1.25 negotiates exactly that.
 	data, err := os.ReadFile("plugin.json")
 	if err != nil {
 		t.Fatal(err)
@@ -349,11 +349,11 @@ func TestUbisoftHandshake(t *testing.T) {
 	if err := json.Unmarshal(data, &man); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26"}) {
-		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26]", man.Protocol.Versions)
+	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26", "1.27"}) {
+		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26 1.27]", man.Protocol.Versions)
 	}
-	if man.Version != "0.5.0" {
-		t.Fatalf("manifest version = %q, want 0.5.0", man.Version)
+	if man.Version != "0.6.0" {
+		t.Fatalf("manifest version = %q, want 0.6.0", man.Version)
 	}
 	// The store in the Store browser: the sign-in (connect.ubisoft.com) and
 	// the account pages are subdomains of the one domain.
@@ -370,14 +370,22 @@ func TestUbisoftHandshake(t *testing.T) {
 		t.Fatalf("manifest capabilities = %v, want [library install launch]", man.Capabilities)
 	}
 	var init struct {
-		Protocol     string   `json:"protocol"`
-		Capabilities []string `json:"capabilities"`
+		Protocol     string                     `json:"protocol"`
+		Capabilities []string                   `json:"capabilities"`
+		Features     map[string]map[string]bool `json:"features"`
 	}
 	call(t, s, "initialize",
-		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
-	if init.Protocol != "1.26" {
-		t.Fatalf("protocol = %q, want the 1.26 pick", init.Protocol)
+		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26", "1.27"}}, &init)
+	if init.Protocol != "1.27" || !init.Features["library"]["clientRefresh"] {
+		t.Fatalf("initialize = %+v, want the 1.27 pick with library refreshes", init)
 	}
+	init.Features = nil
+	call(t, s, "initialize",
+		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
+	if init.Protocol != "1.26" || init.Features != nil {
+		t.Fatalf("initialize = %+v, want the 1.26 pick without library refreshes", init)
+	}
+	wantCode(t, s, "client.refreshSpec", map[string]any{"prefix": "/x", "jobId": "r"}, jsonrpc.CodeMethodNotFound)
 	if !slices.Equal(init.Capabilities, []string{"library", "install", "launch"}) {
 		t.Fatalf("capabilities = %v, want [library install launch] over 1.26", init.Capabilities)
 	}

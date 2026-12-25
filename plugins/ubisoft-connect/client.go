@@ -178,6 +178,48 @@ func openSpec(p params) (any, error) {
 	return map[string]string{"exe": upcExeWindows}, nil
 }
 
+// refreshSpec is a library refresh (protocol 1.27): the hidden stage-1
+// client, whose run reads the library, keeps it and ends the core's jobId
+// (stage1.go). There is no visible way to do it, so what keeps the hidden
+// client from running is an error here: "unavailable right now" for what
+// ends by itself or waits for the user (a run that isn't over, an open
+// client, one not set up or never signed in to). When isolation is what's
+// missing the spec is answered all the same, the prefix left as it is: the
+// core refuses it and says what to install.
+func refreshSpec(p params) (any, error) {
+	if !negotiated127() {
+		return nil, errorf(-32601, "method not found: client.refreshSpec")
+	}
+	prefix, err := specPrefix(p)
+	if err != nil {
+		return nil, err
+	}
+	jobID, ok := canonicalJSON(p["jobId"])
+	if !ok || !p.truthy("jobId") {
+		return nil, errorf(-32602, "invalid params: jobId is required")
+	}
+	if err := s1Refuse(codeUnavailable, "library refresh"); err != nil {
+		return nil, err
+	}
+	if upcPath(prefix) == "" || winePrefixDir(prefix) == "" {
+		return nil, errorf(codeUnavailable, tr("status_not_set_up"))
+	}
+	if cacheState(prefix).root == "" {
+		return nil, needsClient() // the client kept nothing yet: nobody signed in here
+	}
+	if isolationBlocked() == "" {
+		why, busy := prepareStage1(prefix)
+		if busy != nil {
+			return nil, errorf(codeUnavailable, busy.Error())
+		}
+		if why != "" {
+			return nil, errorf(-32000, fmt.Sprintf(tr("no_hidden_run"), why))
+		}
+	}
+	s1AddJob(string(jobID), p["jobId"], "", "refresh", prefix)
+	return clientRun{Exe: upcExeWindows, Args: stage1Args, Isolation: stage1Isolation()}, nil
+}
+
 type clientRun struct {
 	Exe       string         `json:"exe"`
 	Args      []string       `json:"args"`
