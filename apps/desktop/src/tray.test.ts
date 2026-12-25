@@ -1,19 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  buildMenuModel,
   hideActionForSessionStart,
   isRunningState,
   restoreWindow,
   shouldShowOnSessionEnd,
   TrayState,
 } from './tray.ts';
-
-const text = {
-  show: 'Show Platypus',
-  stop: (title: string) => `Stop ${title}`,
-  quit: 'Quit',
-};
 
 test('running states are starting, running and stopping', () => {
   assert.equal(isRunningState('starting'), true);
@@ -131,31 +124,6 @@ test('unknown game ids never move the window', () => {
   s.settingOn = true;
   assert.equal(s.onSessionEvent('', 'Doom', 'running'), 'none');
   assert.equal(s.onSessionEnd(''), false);
-});
-
-test('the menu shows Platypus, each running game with Stop, and Quit', () => {
-  assert.deepEqual(buildMenuModel([], text), [
-    { kind: 'show', label: 'Show Platypus' },
-    { kind: 'separator' },
-    { kind: 'quit', label: 'Quit' },
-  ]);
-  assert.deepEqual(
-    buildMenuModel(
-      [
-        { id: 'g1', title: 'Doom' },
-        { id: 'g2', title: '' },
-      ],
-      text,
-    ),
-    [
-      { kind: 'show', label: 'Show Platypus' },
-      { kind: 'separator' },
-      { kind: 'stop', label: 'Stop Doom', gameId: 'g1' },
-      { kind: 'stop', label: 'Stop g2', gameId: 'g2' },
-      { kind: 'separator' },
-      { kind: 'quit', label: 'Quit' },
-    ],
-  );
 });
 
 function fakeWindow(over: Partial<{ minimized: boolean; visible: boolean }> = {}) {

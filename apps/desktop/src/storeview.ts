@@ -76,11 +76,6 @@ export class StoreViews {
     this.emit = cb;
   }
 
-  /** The plugin id whose view is shown, or null. */
-  currentPlugin(): string | null {
-    return this.current;
-  }
-
   private currentHeld(): Held | undefined {
     return this.current ? this.held.get(this.current) : undefined;
   }

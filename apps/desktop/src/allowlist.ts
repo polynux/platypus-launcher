@@ -1,7 +1,7 @@
 // The bridge's per-surface allowlists (issue #89): the page may only call
-// the methods the UI actually uses. core.methods is what the core serves,
-// not what a caller may use: a future surface (a theme or plugin-defined UI
-// view) gets its own list here, starting empty.
+// the methods the UI actually uses, not everything the core serves. A future
+// surface (a theme or plugin-defined UI view) gets its own list here,
+// starting empty.
 export type Surface = 'app';
 
 /** Every method apps/ui/src calls through window.platypus.invoke (App.*). */

@@ -22,13 +22,6 @@ export interface TrayGame {
   title: string;
 }
 
-/** A tray menu row the shell turns into a real MenuItem. */
-export type TrayMenuItem =
-  | { kind: 'show'; label: string }
-  | { kind: 'stop'; label: string; gameId: string }
-  | { kind: 'quit'; label: string }
-  | { kind: 'separator' };
-
 /** Window actions the shell performs; TrayState decides, main.ts executes. */
 export type TrayWindowAction = 'hide' | 'minimize' | 'show-quiet' | 'none';
 
@@ -54,19 +47,6 @@ export function hideActionForSessionStart(
 /** Showing happens only when the last running game is gone. */
 export function shouldShowOnSessionEnd(remaining: number): boolean {
   return remaining <= 0;
-}
-
-/** The tray menu model: Show Platypus, the running game(s) each with Stop, Quit. */
-export function buildMenuModel(
-  games: readonly TrayGame[],
-  text: { show: string; stop: (title: string) => string; quit: string },
-): TrayMenuItem[] {
-  const items: TrayMenuItem[] = [{ kind: 'show', label: text.show }];
-  if (games.length > 0) items.push({ kind: 'separator' });
-  for (const g of games) items.push({ kind: 'stop', label: text.stop(g.title || g.id), gameId: g.id });
-  items.push({ kind: 'separator' });
-  items.push({ kind: 'quit', label: text.quit });
-  return items;
 }
 
 /** A minimal window surface: the real BrowserWindow in main.ts, a fake in tests. */
@@ -151,9 +131,5 @@ export class TrayState {
     this.running.delete(gameId);
     if (this.running.size === 0) this.decided = false;
     return shouldShowOnSessionEnd(this.running.size);
-  }
-
-  menu(text: { show: string; stop: (title: string) => string; quit: string }): TrayMenuItem[] {
-    return buildMenuModel(this.games(), text);
   }
 }
