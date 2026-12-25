@@ -614,6 +614,8 @@ def start_job(params, kind):
     app, job_id = params["id"], params["jobId"]
     manifest, meta = target_manifest(app, params.get("target")) if kind != "uninstall" else (None, {})
     if kind == "install":
+        # legendary reuses the folder of an existing install, whatever
+        # --base-path says.
         platform = str(meta.get("platform") or "Windows")
         args = ["-y", "install", app, "--base-path", params["installDir"], "--skip-sdl",
                 "--platform", platform]

@@ -138,3 +138,10 @@ borrowed game is in use, the launch is refused (`game.launchSpec` answers
  `secondsLeft`: Steam gives no deadline in these messages). The warning
  reads Steam's playing list, so it also fires when you play the borrowed
  game on another device. With the friends session off there is no warning.
+
+## Not checked live yet
+
+- Password login on a real account (email code, app code, app confirmation).
+- A real manifest with symlinked folders.
+- The unit of the CDN token expiry time.
+- Peak memory while installing a depot of several GB.

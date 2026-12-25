@@ -63,7 +63,7 @@ layout with `"kind": "data"` and need no approval; see
   that isn't reported as missing: the plugin starts without it. A launch spec
   that uses a helper still needs it declared and on `PATH` (see [Launching](#launching)).
 - `permissions` are shown to the user before approval. They aren't enforced yet
-  (bubblewrap sandbox, plan milestone 8).
+  (the bubblewrap sandbox isn't built).
 - `storefront` declares the store's official website for the embedded store
   view (issue #17): `{ "url": "https://store.example/", "domains":
   ["store.example", "www.example"] }`. `url` must be https and its host inside
