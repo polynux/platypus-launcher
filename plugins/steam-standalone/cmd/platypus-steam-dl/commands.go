@@ -436,17 +436,20 @@ func restoreStaging(dataDir, jobID string, want map[string]depot.Chunk, w *depot
 		return nil
 	}
 	for _, e := range entries {
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			continue
-		}
 		id, err := hex.DecodeString(e.Name())
 		if err != nil {
 			continue
 		}
 		key := string(id)
 		c, ok := want[key]
-		if !ok || uint32(len(raw)) != c.UncompressedLength || depot.Adler0(raw) != c.Checksum {
+		if !ok {
+			continue // another depot of the job staged it
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		if uint32(len(raw)) != c.UncompressedLength || depot.Adler0(raw) != c.Checksum {
 			os.Remove(filepath.Join(dir, e.Name()))
 			continue
 		}
