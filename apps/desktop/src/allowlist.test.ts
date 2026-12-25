@@ -35,10 +35,10 @@ test("the page's list is exactly the methods the UI calls", () => {
 });
 
 test('methods the UI never calls stay refused', () => {
-  // GetGameStatus/RefreshSavePaths/SetSystemLanguages are served but unused
+  // GetGameStatus/SetSystemLanguages are served but unused
   // (issue #89); Locale is internal too (only main calls SetSystemLanguages,
   // straight at the core, and GetGameStatus only backs its setters in Go).
-  for (const m of ['GetGameStatus', 'RefreshSavePaths', 'SetSystemLanguages', 'Locale']) {
+  for (const m of ['GetGameStatus', 'SetSystemLanguages', 'Locale']) {
     assert.equal(isMethodAllowed('app', m), false, m);
   }
   assert.equal(isMethodAllowed('app', 'ApprovePlugin'), true);

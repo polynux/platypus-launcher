@@ -550,13 +550,6 @@ func (a *App) GetGameSaveBackup(gameID string) (string, error) {
 	return a.settings.GameSaveBackup(gameID), nil
 }
 
-// RefreshSavePaths refreshes the save list in the background and returns the
-// game's current save locations.
-func (a *App) RefreshSavePaths(game types.Game) ([]types.SavePath, error) {
-	go a.saveService().Refresh(a.ctx)
-	return a.GetSavePaths(game)
-}
-
 // RefreshSaveManifest refreshes the save list now (the Settings "Update save
 // list" button).
 func (a *App) RefreshSaveManifest() error {

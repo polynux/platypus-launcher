@@ -936,32 +936,6 @@ export namespace types {
     version: string;
   }
 
-  export interface ThemeCatalogAttr {
-    name: string;
-    type: string;
-    min?: number;
-    max?: number;
-    values?: string[];
-  }
-
-  export interface ThemeCatalogAxis {
-    name: string;
-    values: string[];
-    default: string;
-    since: string;
-    inherits?: string;
-  }
-
-  export interface ThemeCatalogEntry {
-    entry: string;
-    since: string;
-    axes: types.ThemeCatalogAxis[];
-    kind?: string;
-    required?: boolean;
-    region?: string;
-    attrs?: types.ThemeCatalogAttr[];
-  }
-
   export interface ThemeInfo {
     id: string;
     name: string;
