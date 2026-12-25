@@ -229,17 +229,17 @@ func TestBundledNeverTouchesADifferentFolder(t *testing.T) {
 // electron-builder's.
 func TestThePackageShipsTheBundledPlugins(t *testing.T) {
 	t.Parallel()
-	script, err := os.ReadFile(filepath.Join("..", "..", "apps", "desktop", "scripts", "bundled-plugins.mjs"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "apps", "desktop", "scripts", "bundled-plugins.mjs"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	script := regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*`).ReplaceAll(raw, nil) // no comments
 	for id := range plugins.BundledPluginIDs {
-		built := regexp.MustCompile(`(?m)^(?:[^/\n]|/[^/\n])*\[\s*['"]` + id + `['"]`)
-		if !built.Match(script) {
+		if !regexp.MustCompile(`\[\s*['"]` + id + `['"]`).Match(script) {
 			t.Errorf("bundled-plugins.mjs doesn't build %s", id)
 		}
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "packaging", "electron-builder.yml"))
+	raw, err = os.ReadFile(filepath.Join("..", "..", "packaging", "electron-builder.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

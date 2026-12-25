@@ -99,4 +99,7 @@ it('says a queue problem from before the window opened once, in the user\'s lang
   // The next failure is said.
   await act(async () => h.notice({ ...h.queueNotice, params: { error: 'no space left on device', failure: '2' } }));
   expect(screen.getByText(/no space left on device/)).toBeInTheDocument();
+  // One from before it that arrives late isn't.
+  await act(async () => h.notice({ ...h.queueNotice, params: { error: 'an older reason', failure: '1' } }));
+  expect(screen.queryByText(/an older reason/)).toBeNull();
 });
