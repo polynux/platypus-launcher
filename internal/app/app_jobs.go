@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"platypus/internal/apperr"
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
@@ -12,8 +13,48 @@ import (
 	"platypus/internal/stores"
 	"platypus/internal/types"
 	"slices"
+	"strconv"
 	"time"
 )
+
+// openQueue loads the download queue and passes its changes to the UI.
+func (a *App) openQueue(dataDir string) (err error) {
+	a.jobs, err = jobs.Open(filepath.Join(dataDir, "jobs.json"), jobBackend{a}, func(list []types.Job) {
+		a.host.Emit("jobs", list)
+		a.tellQueueUnsaved()
+	})
+	return err
+}
+
+// tellQueueUnsaved tells the user when the queue's saves start failing, once
+// per failure. Only the queue's emitter calls it.
+func (a *App) tellQueueUnsaved() {
+	reason, failure := a.jobs.SaveError()
+	if reason == "" || failure == a.queueFailureTold {
+		return
+	}
+	a.queueFailureTold = failure
+	a.host.Errorf("jobs: the queue can't be saved: %s", reason)
+	a.host.Emit("notice", unsavedQueue(reason, failure))
+}
+
+// unsavedQueue is the notice of one failure; its number lets the UI, which can
+// both read and be sent it, say it once.
+func unsavedQueue(reason string, failure int) types.Notice {
+	return types.NewNotice("jobs.unsaved",
+		"The download queue couldn't be saved, so it may be lost when Platypus closes: "+reason,
+		map[string]string{"error": reason, "failure": strconv.Itoa(failure)})
+}
+
+// QueueNotice is what the user should know about the download queue now, empty
+// when all is well. The UI reads it when it opens: the queue already runs
+// before the window exists, and nobody hears a notice sent then.
+func (a *App) QueueNotice() types.Notice {
+	if reason, failure := a.jobs.SaveError(); reason != "" {
+		return unsavedQueue(reason, failure)
+	}
+	return types.Notice{}
+}
 
 // jobBackend runs queue jobs through the owning plugin.
 type jobBackend struct{ a *App }

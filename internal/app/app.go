@@ -48,21 +48,23 @@ const (
 // App struct
 type App struct {
 	// host is how the App reaches the shell it runs in: events, log, dialogs (host.go).
-	host        Host
-	ctx         context.Context
-	stop        context.CancelFunc
-	plugins     *plugins.Manager
-	settings    *settings.Store
-	jobs        *jobs.Queue
-	compatHints compatHintCache
-	compatFacts *compatFactsCache
-	stores      *stores.Registry
-	sessions    *session.Tracker
-	cloud       *cloudsync.Orchestrator
-	social      *social.Manager // friends lists of plugins with the social capability
-	chat        *chat.Manager   // conversations with friends (the chat capability, protocol 1.9)
-	socialMu    sync.Mutex
-	socialGames map[string]socialGame // launched store games by Platypus game id, for "playing"
+	host     Host
+	ctx      context.Context
+	stop     context.CancelFunc
+	plugins  *plugins.Manager
+	settings *settings.Store
+	jobs     *jobs.Queue
+	// queueFailureTold is the last failure to save the queue the user was told of.
+	queueFailureTold int
+	compatHints      compatHintCache
+	compatFacts      *compatFactsCache
+	stores           *stores.Registry
+	sessions         *session.Tracker
+	cloud            *cloudsync.Orchestrator
+	social           *social.Manager // friends lists of plugins with the social capability
+	chat             *chat.Manager   // conversations with friends (the chat capability, protocol 1.9)
+	socialMu         sync.Mutex
+	socialGames      map[string]socialGame // launched store games by Platypus game id, for "playing"
 	// familyEmit delivers family.warning notifications to the UI (the
 	// "family" event). Nil until the window exists; tests replace it.
 	familyEmit func(types.FamilyWarning)
@@ -406,10 +408,7 @@ func (a *App) startup(ctx context.Context) {
 		a.host.Errorf("customization: %v", err)
 	}
 
-	a.jobs, err = jobs.Open(filepath.Join(dataDir, "jobs.json"), jobBackend{a}, func(list []types.Job) {
-		a.host.Emit("jobs", list)
-	})
-	if err != nil {
+	if err := a.openQueue(dataDir); err != nil {
 		a.host.Errorf("jobs: %v", err)
 	}
 	a.jobs.SetCleanupAfter(cleanupAfter(a.settings.CancelCleanupDays()))

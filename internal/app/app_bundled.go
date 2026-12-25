@@ -11,8 +11,9 @@ import (
 	"platypus/internal/plugins"
 )
 
-// Bundled store plugins (issue #54): the core ships the steam plugin and
-// installs it on startup when it's missing, so existing users lose nothing.
+// Bundled plugins (issue #54): the core ships the steam, linux-compat and
+// runner plugins and installs each on startup when it's missing, so existing
+// users lose nothing.
 // The bundled copy is a folder of ready plugin folders: $PLATYPUS_BUNDLED_PLUGINS
 // when set to an absolute path, else <dir of the core executable>/plugins
 // (see docs/packaging.md). Installs are atomic (temp dir + rename) and never

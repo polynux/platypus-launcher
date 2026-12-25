@@ -7,10 +7,13 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"platypus/internal/plugins"
 	"platypus/internal/settings"
+
+	"gopkg.in/yaml.v3"
 )
 
 func bundledApp(t *testing.T, pluginsDir string) *App {
@@ -233,4 +236,37 @@ func TestBundledNeverTouchesADifferentFolder(t *testing.T) {
 	if _, err := os.Stat(sentinel); err != nil {
 		t.Fatal("different folder was touched")
 	}
+}
+
+// "bun run package" builds and ships every bundled plugin the core looks for
+// next to itself. The parser refuses a key written twice, like
+// electron-builder's.
+func TestThePackageShipsTheBundledPlugins(t *testing.T) {
+	t.Parallel()
+	script, err := os.ReadFile(filepath.Join("..", "..", "apps", "desktop", "scripts", "bundled-plugins.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range plugins.BundledPluginIDs {
+		built := regexp.MustCompile(`(?m)^(?:[^/\n]|/[^/\n])*\[\s*['"]` + id + `['"]`)
+		if !built.Match(script) {
+			t.Errorf("bundled-plugins.mjs doesn't build %s", id)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "packaging", "electron-builder.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		ExtraResources []struct{ From, To string } `yaml:"extraResources"`
+	}
+	if err := yaml.Unmarshal(raw, &config); err != nil {
+		t.Fatalf("electron-builder can't read its config: %v", err)
+	}
+	for _, r := range config.ExtraResources {
+		if r.From == "packaging/stage/bundled-plugins" && r.To == "plugins" {
+			return
+		}
+	}
+	t.Fatalf("the bundled plugins folder isn't shipped as plugins: %+v", config.ExtraResources)
 }

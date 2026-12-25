@@ -140,6 +140,9 @@ export const LauncherApi = {
   checkRemoveRunner: (id: string) => call<gen.RunnerRemoveCheck>('CheckRemoveRunner', () => App.CheckRemoveRunner(id)),
   removeRunner: (id: string, force: boolean) => call<void>('RemoveRunner', () => App.RemoveRunner(id, force)),
 
+  // What the user should know about the download queue now; an empty message
+  // when all is well.
+  queueNotice: () => call<Notice>('QueueNotice', async () => (await App.QueueNotice()) ?? { message: '' }),
   // Whether the machine looks online (issue #44): background work skips its
   // fetches while offline, and the library shows its last known listing.
   getNetState: () => call<gen.NetState>('GetNetState', async () => (await App.GetNetState()) ?? { online: true, since: 0 }),
@@ -688,6 +691,11 @@ export function onLibrary(cb: (gameId: string) => void): () => void {
 /** Whether the machine looks online, and when the state began (issue #44). */
 export function onNetState(cb: (s: gen.NetState) => void): () => void {
   return onEvent('netstate', cb);
+}
+
+/** Subscribe to notices about the core itself, such as a queue that can't be saved. */
+export function onNotice(cb: (n: Notice) => void): () => void {
+  return onEvent('notice', cb);
 }
 
 /** Subscribe to playtime changes: a plugin's report changed a library value. */

@@ -156,16 +156,15 @@ func touchManifest(cacheDir string) {
 }
 
 // GameIDs splits a game's store identity: the compat Steam AppID (or the
-// store id for store games) and the gog id from info_source "gog:<id>".
+// store id of a Steam game) and the GOG id (the store id of a GOG game, or
+// info_source "gog:<id>"). Another store's id says nothing here: Ubisoft's are
+// numbers too, and would name an unrelated Steam game.
 func GameIDs(game types.Game, compatAppID, infoSource string) (steamID, gogID string) {
 	if game.Source != "" && game.Source != types.SourceCustom {
 		if isSteamSource(game) {
 			steamID = game.StoreAppID
 		} else if isGogSource(game) {
 			gogID = game.StoreAppID
-		} else {
-			// Plugin games keyed by Steam or GOG id still match by id.
-			steamID = game.StoreAppID
 		}
 	}
 	if compatAppID != "" {

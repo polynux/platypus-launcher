@@ -35,7 +35,7 @@ import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
 import { TooltipProvider } from './components/ds/tooltip';
 import { onEvent } from './effect/bridge';
-import { LauncherApi, onActivity, onCloud, onJobs, onLibrary, onLibraryPartial, onPlaytime, onSession, onSocial } from './effect/runtime';
+import { LauncherApi, onActivity, onCloud, onJobs, onLibrary, onLibraryPartial, onNotice, onPlaytime, onSession, onSocial } from './effect/runtime';
 import type { types as gen } from './gen/models';
 import { reconcileViews, upsertView } from './lib/social';
 import { ensureTerms } from './lib/termsRequest';
@@ -540,8 +540,22 @@ export function AppContent() {
       .then(
         (st) => applyLanguage(st?.language ?? ''),
         () => applyLanguage(''),
-      );
+      )
+      // The queue runs before this window opens: what went wrong by then is
+      // read once, in the right language; what goes wrong later is sent.
+      .then(() => Effect.runPromise(LauncherApi.queueNotice()))
+      .then((n) => tellNotice.current(n))
+      .catch(() => {});
   }, []);
+  const failureTold = useRef(0);
+  const tellNotice = useRef((_: Notice) => {});
+  tellNotice.current = (n) => {
+    const failure = Number(n?.params?.failure ?? 0);
+    if (!n?.message || (failure > 0 && failure <= failureTold.current)) return;
+    failureTold.current = Math.max(failure, failureTold.current);
+    notify(noticeText(n), 'err');
+  };
+  useEffect(() => onNotice((n) => tellNotice.current(n)), []);
 
   // The picked theme (issue #93) replaces the one applied from the cache at boot.
   useEffect(() => { void loadTheme(); }, []);

@@ -42,7 +42,7 @@ vi.mock('../../effect/runtime', () => ({
   onFamily: () => () => {},
   onSocial: () => () => {},
   onChat: () => () => {},
-  onPlaytime: () => () => {},
+  onPlaytime: () => () => {}, onNotice: () => () => {},
   onLibrary: () => () => {},
   onLibraryPartial: () => () => {},
 }));

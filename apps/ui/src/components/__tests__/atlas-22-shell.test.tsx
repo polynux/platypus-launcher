@@ -286,7 +286,7 @@ vi.mock('../../effect/runtime', () => {
     onJobs: () => () => {},
     onLibrary: () => () => {},
     onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {},
+    onPlaytime: () => () => {}, onNotice: () => () => {},
     onActivity: () => () => {},
   onSession: () => () => {},
     onSocial: () => () => {},

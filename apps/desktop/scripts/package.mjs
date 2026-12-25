@@ -3,7 +3,7 @@
 // (plus a tar.gz) with electron-builder, configured by
 // packaging/electron-builder.yml. Output lands in packaging/dist/.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const repo = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -19,6 +19,8 @@ const electronVersion = JSON.parse(readFileSync(path.join(desktop, 'package.json
 
 const run = (cmd, args, cwd, env = {}) => execFileSync(cmd, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
 
+// The whole folder is packed: nothing from an earlier build may stay in it.
+rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 
 console.log('» building the UI');

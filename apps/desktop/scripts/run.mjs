@@ -105,7 +105,7 @@ run('node', ['scripts/build.mjs'], here);
 const env = {
   ...process.env,
   PLATYPUS_CORE: path.join(here, '.build/platypus-core'),
-  // Where the core finds the bundled steam plugin (issue #54).
+  // Where the core finds the bundled plugins (issue #54).
   PLATYPUS_BUNDLED_PLUGINS: path.join(here, '.build/bundled-plugins'),
   // Explicit, so the page never depends on how Electron judges "packaged".
   PLATYPUS_FRONTEND_DIST: path.join(frontend, 'dist'),

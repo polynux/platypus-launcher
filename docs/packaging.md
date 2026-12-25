@@ -70,9 +70,9 @@ folders directly, and on Linux they stay unresolved.
 
 ## Bundled plugins (issue #54)
 
-The distributable ships the Steam client source as a ready plugin folder,
-and the core auto-installs it on startup when no `steam` plugin is
-installed — existing users lose nothing. The dev run builds it too, so
+The distributable ships the `steam`, `linux-compat` and `runner` plugins as
+ready plugin folders, and the core installs each on startup when it is
+missing — existing users lose nothing. The dev run builds them too, so
 `bun run dev` behaves like the packaged app.
 
 - Source: `$PLATYPUS_BUNDLED_PLUGINS` (a folder of ready plugin folders),
@@ -82,10 +82,10 @@ installed — existing users lose nothing. The dev run builds it too, so
   (`apps/desktop/scripts/package.mjs` + `packaging/electron-builder.yml`)
   stages `packaging/stage/bundled-plugins` next to the core binary.
   Both go through `apps/desktop/scripts/bundled-plugins.mjs`.
-- Install: atomic (temp dir + rename) into `<plugins>/steam`, then approved
+- Install: atomic (temp dir + rename) into `<plugins>/<id>`, then approved
   with trust pre-seeded for that manifest hash. It never deletes or
-  overwrites a different plugin folder: an existing `steam` folder whose
-  manifest isn't the steam plugin is left alone with a warning.
+  overwrites a different plugin folder: an existing `<id>` folder whose
+  manifest names another plugin is left alone with a warning.
 - Updates: when the bundled copy's manifest version is newer than the
   installed one, it replaces it and re-pins the hash, keeping the user's
   choices (stays disabled when disabled, keeps its install folder and

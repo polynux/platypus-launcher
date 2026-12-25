@@ -924,6 +924,25 @@ func TestScanLocalRecursiveAndPlatforms(t *testing.T) {
 	}
 }
 
+// A save folder moved to another disk and linked back is scanned like the
+// folder itself, under the path the rule names; links inside it stay out.
+func TestScanLocalFollowsALinkedSaveFolder(t *testing.T) {
+	dir, disk := t.TempDir(), t.TempDir()
+	ctx := cloudContext{OS: "linux", Home: "/home/u", InstallDir: dir}
+	for _, recursive := range []string{"0", "1"} {
+		ufs := parseCloudRules(mustParseKV(t, `"ufs" { "savefiles" {
+			"0" { "root" "GameInstall" "path" "saves" "pattern" "*.sav" "recursive" "`+recursive+`" } } }`))
+		writeLocal(t, filepath.Join(disk, "real", "a.sav"), "a")
+		writeLocal(t, filepath.Join(disk, "elsewhere", "b.sav"), "b")
+		_ = os.Symlink(filepath.Join(disk, "real"), filepath.Join(dir, "saves"))
+		_ = os.Symlink(filepath.Join(disk, "elsewhere"), filepath.Join(disk, "real", "linked"))
+		got := scanLocal(ufs, ctx, 0)
+		if sc, ok := got[filepath.Join(dir, "saves", "a.sav")]; len(got) != 1 || !ok || sc.Rel != "saves/a.sav" {
+			t.Fatalf("recursive %s: scan = %+v, want saves/a.sav alone", recursive, got)
+		}
+	}
+}
+
 // The rule paths appinfo really carries are spelled "/My Games/…", "./saves/"
 // or "Steam Save/"; the scan must find those files and name them the way the
 // mapper spells them, or the upload name is rejected and re-uploaded forever
