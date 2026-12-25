@@ -62,7 +62,7 @@ in the Plugins view, then you log in from there.
 | Steam (without the client) | `steam-standalone` | Python 3 | works; password login never tested on a real account |
 | Epic | `epic-legendary` | [legendary](https://github.com/derrod/legendary) | works |
 | GOG | `gog-gogdl` | [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) | works |
-| Amazon | `amazon-nile` | [nile](https://github.com/imLinguin/nile) | only tested against a fake nile |
+| Amazon | `amazon-nile` | [nile](https://github.com/imLinguin/nile) | works with nile 1.2.0 against a pretend Amazon; never tested on a real account |
 | Test store | `echo` | nothing | fake games, for trying the UI without an account |
 
 ```sh
