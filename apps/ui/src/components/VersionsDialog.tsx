@@ -66,7 +66,8 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
       (e) => setError(coreErrMsg(e)),
     );
   }, [game.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { void load(); }, [load]);
+  // The version changes under an open page when a queued switch finishes.
+  useEffect(() => { void load(); }, [load, game.version]);
 
   // Closing an embedded page would close the settings around it, with whatever
   // else is unsaved there: it shows the new state instead.

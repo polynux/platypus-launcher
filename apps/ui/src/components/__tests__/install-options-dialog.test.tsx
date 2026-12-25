@@ -319,6 +319,18 @@ describe('add-ons embedded in the Atlas game settings', () => {
     fireEvent.click(apply());
     await waitFor(() => expect(api.updateGameWithOptions).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(apply()).toBeDisabled()); // what was applied is the new start
+
+    // Cancel also takes back the first of the two clicks a removal needs.
+    const soundtrack = screen.getByLabelText('Soundtrack');
+    fireEvent.click(soundtrack);
+    fireEvent.click(apply());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(soundtrack);
+    fireEvent.click(apply());
+    await new Promise((r) => setTimeout(r, 20)); // a queued update would have gone out by now
+    expect(api.updateGameWithOptions).toHaveBeenCalledTimes(1);
+    fireEvent.click(apply());
+    await waitFor(() => expect(api.updateGameWithOptions).toHaveBeenCalledTimes(2));
     expect(onClose).not.toHaveBeenCalled();
   });
 });

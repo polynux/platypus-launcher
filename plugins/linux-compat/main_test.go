@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -248,6 +249,38 @@ func TestLookupAsksAgainWhenDeckOrWikiDoesNotAnswer(t *testing.T) {
 			f := got.(map[string]any)["facts"].([]fact)[0]
 			if again := f.TTLSeconds == 0; again != c.again {
 				t.Errorf("ttlSeconds = %d, want asked again soon = %v", f.TTLSeconds, c.again)
+			}
+		})
+	}
+}
+
+// Same for the anti-cheat list, which comes as one file for every game.
+func TestLookupAsksAgainWithoutTheAntiCheatList(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		again  bool
+	}{
+		"list down":     {http.StatusNotFound, true},
+		"list answered": {http.StatusOK, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(`[{"name":"Portal 2","storeIds":{"steam":"620"},"anticheats":["VAC"],"status":"Supported"}]`))
+			}))
+			defer srv.Close()
+			useService(t, &compat.Service{
+				Ratings:   ratingLookupFunc(noReports),
+				AntiCheat: &compat.AntiCheatStore{Path: filepath.Join(t.TempDir(), "awacy.json"), URL: srv.URL, Fetch: compat.NewFetcher("test")},
+			})
+			params, _ := json.Marshal(lookupParams{Games: []game{{ID: "one", SteamAppID: "620", Online: true, ProtectionOnline: true}}})
+			got, rpcErr := lookup(context.Background(), params)
+			if rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			f := got.(map[string]any)["facts"].([]fact)[0]
+			if again := f.TTLSeconds == 0; again != c.again {
+				t.Errorf("%+v, want asked again soon = %v", f, c.again)
 			}
 		})
 	}

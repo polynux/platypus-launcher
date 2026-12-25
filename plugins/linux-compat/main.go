@@ -188,6 +188,9 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 		if svc.AntiCheat != nil {
 			if g.ProtectionOnline {
 				cat = svc.AntiCheatCatalogue(ctx)
+				if svc.AntiCheat.Stale(cat) { // nil too: never fetched
+					f.TTLSeconds = 0
+				}
 			} else {
 				cat = svc.AntiCheat.Load()
 			}
