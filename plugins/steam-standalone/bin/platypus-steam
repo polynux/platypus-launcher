@@ -688,6 +688,12 @@ def stop_qr_login():
     # sleeping out the full wait.
     if ready is not None:
         ready.set()
+    if proc is not None:
+        # A helper waiting for the phone polls for minutes: don't wait for it.
+        try:
+            proc.kill()
+        except OSError:
+            pass
     _reap(proc)
 
 
@@ -5445,7 +5451,7 @@ def initialize(params):
                 "1.19" if "1.19" in offered else
                 "1.18" if "1.18" in offered else
                 "1.17" if "1.17" in offered else "1.14")
-    return {"name": "Steam (standalone)", "version": "0.33.1", "api": API,
+    return {"name": "Steam (standalone)", "version": "0.33.2", "api": API,
             "protocol": protocol,
             "capabilities": ["library", "install", "launch", "auth", "discard", "save-context", "terms", "versions", "family",
                              "verify", "achievements", "playtime", "cloud-saves", "social", "chat", "settings", "install-options", "workshop", "redeem"],

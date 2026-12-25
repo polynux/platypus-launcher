@@ -501,6 +501,23 @@ func TestSteamPasswordTwoStepEmail(t *testing.T) {
 	}
 }
 
+// The dialog opens with a QR code whose helper polls for minutes: a password
+// typed instead must not wait for that helper to end by itself.
+func TestSteamPasswordDoesNotWaitForTheQRHelper(t *testing.T) {
+	e := setup(t)
+	if err := e.call("auth.begin", nil, &types.AuthPrompt{}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	e.login()
+	if took := time.Since(start); took > 8*time.Second {
+		t.Fatalf("the password login took %v with a QR code open", took)
+	}
+	if alive, _ := e.countAuthHelpers(); alive != 0 {
+		t.Fatalf("%d login helpers still run after the login", alive)
+	}
+}
+
 // Same shape for TOTP codes: the kind is named, one Begin, one Update.
 func TestSteamPasswordTwoStepTOTP(t *testing.T) {
 	testenv.RequireSlow(t)

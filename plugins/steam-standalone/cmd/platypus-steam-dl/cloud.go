@@ -680,7 +680,7 @@ func uploadCloudName(sc cloudScanned, list []cloudFile) (root, rel string) {
 }
 
 // scanLocal finds the device files matching the rules: match by local path.
-// Symlinked directories are not descended into.
+// A rule's own folder may be a symlink; symlinks inside it are not followed
 // (keeps the scan inside the mapped dir).
 func scanLocal(ufs *cloudUFS, ctx cloudContext, steamID uint64) map[string]cloudScanned {
 	out := map[string]cloudScanned{} // local path -> match
@@ -711,15 +711,16 @@ func scanLocal(ufs *cloudUFS, ctx cloudContext, steamID uint64) map[string]cloud
 			continue
 		}
 		if r.Recursive {
-			_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			real, err := filepath.EvalSymlinks(dir) // WalkDir doesn't enter a root that is a symlink
+			if err != nil {
+				continue
+			}
+			_ = filepath.WalkDir(real, func(p string, d os.DirEntry, err error) error {
 				if err != nil {
 					return nil
 				}
 				if d.IsDir() {
-					if p != dir && d.Type()&os.ModeSymlink != 0 {
-						return filepath.SkipDir
-					}
-					return nil
+					return nil // WalkDir reports a symlink to a folder as a file
 				}
 				if d.Type()&os.ModeSymlink != 0 {
 					return nil
@@ -727,10 +728,11 @@ func scanLocal(ufs *cloudUFS, ctx cloudContext, steamID uint64) map[string]cloud
 				if strings.HasPrefix(d.Name(), ".platypus-cloud-") {
 					return nil // our own half-written temp files: never saves
 				}
-				rel, err := filepath.Rel(dir, p)
+				rel, err := filepath.Rel(real, p)
 				if err != nil {
 					return nil
 				}
+				p = filepath.Join(dir, rel) // the path the rule maps to, not the link's target
 				if match(r.Pattern, rel) {
 					if prev, dup := out[p]; dup {
 						prev.Platforms |= platforms
