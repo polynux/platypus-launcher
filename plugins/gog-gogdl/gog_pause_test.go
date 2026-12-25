@@ -9,13 +9,9 @@ import (
 	"time"
 
 	"platypus/internal/jobs"
+	"platypus/internal/plugtest"
 	"platypus/internal/types"
 )
-
-func (b backend) Discard(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.discard", map[string]any{
-		"jobId": j.ID, "id": j.StoreGameID, "kind": j.Kind, "installDir": j.InstallDir}, nil)
-}
 
 func firstGame(t *testing.T, store interface {
 	Library(context.Context) ([]types.Game, error)
@@ -30,34 +26,6 @@ func firstGame(t *testing.T, store interface {
 	return lib[0]
 }
 
-func waitFor(t *testing.T, q *jobs.Queue, jobID string, ok func(types.Job) bool, what string) types.Job {
-	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range q.List() {
-			if x.ID == jobID {
-				if ok(x) {
-					return x
-				}
-				if x.State == jobs.StateFailed {
-					t.Fatalf("job failed while waiting for %s: %+v", what, x)
-				}
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("job never reached %s: %+v", what, q.List())
-	return types.Job{}
-}
-
-func inState(state string) func(types.Job) bool {
-	return func(j types.Job) bool { return j.State == state }
-}
-
-func started(j types.Job) bool { return j.State == jobs.StateRunning && j.Bytes > 0 }
-
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }
-
 // A slow gogdl, so there is time to pause or cancel the download.
 func slowGogdl(t *testing.T) { t.Setenv("FAKE_GOGDL_STEP", "0.5") }
 
@@ -70,19 +38,19 @@ func TestGogPauseResumeFinishesTheInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, q, j.ID, "first progress", plugtest.Downloading)
 	if err := q.Pause(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, inState(jobs.StatePaused), "paused")
+	plugtest.WaitState(t, q, j.ID, jobs.StatePaused)
 	if err := q.Resume(j.ID); err != nil {
 		t.Fatal(err)
 	}
-	done := waitFor(t, q, j.ID, inState(jobs.StateDone), "done")
+	done := plugtest.WaitState(t, q, j.ID, jobs.StateDone)
 	if done.ID != j.ID {
 		t.Fatalf("resumed under another id: %+v", done)
 	}
-	if !exists(filepath.Join(folder, "SuperGame", "start.sh")) {
+	if !plugtest.Exists(filepath.Join(folder, "SuperGame", "start.sh")) {
 		t.Fatal("the resumed install didn't finish")
 	}
 	if !firstGame(t, store).IsInstalled {
@@ -100,27 +68,27 @@ func TestGogDiscardRemovesThePartialFolderOnly(t *testing.T) {
 	os.WriteFile(filepath.Join(folder, "Other", "keep.txt"), []byte("x"), 0o644)
 
 	j, _ := q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, folder)
-	waitFor(t, q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, q, j.ID, "first progress", plugtest.Downloading)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, inState(jobs.StateCanceled), "canceled")
-	if !exists(filepath.Join(folder, "SuperGame")) {
+	plugtest.WaitState(t, q, j.ID, jobs.StateCanceled)
+	if !plugtest.Exists(filepath.Join(folder, "SuperGame")) {
 		t.Fatal("cancel must keep the partial folder")
 	}
 	// Right after the cancel: gogdl is still stopping.
 	if err := q.Discard(context.Background(), j.ID); err != nil {
 		t.Fatalf("discard: %v", err)
 	}
-	if exists(filepath.Join(folder, "SuperGame")) {
+	if plugtest.Exists(filepath.Join(folder, "SuperGame")) {
 		t.Fatal("the partial game folder is still there")
 	}
-	if !exists(filepath.Join(folder, "Other", "keep.txt")) || !exists(folder) {
+	if !plugtest.Exists(filepath.Join(folder, "Other", "keep.txt")) || !plugtest.Exists(folder) {
 		t.Fatal("discard deleted something that wasn't the job's")
 	}
 	// A fresh install works afterwards.
 	j2, _ := q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, folder)
-	waitFor(t, q, j2.ID, inState(jobs.StateDone), "done")
+	plugtest.WaitState(t, q, j2.ID, jobs.StateDone)
 }
 
 // A job whose plugin process crashed mid-install (no stop recorded) still
@@ -131,13 +99,13 @@ func TestGogDiscardAfterARestartedPlugin(t *testing.T) {
 	login(t, m)
 	game := firstGame(t, store)
 	j, _ := q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, folder)
-	waitFor(t, q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, q, j.ID, "first progress", plugtest.Downloading)
 	// Cancel in Platypus's queue only, then call discard from a fresh plugin
 	// process: nothing in memory knows the job.
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, inState(jobs.StateCanceled), "canceled")
+	plugtest.WaitState(t, q, j.ID, jobs.StateCanceled)
 	time.Sleep(time.Second)
 	if pid := m.Running(id); pid > 0 {
 		syscall.Kill(pid, syscall.SIGKILL)
@@ -146,7 +114,7 @@ func TestGogDiscardAfterARestartedPlugin(t *testing.T) {
 	if err := q.Discard(context.Background(), j.ID); err != nil {
 		t.Fatalf("discard: %v", err)
 	}
-	if exists(filepath.Join(folder, "SuperGame")) {
+	if plugtest.Exists(filepath.Join(folder, "SuperGame")) {
 		t.Fatal("the partial folder survived a plugin restart")
 	}
 }
@@ -154,7 +122,7 @@ func TestGogDiscardAfterARestartedPlugin(t *testing.T) {
 func installOnce(t *testing.T, q *jobs.Queue, game types.Game, folder string) {
 	t.Helper()
 	j, _ := q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, folder)
-	waitFor(t, q, j.ID, inState(jobs.StateDone), "done")
+	plugtest.WaitState(t, q, j.ID, jobs.StateDone)
 }
 
 // Even if a job's record names an installed game's folder, a discard keeps it:
@@ -180,10 +148,10 @@ func TestGogDiscardKeepsInstalledGamesAndStaysInsideTheFolder(t *testing.T) {
 			t.Fatalf("%s: %v", kind, err)
 		}
 	}
-	if !exists(filepath.Join(folder, "SuperGame", "start.sh")) {
+	if !plugtest.Exists(filepath.Join(folder, "SuperGame", "start.sh")) {
 		t.Fatal("an installed game was deleted")
 	}
-	if !exists(filepath.Join(outside, "keep.txt")) {
+	if !plugtest.Exists(filepath.Join(outside, "keep.txt")) {
 		t.Fatal("discard escaped the install folder")
 	}
 }
@@ -212,32 +180,32 @@ func TestGogDiscardKeepsAGameInstalledAfterTheCancel(t *testing.T) {
 		return p
 	}
 	j, _ := q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, folder)
-	waitFor(t, q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, q, j.ID, "first progress", plugtest.Downloading)
 	// Copied in by the user while the download runs.
 	during := other("Copied During The Download")
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, inState(jobs.StateCanceled), "canceled")
+	plugtest.WaitState(t, q, j.ID, jobs.StateCanceled)
 	time.Sleep(time.Second) // gogdl stops
 	first := other("Installed After Cancel")
 	if err := q.Resume(j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, started, "progress after resume")
+	plugtest.WaitFor(t, q, j.ID, "progress after resume", plugtest.Downloading)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, inState(jobs.StateCanceled), "canceled again")
+	plugtest.WaitState(t, q, j.ID, jobs.StateCanceled)
 	time.Sleep(time.Second)
 	second := other("Installed Before Discard")
 	if err := q.Discard(context.Background(), j.ID); err != nil {
 		t.Fatalf("discard: %v", err)
 	}
-	if !exists(during) || !exists(first) || !exists(second) {
-		t.Fatalf("the discard deleted another game (during the run: kept %v, before the resume: kept %v, before the discard: kept %v)", exists(during), exists(first), exists(second))
+	if !plugtest.Exists(during) || !plugtest.Exists(first) || !plugtest.Exists(second) {
+		t.Fatalf("the discard deleted another game (during the run: kept %v, before the resume: kept %v, before the discard: kept %v)", plugtest.Exists(during), plugtest.Exists(first), plugtest.Exists(second))
 	}
-	if exists(filepath.Join(folder, "SuperGame")) {
+	if plugtest.Exists(filepath.Join(folder, "SuperGame")) {
 		t.Fatal("the partial folder is still there")
 	}
 }

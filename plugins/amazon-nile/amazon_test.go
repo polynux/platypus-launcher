@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"net/url"
 	"os"
 	"os/exec"
@@ -18,7 +17,7 @@ import (
 
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
-	"platypus/internal/settings"
+	"platypus/internal/plugtest"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -27,38 +26,6 @@ const id = "amazon-nile"
 
 const MIB = 1024 * 1024
 
-type backend struct{ m *plugins.Manager }
-
-func (b backend) Size(ctx context.Context, j types.Job) (plugins.InstallSize, error) {
-	var s plugins.InstallSize
-	err := b.m.Call(ctx, j.Source, "game.installSize", map[string]any{"id": j.StoreGameID}, &s)
-	return s, err
-}
-
-func (b backend) Start(ctx context.Context, j types.Job) error {
-	p := map[string]any{"id": j.StoreGameID, "jobId": j.ID}
-	if j.Kind != jobs.KindUninstall {
-		p["installDir"] = j.InstallDir
-	}
-	return b.m.Call(ctx, j.Source, "game."+j.Kind, p, nil)
-}
-
-func (b backend) Cancel(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
-}
-
-func copyFile(t *testing.T, src, dst string, mode os.FileMode) {
-	t.Helper()
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.MkdirAll(filepath.Dir(dst), 0o755)
-	if err := os.WriteFile(dst, data, mode); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func setup(t *testing.T) (*plugins.Manager, *jobs.Queue, *stores.Plugin, string) {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
@@ -66,43 +33,16 @@ func setup(t *testing.T) (*plugins.Manager, *jobs.Queue, *stores.Plugin, string)
 	}
 	root := t.TempDir()
 	plug := filepath.Join(root, "plugins", id)
-	copyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
-	copyFile(t, "bin/platypus-amazon", filepath.Join(plug, "bin/platypus-amazon"), 0o755)
+	plugtest.CopyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
+	plugtest.CopyFile(t, "bin/platypus-amazon", filepath.Join(plug, "bin/platypus-amazon"), 0o755)
 	bin := filepath.Join(root, "fakebin")
-	copyFile(t, "testdata/nile", filepath.Join(bin, "nile"), 0o755)
+	plugtest.CopyFile(t, "testdata/nile", filepath.Join(bin, "nile"), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	t.Setenv("FAKE_NILE_STATE", filepath.Join(root, "nile-state.json"))
 
-	sets, _ := settings.Open(filepath.Join(root, "settings.json"))
-	var q *jobs.Queue
-	m := plugins.NewManager(plugins.Options{
-		Dir: filepath.Join(root, "plugins"), LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: sets,
-		OnNotify: func(pid, method string, params json.RawMessage) {
-			var u plugins.JobUpdate
-			if json.Unmarshal(params, &u) == nil {
-				q.Notify(pid, method, u)
-			}
-		},
-		OnExit: func(pid string, err error) { q.PluginExited(pid, err) },
-	})
-	q, _ = jobs.Open(filepath.Join(root, "jobs.json"), backend{m}, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	go q.Run(ctx)
-	t.Cleanup(func() { cancel(); m.Shutdown() })
-
-	if _, err := m.Discover(); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Approve(id); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := m.Plugin(id)
-	if p.Status != plugins.StatusReady {
-		t.Fatalf("not ready: %+v", p)
-	}
-	folder, _ := m.InstallFolder(id, filepath.Join(root, "Games"))
-	return m, q, stores.NewPlugin(m, p, func() []string { return m.Folders(id, filepath.Join(root, "Games")) }), folder
+	h := plugtest.NewHost(t, root, id, nil)
+	return h.Manager, h.Queue, h.Store, h.Folder
 }
 
 func call(t *testing.T, m *plugins.Manager, method string, params, result any) error {
@@ -134,17 +74,7 @@ func login(t *testing.T, m *plugins.Manager) {
 
 func waitJob(t *testing.T, q *jobs.Queue, jobID string) types.Job {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range q.List() {
-			if x.ID == jobID && (x.State == jobs.StateDone || x.State == jobs.StateFailed) {
-				return x
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("job never finished: %+v", q.List())
-	return types.Job{}
+	return plugtest.WaitFor(t, q, jobID, "its end", plugtest.Ended)
 }
 
 func TestAmazonAuth(t *testing.T) {

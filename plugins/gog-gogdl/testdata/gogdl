@@ -98,7 +98,7 @@ def info_for(build, platform="windows"):
          "branch": "beta", "generation": 2},
     ]
     names = {LATEST_BUILD: "1.0", OLD_BUILD: "0.9", BETA_BUILD: "0.9b"}
-    if build not in names:
+    if build not in names or build == os.environ.get("FAKE_GOGDL_GONE") and os.path.exists(STATE + ".gone"):
         # Like real gogdl (manager.py:114-119): an unmatched --build keeps
         # the default build instead of failing, so callers must compare the
         # answered buildId with the requested one.
@@ -169,6 +169,9 @@ def main():
         path = rest[rest.index("--path") + 1]
         platform = rest[rest.index("--platform") + 1] if "--platform" in rest else "windows"
         build = rest[rest.index("--build") + 1] if "--build" in rest else LATEST_BUILD
+        if build == os.environ.get("FAKE_GOGDL_GONE"):  # served until its download starts
+            open(STATE + ".gone", "w").close()
+            build = LATEST_BUILD
         if build not in (LATEST_BUILD, OLD_BUILD, BETA_BUILD):
             build = LATEST_BUILD  # unmatched --build keeps the default
         if cmd == "repair":

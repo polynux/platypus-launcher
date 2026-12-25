@@ -12,16 +12,10 @@ import (
 
 	"platypus/internal/jobs"
 	"platypus/internal/jsonrpc"
+	"platypus/internal/plugtest"
 	"platypus/internal/testenv"
 	"platypus/internal/types"
 )
-
-// Discard is the optional half of the jobs.Backend the real app wires; the
-// tests' backend sends the same job.discard the app does.
-func (b backend) Discard(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.discard", map[string]any{
-		"jobId": j.ID, "id": j.StoreGameID, "kind": j.Kind, "installDir": j.InstallDir}, nil)
-}
 
 // slowDownload makes the fake CDN serve one small chunk at a time, so a
 // download has a window in which it can be paused or canceled.
@@ -30,27 +24,6 @@ func (e *env) slowDownload() {
 	e.setDDState("extra_files", 10)
 	e.setDDState("chunk_delay_ms", 150)
 	e.refreshCDN()
-}
-
-func (e *env) waitBytes(jobID string) types.Job {
-	e.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range e.q.List() {
-			if x.ID != jobID {
-				continue
-			}
-			if x.State == jobs.StateDone || x.State == jobs.StateFailed {
-				e.t.Fatalf("job ended before it could be interrupted: %+v", x)
-			}
-			if x.State == jobs.StateRunning && x.Bytes > 0 {
-				return x
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	e.t.Fatalf("job made no progress: %+v", e.q.List())
-	return types.Job{}
 }
 
 // waitStaged waits until the downloader has staged n chunks for the job.
@@ -65,21 +38,6 @@ func (e *env) waitStaged(jobID string, n int) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	e.t.Fatalf("fewer than %d chunks staged", n)
-}
-
-func (e *env) waitJobState(jobID, state string) types.Job {
-	e.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range e.q.List() {
-			if x.ID == jobID && x.State == state {
-				return x
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	e.t.Fatalf("job never reached %s: %+v", state, e.q.List())
-	return types.Job{}
 }
 
 func (e *env) installGame(game *types.Game) types.Job {
@@ -133,11 +91,11 @@ func TestSteamPauseResumeFinishesTheInstall(t *testing.T) {
 	game := e.find(e.library(), "4321")
 
 	j := e.installGame(game)
-	e.waitBytes(j.ID)
+	plugtest.WaitFor(t, e.q, j.ID, "first progress", plugtest.Downloading)
 	if err := e.q.Pause(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	e.waitJobState(j.ID, jobs.StatePaused)
+	plugtest.WaitState(t, e.q, j.ID, jobs.StatePaused)
 	// Resume at once: the old downloader is still stopping.
 	if err := e.q.Resume(j.ID); err != nil {
 		t.Fatal(err)
@@ -164,12 +122,12 @@ func TestSteamPauseKeepsStagingAndFolder(t *testing.T) {
 	e.slowDownload()
 	game := e.find(e.library(), "4321")
 	j := e.installGame(game)
-	e.waitBytes(j.ID)
+	plugtest.WaitFor(t, e.q, j.ID, "first progress", plugtest.Downloading)
 	e.waitStaged(j.ID, 5)
 	if err := e.q.Pause(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	e.waitJobState(j.ID, jobs.StatePaused)
+	plugtest.WaitState(t, e.q, j.ID, jobs.StatePaused)
 	time.Sleep(2 * time.Second) // the downloader checkpoints on its way out
 	if len(e.jobFiles(j.ID)) == 0 {
 		t.Fatal("pausing deleted the job's staging")
@@ -215,11 +173,11 @@ func TestSteamDiscardRemovesStagingAndPartialFolder(t *testing.T) {
 	e.slowDownload()
 	game := e.find(e.library(), "4321")
 	j := e.installGame(game)
-	e.waitBytes(j.ID)
+	plugtest.WaitFor(t, e.q, j.ID, "first progress", plugtest.Downloading)
 	if err := e.q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	e.waitJobState(j.ID, jobs.StateCanceled)
+	plugtest.WaitState(t, e.q, j.ID, jobs.StateCanceled)
 	// Discard right away: it has to wait for the downloader to stop.
 	if err := e.q.Discard(context.Background(), j.ID); err != nil {
 		t.Fatalf("discard: %v", err)
