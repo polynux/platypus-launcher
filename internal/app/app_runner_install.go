@@ -285,7 +285,7 @@ func (a *App) runCoreRunnerInstall(ctx context.Context, j types.Job) {
 		if ctx.Err() != nil {
 			return
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: "done", Bytes: 1, Total: 1})

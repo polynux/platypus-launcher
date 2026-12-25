@@ -12,12 +12,14 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"platypus/internal/apperr"
 	"platypus/internal/chat"
+	"platypus/internal/clientns"
 	"platypus/internal/cloudsync"
 	"platypus/internal/dataplug"
 	"platypus/internal/jobs"
@@ -83,6 +85,17 @@ type App struct {
 	// tests can stop them too. They are not sessions: no session event, no
 	// playlog row, no tray or auto-update hold.
 	clientOpens openTracker
+	// bridges tracks the isolated client runs with a page bridge (protocol
+	// 1.26), by run id, so plugin bridge calls reach their client.
+	bridges bridgeTracker
+	// isolationCheck says whether an isolated client run can start here;
+	// nil means clientns.Check. Tests replace it.
+	isolationCheck func() error
+	// isolatedStart starts an isolated client run: clientns.Start when nil.
+	// Tests that must not create namespaces run the command directly.
+	isolatedStart func(*exec.Cmd, clientns.Options) (*clientns.Box, error)
+	// pluginEndWait overrides the pluginEndWait constant (tests).
+	pluginEndWait time.Duration
 	// wineMu guards wineSessions: game ids running through a wine client, by
 	// source, so SetupClient refuses while the client runs (issue #191).
 	wineMu       sync.Mutex
@@ -554,11 +567,20 @@ func (a *App) pluginNotify(id, method string, params json.RawMessage) {
 		a.familyWarning(id, params)
 		return
 	}
+	if method == "client.bridgeCall" || method == "client.bridgeSwap" || method == "client.bridgeStop" {
+		// Off the plugin's read loop: the answer writes back to the plugin.
+		go a.bridgeRequest(id, method, params)
+		return
+	}
 	if !strings.HasPrefix(method, "job.") {
 		return
 	}
 	var u plugins.JobUpdate
 	if err := json.Unmarshal(params, &u); err != nil {
+		return
+	}
+	if method == "job.terms" {
+		a.jobTerms(id, u)
 		return
 	}
 	a.jobs.Notify(id, method, u)
@@ -1208,7 +1230,7 @@ func (a *App) prepareWineClient(game types.Game, cl *stores.ClientLaunch, previe
 	clientGame.SettingsExtra = nil
 	// The client's own arguments (with -applaunch) take the join fragment
 	// the same way a native client launch does.
-	p, err := a.wrapLaunch(clientGame, append(append([]string{w.Exe}, w.Args...), extra...), w.Env, filepath.Dir(w.Exe), true, preview, w.Redact)
+	p, err := a.wrapClient(clientGame, append(append([]string{w.Exe}, w.Args...), extra...), w.Env, filepath.Dir(w.Exe), w.Isolation, preview, w.Redact)
 	if err != nil {
 		return nil, err
 	}
@@ -1335,7 +1357,7 @@ func (a *App) PreviewLaunchCommand(game types.Game) (string, error) {
 // conflict, an unreachable store, the store's client running) nothing is
 // launched, the "cloud" event carries the prompt, and the answer is another
 // launch (LaunchGameAnyway, LaunchGameViaClient) or a resolve and a retry.
-func (a *App) LaunchGame(game types.Game) (string, error) {
+func (a *App) LaunchGame(game types.Game) (types.Notice, error) {
 	return a.launchGame(game, false)
 }
 
@@ -1346,10 +1368,10 @@ func (a *App) LaunchGame(game types.Game) (string, error) {
 // friend controls launch argv, so nothing pre-split ever reaches an exec.
 // Direct launches run the args as argv; store-client launches pass them
 // after the app id, which is what the client's own run URL does.
-func (a *App) LaunchWithArgs(game types.Game, kind, connect, lobbyID string) (string, error) {
+func (a *App) LaunchWithArgs(game types.Game, kind, connect, lobbyID string) (types.Notice, error) {
 	args, ok := social.ParseJoinArgs(kind, connect, lobbyID)
 	if !ok {
-		return "", apperr.New("game.badJoinArg",
+		return types.Notice{}, apperr.New("game.badJoinArg",
 			fmt.Sprintf("the invite for %s doesn't name a usable join", game.Title),
 			map[string]string{"title": game.Title})
 	}
@@ -1358,33 +1380,33 @@ func (a *App) LaunchWithArgs(game types.Game, kind, connect, lobbyID string) (st
 
 // launchGame starts a game. anyway is the user's "launch anyway" for this one
 // launch: it skips the cloud step and nothing after it.
-func (a *App) launchGame(game types.Game, anyway bool) (string, error) {
+func (a *App) launchGame(game types.Game, anyway bool) (types.Notice, error) {
 	return a.launchGameArgs(game, anyway, nil)
 }
 
 // launchGameArgs starts a game with extra arguments appended to its launch
 // spec (nil for a plain launch).
-func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (string, error) {
+func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (types.Notice, error) {
 	if _, ok := a.plugins.Plugin(game.Source); ok {
 		a.stats.noteSource(game.ID, game.Source)
 	}
 	unlock := a.lockGame(game.ID)
 	defer unlock()
 	if a.isRunning(game.ID) {
-		return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
 	}
 	if err := a.heldByJob(game); err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	p, err := a.prepareLaunchArgs(game, false, extra)
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	if p.client != nil && p.client.Wine != nil {
 		// The client starts the game: refuse while its setup holds it, even
 		// when the library didn't flag this game as client-launched (S4).
 		if _, ok := a.jobs.Holding(stores.ClientGameID(game.Source), jobs.KindClientSetup); ok {
-			return "", apperr.New("game.launchBusy",
+			return types.Notice{}, apperr.New("game.launchBusy",
 				fmt.Sprintf("%s is being set up; launch it once that finishes", game.Title),
 				map[string]string{"title": game.Title, "what": "set up"})
 		}
@@ -1395,7 +1417,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 			if ok {
 				client = plug.Manifest.Name
 			}
-			return "", apperr.New("game.clientRunBusy",
+			return types.Notice{}, apperr.New("game.clientRunBusy",
 				fmt.Sprintf("%s is %s in %s; launch it once that finishes", game.Title, enVerb, client),
 				map[string]string{"title": game.Title, "client": client, "action": enVerb, "actionFr": frVerb})
 		}
@@ -1407,7 +1429,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 		}
 	}
 	if len(filtered) == 0 {
-		return "", apperr.New("game.noLaunchTarget", fmt.Sprintf("game %q has no launch target", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.noLaunchTarget", fmt.Sprintf("game %q has no launch target", game.Title), map[string]string{"title": game.Title})
 	}
 
 	a.noteSocialGame(game)
@@ -1428,11 +1450,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 			// pid and its descendants are signaled (B2).
 			extra = append(extra, session.WithStopHook(p.stopHook()))
 		}
-		msg, err := a.startClient(game, cmd, cl, extra...)
-		if err == nil && cl.Wine != nil {
-			a.noteWineSession(game.ID, game.Source)
-		}
-		return msg, err
+		return a.startClient(game, cmd, cl, extra...)
 	}
 	opts := []session.StartOption{session.WithStopHook(p.stopHook())}
 	push, note, blocked := a.cloudBeforeLaunch(game, anyway)
@@ -1447,15 +1465,13 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 	if err != nil {
 		if errors.Is(err, session.ErrAlreadyRunning) {
 			// Never abandon here: the record Launching wrote may belong to the game that runs.
-			return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+			return types.Notice{}, apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
 		}
 		push.abandon()
-		return "", err
+		return types.Notice{}, err
 	}
-	if note != "" {
-		return fmt.Sprintf("Started %s (PID %d) · %s", game.Title, pid, note), nil
-	}
-	return fmt.Sprintf("Started %s (PID %d)", game.Title, pid), nil
+	return types.NewNotice("launch.started", fmt.Sprintf("Started %s (PID %d)", game.Title, pid),
+		map[string]string{"title": game.Title, "pid": strconv.Itoa(pid)}).With(note), nil
 }
 
 // startClient runs the command that asks the store's client to start the game
@@ -1465,7 +1481,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (stri
 // The after-session backup hook runs when the client-tracked session ends,
 // like for direct launches. A wine-client launch's client command is logged
 // to the game's session log (protocol 1.20, S6), like a direct launch.
-func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (string, error) {
+func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (types.Notice, error) {
 	var sessLog io.WriteCloser
 	if cl.Wine != nil {
 		extra = append(extra, session.WithOnExit(func(session.ExitInfo) { a.clearWineSession(game.ID) }))
@@ -1475,27 +1491,89 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 			extra = append(extra, session.WithSessionLog(lw))
 		}
 	}
-	if err := cmd.Start(); err != nil {
+	var iso *stores.Isolation
+	if cl.Wine != nil {
+		iso = cl.Wine.Isolation
+	}
+	// failed undoes what a start that didn't happen left behind.
+	failed := func(err error) (types.Notice, error) {
 		if sessLog != nil {
 			_ = sessLog.Close()
 		}
-		return "", fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err)
+		if cl.Wine != nil {
+			a.clearWineSession(game.ID)
+		}
+		return types.Notice{}, err
 	}
-	go func() { _ = cmd.Wait() }()
+	find := cl.Find
+	if find == nil && cl.ClientStatus == nil {
+		return failed(fmt.Errorf("%s client: the launch can't be followed (no find and no client status)", strings.ToLower(cl.Client)))
+	}
+	if cl.Wine != nil {
+		// Noted before the client can exit, so its exit always clears it.
+		a.noteWineSession(game.ID, game.Source)
+	}
+	// An isolated run reports its game from when it started: its namespace
+	// can take seconds to come up.
+	asked := time.Now()
+	started, run, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
+	if err != nil {
+		return failed(fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err))
+	}
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
+	status := cl.ClientStatus
+	giveUp := func() {}
+	if find == nil {
+		// An isolated client run reports its game over its bridge (protocol
+		// 1.26): the game runs while the run lasts and the plugin says
+		// "running", and stopping it ends the run (its namespace takes the
+		// game down). The run is the client: its exit clears the note.
+		giveUp = run.giveUp
+		run.launches(game.ID)
+		status = func(time.Time) (*types.ClientStatus, error) { return cl.ClientStatus(asked) }
+		find = clientRunFind(run, status)
+		opts = append(opts, session.WithClientRun(started.exited, started.stop, giveUp))
+		go func() {
+			<-started.exited
+			a.clearWineSession(game.ID)
+		}()
+	}
 	// The status is always polled: it is what keeps a client that updates or
 	// compiles shaders from being called a failed launch. "Store client
 	// notices" off only hides it from the user (issue #149).
-	if cl.ClientStatus != nil {
-		opts = append(opts, session.WithClientStatus(cl.ClientStatus), session.WithClientNotices(a.settings == nil || a.settings.ClientNotices()))
+	if status != nil {
+		opts = append(opts, session.WithClientStatus(status), session.WithClientNotices(a.settings == nil || a.settings.ClientNotices()))
 	}
-	if !a.sessions.WatchClient(game.ID, cl.Client, cl.Find, cl.StartTimeout, opts...) {
-		if sessLog != nil {
-			_ = sessLog.Close()
+	if !a.sessions.WatchClient(game.ID, cl.Client, find, cl.StartTimeout, opts...) {
+		go giveUp()
+		return failed(apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title}))
+	}
+	return types.NewNotice("launch.asked", "Asked "+cl.Client+" to start "+game.Title,
+		map[string]string{"client": cl.Client, "title": game.Title}), nil
+}
+
+// clientRunFind follows a game an isolated client run reports over its
+// bridge: it is the run's pid (so a stop ends the run, and the game with
+// it) while the run lasts and the plugin's game.clientStatus says
+// "running", else 0. A status the plugin can't answer keeps the last one,
+// and so does a run whose plugin exited: the next one knows nothing of it.
+func clientRunFind(run *bridgeRun, status func(time.Time) (*types.ClientStatus, error)) func() int {
+	return func() int {
+		select {
+		case <-run.proc.exited:
+			return 0
+		default:
 		}
-		return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+		if !run.orphaned.Load() {
+			if st, err := status(time.Time{}); err == nil {
+				run.playing.Store(st != nil && st.State == "running")
+			}
+		}
+		if !run.playing.Load() {
+			return 0
+		}
+		return run.proc.cmd.Process.Pid
 	}
-	return "Asked " + cl.Client + " to start " + game.Title, nil
 }
 
 // redactedCommand renders cmd for the session log with secret values hidden,

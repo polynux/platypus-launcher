@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
-import type { ActivityEvent, ArtCandidate, Collection, Game, GameDetails, GameSettings, GameJobKind, GameStatus, Job, ProtonVersion, RemoveOptions, SessionEvent, StorePlugin, Tweak, View, WorkshopItem } from '../../types';
+import type { ActivityEvent, ArtCandidate, Collection, Game, GameDetails, GameSettings, GameJobKind, GameStatus, Job, Notice, ProtonVersion, RemoveOptions, SessionEvent, StorePlugin, Tweak, View, WorkshopItem } from '../../types';
 import { CopyPicker } from '../CopyPicker';
 import { Lightbox, toMediaItems, type MediaItem } from '../Lightbox';
 import { InstallOptionsDialog } from '../InstallOptionsDialog';
@@ -24,7 +24,7 @@ import { useNetState } from '../useNetState';
 import { formatHours } from '../../lib/format';
 import { recencyOf, renderRecency } from '../../lib/gameLocale';
 import { LauncherApi } from '../../effect/runtime';
-import { coreErrorDataOf, coreErrMsg } from '../../lib/coreError';
+import { coreErrorDataOf, coreErrMsg, noticeText } from '../../lib/coreError';
 import { useVariant, useThemeLayout } from '../../lib/theme';
 import { ThemeLayout } from '../../lib/layout';
 import { BUILTIN_LAYOUTS } from '../../gen/builtinLayouts';
@@ -63,7 +63,7 @@ interface GamePageProps {
   onForceStop: () => void;
   launching: boolean;
   /** Starts the game; the app shows it as launching until this settles. */
-  onLaunch(): Promise<string>;
+  onLaunch(): Promise<Notice>;
   session?: SessionEvent;
   refreshing?: boolean;
   tweaks: Tweak[];
@@ -278,7 +278,7 @@ export function GamePage(p: GamePageProps) {
     if (p.launching || sessionActive) return;
     setSetupNeeded(null);
     p.onLaunch()
-      .then((res) => p.onNotify?.(res || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => p.onNotify?.(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => {
         const data = coreErrorDataOf(err);
         const client = data?.code === 'client.notSetUp' && typeof data.params?.client === 'string' && data.params.client

@@ -84,9 +84,9 @@ beforeEach(() => {
   api.updateCollection.mockResolvedValue([]);
   api.resolveCloudSaves.mockResolvedValue({});
   api.acceptGameTerms.mockResolvedValue(undefined);
-  api.launchGameAnyway.mockResolvedValue('Started');
-  api.launchGameViaClient.mockResolvedValue('Asked Steam');
-  api.launchGame.mockResolvedValue('Started');
+  api.launchGameAnyway.mockResolvedValue({ message: 'Started' });
+  api.launchGameViaClient.mockResolvedValue({ message: 'Asked Steam' });
+  api.launchGame.mockResolvedValue({ message: 'Started' });
   api.pickMoveFolder.mockResolvedValue('');
   api.uninstallPlugin.mockResolvedValue([]);
   api.listPlugins.mockResolvedValue([]);

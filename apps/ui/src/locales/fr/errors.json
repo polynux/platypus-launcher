@@ -13,7 +13,9 @@
     "badChecksum": "Le téléchargement a échoué à sa somme de contrôle ; réessayez.",
     "unknownVersion": "Cette version de runner n'est pas disponible.",
     "alreadyInstalled": "{{title}} est déjà installé.",
-    "offline": "Vous êtes hors ligne ; connectez-vous pour lister les runners installables."
+    "offline": "Vous êtes hors ligne ; connectez-vous pour lister les runners installables.",
+    "noLocalBuild": "« {{title}} » a besoin d'un build Proton installé sur cette machine. Installez-en un dans Exécuteurs, puis réessayez.",
+    "unsafeArchive": "Le téléchargement a échoué à un contrôle de sécurité."
   },
   "noticeFallback": "Platypus n'a pas pu aller au bout. Réessayez.",
   "art": {
@@ -43,7 +45,13 @@
     "inUse": "« {{client}} » est en cours d'exécution ; arrêtez le jeu avant de le configurer.",
     "notSetUp": "« {{client}} » n'est pas encore configuré ; configurez-le d'abord, puis lancez le jeu.",
     "running": "« {{client}} » est déjà en cours d'exécution.",
-    "busy": "« {{client}} » est occupé ({{actionFr}}) ; réessayez une fois terminé."
+    "open": "« {{client}} » est ouvert ; quittez-le (depuis son icône dans la zone de notification aussi), puis réessayez.",
+    "busy": "« {{client}} » est occupé ({{actionFr}}) ; réessayez une fois terminé.",
+    "isolationTool": "« {{client}} » a besoin de {{tool}} pour lancer son client isolé ; installez-le puis réessayez.",
+    "isolationBlocked": "« {{client}} » ne peut pas lancer son client isolé : le système bloque les espaces de noms utilisateur (sur Ubuntu, c'est AppArmor).",
+    "runNeverEnded": "« {{client}} » a arrêté son client sans terminer {{actionFr}} ; réessayez.",
+    "runPluginStopped": "« {{client}} » s'est arrêté pendant {{actionFr}} ; réessayez.",
+    "runFailed": "Le client de « {{client}} » n'a pas démarré ou s'est arrêté sur une erreur : {{error}}"
   },
   "cloud": {
     "none": "Ce jeu n'a pas de sauvegardes cloud que Platypus peut synchroniser.",
@@ -105,7 +113,12 @@
     "notSupported": "« {{name}} » ne peut pas installer de jeux."
   },
   "jobs": {
-    "pinnedStale": "« {{title}} » a été mis en file pour une version choisie, que la boutique ne peut plus installer ; annulez la tâche ou détachez la version du jeu pour installer la plus récente."
+    "pinnedStale": "« {{title}} » a été mis en file pour une version choisie, que la boutique ne peut plus installer ; annulez la tâche ou détachez la version du jeu pour installer la plus récente.",
+    "noSpace": "Pas assez de place dans {{dir}} : il faut {{need}}, {{free}} libres.",
+    "sizeCheck": "La taille n'a pas pu être vérifiée : {{error}}",
+    "freeSpaceCheck": "L'espace libre n'a pas pu être vérifié : {{error}}",
+    "pluginCrashed": "Le plugin de la boutique a planté {{count}} fois.",
+    "pluginStopped": "Le plugin de la boutique a été arrêté avant la fin. Vérifiez-le dans Extensions, puis réessayez."
   },
   "lutris": {
     "slug": {
@@ -131,7 +144,10 @@
       "none": "« {{name}} » n'a pas de réglages pour « {{title}} ».",
       "unsupported": "« {{name}} » n'offre pas de réglages."
     },
-    "unknown": "Plugin inconnu : « {{id}} »."
+    "unknown": "Plugin inconnu : « {{id}} ».",
+    "allowRoot": "Platypus ne peut pas autoriser tout le système de fichiers.",
+    "allowHome": "Platypus ne peut pas autoriser tout votre dossier personnel ; choisissez le dossier du jeu.",
+    "allowSystemFolder": "Platypus ne peut pas lancer de jeux depuis les dossiers système comme {{path}}."
   },
   "prefix": {
     "reset": {
@@ -286,6 +302,8 @@
     "acceptFirst": "Acceptez d'abord les conditions de « {{title}} » : {{terms}}.",
     "changed": "Les conditions de « {{title}} » ont changé ; regardez-les à nouveau.",
     "needsLogin": "Connectez-vous d'abord à la boutique : elle ne peut pas lister les conditions de « {{title}} » avant.",
+    "noJobTerms": "Ce téléchargement n'attend plus de licence.",
+    "unshowable": "La boutique a envoyé une licence que Platypus ne peut pas afficher.",
     "unreadable": "Impossible de lire les conditions de « {{title}} » auprès de la boutique ; réessayez."
   },
   "verify": {
@@ -321,7 +339,10 @@
     "cloudBusy": "La synchronisation cloud est occupée pour {{title}} ; sauvegardez quand elle aura fini.",
     "clientRunning": "Fermez {{client}} d’abord : il est ouvert et écrirait les mêmes sauvegardes.",
     "queued": "{{title}} a déjà une sauvegarde en file d’attente.",
-    "unknown": "Version de sauvegarde inconnue."
+    "unknown": "Version de sauvegarde inconnue.",
+    "nothingRestored": "Rien n’a été restauré : les fichiers de cette sauvegarde sont hors des dossiers de sauvegarde actuels du jeu. Ajoutez leur dossier dans Emplacements de sauvegarde, puis réessayez.",
+    "onlySkipped": "Rien n’a été sauvegardé : le seul fichier de sauvegarde trouvé est un lien ou est illisible.",
+    "allSkipped": "Rien n’a été sauvegardé : les {{count}} fichiers de sauvegarde trouvés sont des liens ou sont illisibles."
   },
   "workshop": {
     "unsupported": "{{name}} ne propose pas d'éléments d'atelier."
@@ -329,5 +350,25 @@
   "theme": {
     "unknown": "Aucun thème ne s'appelle {{theme}}.",
     "unusable": "Le thème {{theme}} n'est pas utilisable. Consultez ses avertissements dans les paramètres."
+  },
+  "session": {
+    "clientWaiting": "En attente de {{client}} pour démarrer le jeu",
+    "clientExited": "{{client}} s’est fermé avant de démarrer le jeu. Relancez-le avec Jouer.",
+    "clientFinished": "{{client}} a terminé son travail sans démarrer le jeu. Relancez-le avec Jouer.",
+    "clientNeverStarted": "{{client}} n’a jamais démarré le jeu. Regardez dans sa fenêtre s’il y a une mise à jour, une demande ou une erreur.",
+    "unfollowed": "L’extension {{client}} s’est arrêtée : Platypus ne peut plus savoir quand le jeu se termine. Une fois le jeu quitté, cliquez sur Arrêter.",
+    "clientUpdating": "{{client}} se met à jour",
+    "clientShaders": "{{client}} compile les shaders",
+    "clientDownloading": "{{client}} télécharge",
+    "clientValidating": "{{client}} vérifie les fichiers du jeu",
+    "clientLaunching": "{{client}} démarre le jeu",
+    "clientSignin": "{{client}} vous attend"
+  },
+  "launch": {
+    "asked": "{{client}} démarre {{title}}",
+    "started": "{{title}} démarré (PID {{pid}})",
+    "cloudOffline": "sauvegardes cloud non vérifiées : hors ligne",
+    "cloudSkipped": "sauvegardes cloud non synchronisées",
+    "cloudChoice": "En attente de votre choix pour les sauvegardes cloud de {{title}}"
   }
 }

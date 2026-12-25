@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/settings"
 	"platypus/internal/types"
 )
@@ -220,7 +221,7 @@ type BackupOptions struct {
 var ErrNothingFound = errors.New("no save files found")
 
 // ErrNothingRestored means a restore placed no file at all.
-var ErrNothingRestored = errors.New("nothing was restored: none of this backup's files belong in the game's current save folders")
+var ErrNothingRestored error = apperr.New("savebackup.nothingRestored", "nothing was restored: none of this backup's files belong in the game's current save folders", nil)
 
 func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*types.SaveBackup, bool, int, int, error) {
 	now := o.Now

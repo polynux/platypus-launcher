@@ -7,7 +7,6 @@ import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { render as rtlRender, cleanup, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import '../../lib/i18n';
-import i18n from '../../lib/i18n';
 import { TooltipProvider } from '../ds/tooltip';
 import type { DiskUsage, Game, Job, ProtonVersion } from '../../types';
 import fs from 'node:fs';
@@ -64,7 +63,8 @@ import { AtlasAttention } from '../AtlasAttention';
 import { AtlasDriveCard } from '../AtlasStorage';
 import { StripJob } from '../GameTabs';
 import { GameOutsideAlert } from '../game/blocks';
-import { friendlyCoreError, errorToastParts } from '../../lib/plainError';
+import { errorToastParts } from '../../lib/plainError';
+import { localizedJob } from '../../lib/jobs';
 
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TooltipProvider });
 afterEach(cleanup);
@@ -77,7 +77,6 @@ const mkGame = (id: string, o: Partial<Game> = {}): Game =>
 const mkJob = (o: Partial<Job> = {}): Job =>
   ({ id: 'j', game_id: 'g', title: 'Game', kind: 'install', state: 'failed', percent: 0, bytes: 0, total: 0, speed: 0, phase: '', updated_at: 1, attempts: 1, ...o }) as unknown as Job;
 
-const tEn = (key: string, opts?: Record<string, unknown>): string => i18n.t(key, opts as never) as unknown as string;
 
 beforeEach(() => {
   vi.useRealTimers();
@@ -117,70 +116,18 @@ describe('F5: bottom-center pill is centred without breaking Sonner', () => {
   });
 });
 
-describe('F4: core errors become sentences, raw behind title/Details', () => {
-  it('errorToastParts keeps the game title for multi-colon engine errors', () => {
-    const raw = 'Echo Huge: not enough space in /tmp/x: needs 2 GB, 1 GB free';
-    const parts = errorToastParts(raw, tEn, 'Something went wrong. Try again.');
-    expect(parts.title).toBe('Echo Huge: Not enough space on /tmp/x');
-    expect(parts.description).toBe(raw);
+describe('F4: developer text stays behind title/Details', () => {
+  it('developer text gives way to the fallback, with the raw text behind it', () => {
+    const raw = 'size check: unknown game "x"';
+    expect(errorToastParts(raw, 'Something went wrong.')).toEqual({ title: 'Something went wrong.', description: raw });
+    const plain = 'Echo Client is not installed';
+    expect(errorToastParts(plain, 'Something went wrong.')).toEqual({ title: plain, description: undefined });
   });
 
-  it('errorToastParts keeps the runner name for tar refusals', () => {
-    const raw = 'GE-Proton11-11: refusing tar entry "x": unpacked data over 1 MB (size bomb?)';
-    const parts = errorToastParts(raw, tEn, 'Something went wrong. Try again.');
-    expect(parts.title).toBe('GE-Proton11-11: The download failed a safety check');
-    expect(parts.description).toBe(raw);
-  });
-
-  it('captures paths with spaces up to the next colon', () => {
-    const raw = 'Echo Huge: not enough space in /run/media/me/Games SSD/Echo: needs 2 GB, 1 GB free';
-    const parts = errorToastParts(raw, tEn, 'Something went wrong. Try again.');
-    expect(parts.title).toBe('Echo Huge: Not enough space on /run/media/me/Games SSD/Echo');
-    expect(parts.description).toBe(raw);
-  });
-
-  it('skips strings that already have a catalog translation', () => {
-    // English move.noSpace reads well already; only lowercase engine maps.
-    const catalog = 'Not enough space in /tmp/x: the game needs 2 GB, 1 GB is free.';
-    expect(friendlyCoreError(catalog, tEn)).toBeNull();
-    const parts = errorToastParts(catalog, tEn, 'Something went wrong. Try again.');
-    expect(parts.title).toBe(catalog);
-    expect(parts.description).toBeUndefined();
-    // Plugin-written sentences pass through (null): no widening.
-    expect(friendlyCoreError('Echo Client is not installed', tEn)).toBeNull();
-  });
-
-  it('jobFailed keeps the title in French (space colon)', async () => {
-    await act(async () => {
-      await i18n.changeLanguage('fr');
-    });
-    try {
-      const tFr = (key: string, opts?: Record<string, unknown>): string => i18n.t(key, opts as never) as unknown as string;
-      const raw = 'Echo Huge : not enough space in /tmp/x: needs 2 GB, 1 GB free';
-      const parts = errorToastParts(raw, tFr, 'Quelque chose a mal tourné.');
-      expect(parts.title).toBe('Echo Huge : Pas assez de place sur /tmp/x');
-      expect(parts.description).toBe(raw);
-      const rawTar = 'GE-Proton11-11 : refusing tar entry "x"';
-      const partsTar = errorToastParts(rawTar, tFr, 'Quelque chose a mal tourné.');
-      expect(partsTar.title).toBe('GE-Proton11-11 : Le téléchargement a échoué à un contrôle de sécurité');
-    } finally {
-      await act(async () => {
-        await i18n.changeLanguage('en');
-      });
-    }
-  });
-
-  it('status reads "Failed: …" with the raw engine string in the tooltip', () => {
-    const raw = 'not enough space in /tmp/games/echo: needs 1 GB, 0 free';
-    render(
-      <AtlasDownloads
-        jobs={[mkJob({ id: 'c', game_id: 'sub', kind: 'install', state: 'failed', error: raw })]}
-        games={[mkGame('sub', { title: 'Subnautica' })]}
-        onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
-    );
-    expect(screen.queryByText(raw)).toBeNull();
-    const status = screen.getByText('Failed: Not enough space on /tmp/games/echo');
-    expect(status.getAttribute('title')).toBe(raw);
+  it('a coded failure is said in full, even when it quotes developer text', () => {
+    const job = localizedJob(mkJob({ error: 'size check: unknown game "x"', error_code: 'jobs.sizeCheck', error_params: { error: 'unknown game "x"' } }));
+    render(<AtlasDownloads jobs={[job]} games={[mkGame('g')]} onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />);
+    expect(screen.getByText('Failed: The size couldn\'t be checked: unknown game "x"')).toBeInTheDocument();
   });
 
   it('a failed job with no error text reads "Failed", not "Failed: failed"', () => {

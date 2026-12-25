@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Activity, ArrowDownToLine, Check, ChevronDown, CircleAlert, Clock, Cpu, HardDriveDownload, Layers, Menu, Plus, Puzzle, Search, Settings, SlidersHorizontal, Square, Star, Sparkles, Ticket, Users, Rows3, LayoutGrid, Table2, WifiOff, type LucideIcon } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ds/dropdown-menu';
+import { codedText } from '../lib/coreError';
 import { cx, clock, relTime, APP_VERSION } from './ui';
 import { Button } from './ds/button';
 import { Badge } from './ds/badge';
@@ -303,7 +304,7 @@ function Topbar(p: ShellProps) {
             return (
               <span
                 key={e.game_id}
-                title={e.message}
+                title={e.message && codedText(e.message, e.code, e.params)}
                 className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 ring-1', running ? 'bg-ok/[0.08] ring-ok/25' : 'bg-accent-strong/[0.07] ring-accent-strong/25')}
               >
                 <span className={cx('h-2 w-2 rounded-full', running ? 'bg-ok' : 'animate-pulse bg-accent-strong')} />

@@ -571,6 +571,8 @@ export namespace types {
     attempts: number;
     created_at: number;
     updated_at: number;
+    error_code?: string;
+    error_params?: Record<string, string>;
     canceled_at?: number;
     cleaned_at?: number;
     leftover?: string;
@@ -584,6 +586,14 @@ export namespace types {
     options?: types.InstallOptions;
     auto?: boolean;
     confirmed?: boolean;
+    terms?: types.JobTerm[];
+  }
+
+  export interface JobTerm {
+    id: string;
+    title: string;
+    version: string;
+    text: string;
   }
 
   export interface LauncherSettings {
@@ -637,6 +647,13 @@ export namespace types {
   export interface NetState {
     online: boolean;
     since: number;
+  }
+
+  export interface Notice {
+    message: string;
+    code?: string;
+    params?: Record<string, string>;
+    then?: types.Notice | null;
   }
 
   export interface OptionGroup {
@@ -823,6 +840,8 @@ export namespace types {
     pid?: number;
     message?: string;
     client_status?: types.ClientStatus | null;
+    code?: string;
+    params?: Record<string, string>;
   }
 
   export interface SettingField {

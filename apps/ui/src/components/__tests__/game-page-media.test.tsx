@@ -59,7 +59,7 @@ function game(): Game {
 }
 
 const props = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => '', onStop() {}, onForceStop() {},
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => ({ message: '' }), onStop() {}, onForceStop() {},
   launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {},
   onAllowFolder() {}, onNavigate() {},
 };

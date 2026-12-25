@@ -53,6 +53,13 @@ func (t *openTracker) remove(source string, r *openRun) {
 	}
 }
 
+// running says whether source's client is open on its own.
+func (t *openTracker) running(source string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.runs[source] != nil
+}
+
 // stop cancels one run and waits, until ctx ends, for its waiter to unwind.
 func (t *openTracker) stop(ctx context.Context, source string) {
 	t.mu.Lock()
@@ -121,6 +128,12 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 			if _, verr := stores.ValidateClientOpen(spec, p.Manifest, folders, prefix); verr == nil {
 				st.SetUp = true
 			}
+		}
+		// "Unavailable right now" is a client that can't open at the moment
+		// (a hidden run of it isn't over), not one to set up again.
+		var rpcErr *jsonrpc.Error
+		if errors.As(err, &rpcErr) && rpcErr.Code == codeUnavailable {
+			st.SetUp = true
 		}
 	}
 	st.Running = a.wineClientRunning(source)
@@ -217,7 +230,7 @@ func (a *App) OpenClient(source string) (string, error) {
 			WinePrefix: prefix,
 		},
 	}
-	wrapped, err := a.wrapLaunch(game, append([]string{open.Exe}, open.Args...), nil, open.Dir, true, false, open.Redact)
+	wrapped, err := a.wrapClient(game, append([]string{open.Exe}, open.Args...), nil, open.Dir, open.Isolation, false, open.Redact)
 	if err != nil {
 		return "", err
 	}
@@ -236,7 +249,8 @@ func (a *App) OpenClient(source string) (string, error) {
 	// Note the wine session before the process can exit: an instant exit
 	// still clears it in the waiter, never leaving Running stuck.
 	a.noteWineSession(game.ID, source)
-	if err := cmd.Start(); err != nil {
+	started, _, err := a.startClientCommand(cmd, open.Isolation, source, name, "")
+	if err != nil {
 		a.clearWineSession(game.ID)
 		_ = lw.Close()
 		return "", fmt.Errorf("%s client: %w", name, err)
@@ -244,22 +258,20 @@ func (a *App) OpenClient(source string) (string, error) {
 	runCtx, cancel := context.WithCancel(a.ctx)
 	run := &openRun{cancel: cancel, done: make(chan struct{})}
 	a.clientOpens.add(source, run)
-	go a.waitOpenClient(runCtx, run, source, game.ID, cmd, lw, wrapped)
-	return fmt.Sprintf("Opened %s (PID %d)", name, cmd.Process.Pid), nil
+	go a.waitOpenClient(runCtx, run, source, game.ID, started, lw, wrapped)
+	return fmt.Sprintf("Opened %s (PID %d)", name, started.cmd.Process.Pid), nil
 }
-func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID string, cmd *exec.Cmd, lw io.Closer, wrapped *prepared) {
+func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID string, proc *clientProc, lw io.Closer, wrapped *prepared) {
 	// Liveness first: a stop (or the shutdown) waits on done, so it
 	// always closes, even if the lines below panic.
 	defer close(run.done)
 	defer run.cancel()
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
 	select {
-	case <-done:
+	case <-proc.exited:
 		// The user closed the client (or it exited on its own).
 	case <-ctx.Done():
-		killProcessTree(cmd)
-		<-done
+		proc.stop(false)
+		<-proc.exited
 	}
 	// Exit always clears the note (even an instant one), before asking
 	// whether anything else still runs in the prefix.
@@ -269,6 +281,12 @@ func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID s
 	}
 	_ = lw.Close()
 	a.clientOpens.remove(source, run)
+	// The opened client is no session, so nothing else tells the plugin
+	// card it ended (closed, or exited to restart into an update): the
+	// "client" event (the plugin id) makes it read the client state again.
+	if a.host != nil {
+		a.host.Emit("client", source)
+	}
 }
 
 // stopOpenClient stops the standalone client opened from the card, if one

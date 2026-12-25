@@ -67,6 +67,20 @@ describe('shell navigation variants', () => {
     (expect(await axe(container)) as any).toHaveNoViolations();
   });
 
+  // What a session waits on is told in the UI's language, not in the
+  // core's English (#217).
+  it.each(['sidebar', 'topbar'])('%s mode translates the session tooltip', async (navigation) => {
+    shellState.navigation = navigation;
+    await i18n.changeLanguage('fr');
+    try {
+      const session = { game_id: 'g', title: 'Doom', state: 'starting', message: 'Ubisoft Connect is updating', code: 'session.clientUpdating', params: { client: 'Ubisoft Connect' } };
+      render(<Shell {...baseProps} sessions={[session]} view={{ name: 'library' }} />);
+      expect(screen.getByTitle('Ubisoft Connect se met à jour')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('topbar mode keeps Settings and Plugins reachable, with axe clean', async () => {
     shellState.navigation = 'topbar';
     const user = userEvent.setup();

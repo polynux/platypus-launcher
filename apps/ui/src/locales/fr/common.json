@@ -53,6 +53,13 @@
     "accept": "J'accepte",
     "error": "Platypus n'a pas pu lire les conditions."
   },
+  "jobTerms": {
+    "dialogLabel": "Licence pour {{title}}",
+    "heading": "Licence pour {{title}}",
+    "intro": "La boutique vous demande d'accepter cette licence pour installer {{title}}. Platypus ne l'accepte pas pour vous ; refuser annule l'installation.",
+    "refuse": "Refuser",
+    "error": "Platypus n'a pas pu transmettre votre réponse."
+  },
   "legal": {
     "label": "Mentions légales",
     "heading": "mentions légales",

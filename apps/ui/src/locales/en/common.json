@@ -53,6 +53,13 @@
     "accept": "I accept",
     "error": "Platypus couldn't read the terms just now."
   },
+  "jobTerms": {
+    "dialogLabel": "Licence for {{title}}",
+    "heading": "Licence for {{title}}",
+    "intro": "The store needs you to accept this licence to install {{title}}. Platypus doesn't accept it for you; refusing cancels the install.",
+    "refuse": "Refuse",
+    "error": "Platypus couldn't pass on your answer."
+  },
   "legal": {
     "label": "Legal",
     "heading": "legal",

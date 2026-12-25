@@ -4,9 +4,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
+import type { Notice } from '../../types';
 
 const h = vi.hoisted(() => ({
-  launches: [] as { id: string; answer: (msg: string) => void }[],
+  launches: [] as { id: string; answer: (n: Notice) => void }[],
   sessions: new Set<(e: object) => void>(),
 }));
 
@@ -21,7 +22,7 @@ vi.mock('../../effect/runtime', () => {
     listCollections: [], chatUnread: [], listJobs: [], listSaveBackups: [], listActivity: [], getLauncherSettings: null,
   };
   const launchGame = (g: { id: string }) =>
-    Effect.promise(() => new Promise<string>((answer) => { h.launches.push({ id: g.id, answer }); }));
+    Effect.promise(() => new Promise<Notice>((answer) => { h.launches.push({ id: g.id, answer }); }));
   const none = () => () => {};
   return {
     LauncherApi: new Proxy({}, {
@@ -50,8 +51,10 @@ it('shows a launch as pending until the core answers, and ignores a second press
   expect(pending).toBeDisabled();
   fireEvent.click(pending);
   await waitFor(() => expect(h.launches.map((l) => l.id)).toEqual(['alpha']));
-  await act(async () => h.launches[0].answer('Started'));
+  // The core's coded notice is what the toast says, not its English text.
+  await act(async () => h.launches[0].answer({ message: 'core text', code: 'launch.started', params: { title: 'Alpha Quest', pid: '42' } }));
   expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
+  expect(await screen.findByText('Started Alpha Quest (PID 42)')).toBeInTheDocument();
 });
 
 it('counts a crash as a session, but not a launch that failed or was stopped before the game ran', async () => {

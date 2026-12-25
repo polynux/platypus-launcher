@@ -63,7 +63,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 		if ctx.Err() != nil {
 			return // canceled: the queue already marked it, later notifications are ignored
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 	}
 
 	spec, err := a.fetchClientSetupSpec(ctx, j.Source, j.InstallDir, j.ID)
@@ -94,19 +94,18 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 	if spec.Size > 0 {
 		free, err := platform.FreeSpace(j.InstallDir)
 		if err != nil {
-			fail(fmt.Errorf("free space check: %w", err))
+			fail(jobs.FreeSpaceCheck(err))
 			return
 		}
 		if free < uint64(spec.Size) {
-			fail(fmt.Errorf("not enough space in %s: needs %s, %s free",
-				j.InstallDir, jobs.HumanBytes(spec.Size), jobs.HumanBytes(int64(free))))
+			fail(jobs.NoSpace(j.InstallDir, spec.Size, int64(free)))
 			return
 		}
 	}
 
 	p, ok := a.plugins.Plugin(j.Source)
 	if !ok {
-		fail(fmt.Errorf("unknown plugin %q", j.Source))
+		fail(unknownPlugin(j.Source))
 		return
 	}
 	folders := append(a.plugins.Folders(j.Source, a.settings.GamesFolder()), j.InstallDir)
@@ -135,7 +134,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 		return
 	}
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: "installing"})
-	if err := a.runClientInstaller(ctx, j, setup, wrapped); err != nil {
+	if err := a.runClientInstaller(ctx, j, p.Manifest.Name, setup, wrapped); err != nil {
 		fail(err)
 		return
 	}
@@ -174,7 +173,7 @@ func (a *App) wrapClientSetup(j types.Job, setup *stores.ClientSetup) (*prepared
 // runClientInstaller runs the wrapped installer to exit, logging to the
 // client's session log. A cancel kills the installer tree and stops the
 // prefix's wineserver, so no half-installed client keeps running.
-func (a *App) runClientInstaller(ctx context.Context, j types.Job, setup *stores.ClientSetup, wrapped *prepared) error {
+func (a *App) runClientInstaller(ctx context.Context, j types.Job, client string, setup *stores.ClientSetup, wrapped *prepared) error {
 	lw, err := a.sessions.OpenSessionLog(stores.ClientGameID(j.Source), wrapped.shown(), setup.Redact)
 	if err != nil {
 		lw = nullWriter{}
@@ -189,14 +188,14 @@ func (a *App) runClientInstaller(ctx context.Context, j types.Job, setup *stores
 	cmd.Stdout, cmd.Stderr = lw, lw
 	detachProcess(cmd)
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("client installer: %w", err)
+		return clientFailed("client installer", client, err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
 		if err != nil {
-			return fmt.Errorf("client installer: %w", err)
+			return clientFailed("client installer", client, err)
 		}
 		return nil
 	case <-ctx.Done():

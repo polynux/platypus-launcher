@@ -10,6 +10,7 @@ import { Effect } from 'effect';
 import { Loader2, Play } from 'lucide-react';
 import type { ClientState, Job, StorePlugin } from '../types';
 import { LauncherApi, onJobs, onSession } from '../effect/runtime';
+import { onEvent } from '../effect/bridge';
 import { offers } from '../lib/capabilities';
 import { coreErrMsg } from '../lib/coreError';
 import { Button } from '@/components/ds/button';
@@ -69,9 +70,15 @@ export function ClientCardActions({ plugin: p, onNotify }: {
     const offSession = onSession((ev) => {
       if (ev.game_id.startsWith(`p.${p.id}.`)) refresh();
     });
+    // The client opened from this card ended (closed, or restarted into an
+    // update): it is no session, so the core says so with its own event.
+    const offClient = onEvent<string>('client', (source) => {
+      if (source === p.id) refresh();
+    });
     return () => {
       offJobs();
       offSession();
+      offClient();
     };
   }, [p, refresh]);
 

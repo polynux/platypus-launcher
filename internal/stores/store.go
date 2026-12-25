@@ -42,7 +42,9 @@ type ClientLaunch struct {
 	// the game.
 	Command []string
 	// Find returns the PID of the running game, or 0. Sessions are followed
-	// through it.
+	// through it. Nil for an isolated wine client with a bridge (protocol
+	// 1.26): the App follows the game through the client run and
+	// ClientStatus instead.
 	Find func() int
 	// StartTimeout is how long the client gets to start the game; 0 is the
 	// session default.
@@ -58,10 +60,11 @@ type ClientLaunch struct {
 // executable and arguments in its own prefix, with the plugin's validated
 // environment.
 type WineClientLaunch struct {
-	Exe    string
-	Args   []string
-	Env    map[string]string
-	Redact []string
+	Exe       string
+	Args      []string
+	Env       map[string]string
+	Redact    []string
+	Isolation *Isolation // protocol 1.26
 }
 
 // ClientSetup is a validated client.setup answer (protocol 1.20): the
@@ -79,10 +82,11 @@ type ClientSetup struct {
 // command the core runs under the runner in the client's prefix as part of
 // the plugin's install/update/uninstall job.
 type ClientRun struct {
-	Exe    string
-	Args   []string
-	Env    map[string]string
-	Redact []string
+	Exe       string
+	Args      []string
+	Env       map[string]string
+	Redact    []string
+	Isolation *Isolation // protocol 1.26
 }
 
 // DirectLaunch is a validated plugin launch spec Platypus runs itself.

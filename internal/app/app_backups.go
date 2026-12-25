@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -627,7 +628,7 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 		}
 		if a.cloud.Info(g).Busy != "" {
 			a.host.Emit("backups", savebackup.Event{Kind: savebackup.EvFailed, GameID: game.ID, Trigger: j.Destination, Message: "skipped: cloud sync is busy for this game"})
-			a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: "skipped: cloud sync is busy for this game"})
+			a.jobs.Fail(j.Source, j.ID, apperr.New("savebackup.cloudBusy", "skipped: cloud sync is busy for this game", map[string]string{"title": j.Title}))
 			return
 		}
 	}
@@ -658,7 +659,7 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 		if ctx.Err() != nil {
 			return
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	if skipped > 0 {
@@ -667,8 +668,8 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
 }
 
-// The wording below is matched by the UI to translate it (friendlyCoreError in
-// apps/ui/src/lib/plainError.ts).
+// The wording of the two notes below is matched by the UI to translate it
+// (saveSkippedNote in apps/ui/src/lib/plainError.ts).
 
 // backupSkippedNote is the job note about save files a backup left out.
 func backupSkippedNote(n int) string {
@@ -682,7 +683,11 @@ func restoreSkippedNote(n int) string {
 
 // allSkippedError is a backup that found save files but could take none.
 func allSkippedError(n int) error {
-	return fmt.Errorf("nothing was backed up: all %d save files found are links or can't be read", n)
+	msg := fmt.Sprintf("nothing was backed up: all %d save files found are links or can't be read", n)
+	if n == 1 {
+		return apperr.New("savebackup.onlySkipped", msg, nil)
+	}
+	return apperr.New("savebackup.allSkipped", msg, map[string]string{"count": strconv.Itoa(n)})
 }
 
 // startCoreRestore runs a restore job in its own goroutine.
@@ -715,13 +720,13 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		game = full
 	}
 	if a.isRunning(game.ID) {
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: fmt.Sprintf("%s is running", game.Title)})
+		a.jobs.Fail(j.Source, j.ID, apperr.New("savebackup.running", fmt.Sprintf("%s is running", game.Title), map[string]string{"title": game.Title}))
 		return
 	}
 	steamID, gogID := a.backupIDs(game)
 	prefix, err := a.gamePrefix(game)
 	if err != nil {
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	rctx := a.backupCtx(game, steamID, gogID, prefix)
@@ -754,7 +759,7 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		if ctx.Err() != nil {
 			return
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
 	if skipped > 0 {

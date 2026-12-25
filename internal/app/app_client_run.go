@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"platypus/internal/apperr"
@@ -121,6 +122,11 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 		if ok {
 			name = p.Manifest.Name
 		}
+		if a.clientOpens.running(j.Source) {
+			return apperr.New("client.open",
+				fmt.Sprintf("%s is open; quit it (from its tray icon too), then try again.", name),
+				map[string]string{"client": name})
+		}
 		enAction, frAction := clientRunNoun(j.Kind)
 		return apperr.New("client.gameRunning",
 			fmt.Sprintf("%s is running a game; stop it before %s.", name, enAction),
@@ -132,12 +138,67 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 		cancel()
 		return err
 	}
+	if !a.jobStillRuns(j) {
+		// Canceled while the plugin prepared its answer: that cancel found
+		// no command to stop, so none starts.
+		a.clientRunEnd(j.ID, cr)
+		cancel()
+		return fmt.Errorf("%s was canceled", j.Title)
+	}
 	go func() {
-		defer a.clientRunEnd(j.ID, cr)
-		defer cancel()
-		a.runClientRun(runCtx, j, answer, run)
+		stopped := func() bool {
+			defer a.clientRunEnd(j.ID, cr)
+			defer cancel()
+			return a.runClientRun(runCtx, j, answer, run)
+		}()
+		if stopped {
+			a.awaitPluginEnd(j)
+		}
 	}()
 	return nil
+}
+
+// jobStillRuns says whether j, as it was started, is still running: not
+// canceled, paused, ended or started again since.
+func (a *App) jobStillRuns(j types.Job) bool {
+	return slices.ContainsFunc(a.jobs.List(), func(k types.Job) bool {
+		return k.ID == j.ID && k.State == jobs.StateRunning && k.Starts == j.Starts
+	})
+}
+
+// pluginEndWait is how long a plugin that stopped its client run itself
+// (client.bridgeStop, protocol 1.26) gets to end the job.
+const pluginEndWait = 2 * time.Minute
+
+// awaitPluginEnd fails a job whose plugin stopped the client run and then
+// never ended the job. A later attempt of the job isn't touched.
+func (a *App) awaitPluginEnd(j types.Job) {
+	wait := a.pluginEndWait
+	if wait == 0 {
+		wait = pluginEndWait
+	}
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		if !a.jobStillRuns(j) {
+			return
+		}
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if !a.jobStillRuns(j) {
+		return
+	}
+	name := j.Source
+	if p, ok := a.plugins.Plugin(j.Source); ok {
+		name = p.Manifest.Name
+	}
+	enNoun, frNoun := clientRunNoun(j.Kind)
+	a.jobs.Fail(j.Source, j.ID, apperr.New("client.runNeverEnded",
+		fmt.Sprintf("%s stopped its client but never ended %s; try again", name, enNoun),
+		map[string]string{"client": name, "action": enNoun, "actionFr": frNoun}))
 }
 
 // clientRunVerb names what a clientRun job does, for hold messages.
@@ -166,11 +227,25 @@ func clientRunNoun(kind string) (en, fr string) {
 
 // failClientRuns fails every running clientRun job of a plugin that exited,
 // and stops the core-run commands (issue #212): the dead plugin's watch can
-// never end them, so requeueing would leave the jobs in limbo.
+// never end them, so requeueing would leave the jobs in limbo. The isolated
+// launches it drove end too (protocol 1.26); a game still running under one
+// says the user has to stop it. A client that exited by itself keeps what it
+// left (its updater, say), job or launch: its bound ends it.
 func (a *App) failClientRuns(source string) {
+	for _, game := range a.bridges.orphan(source) {
+		name := source
+		if p, ok := a.plugins.Plugin(source); ok {
+			name = p.Manifest.Name
+		}
+		a.sessions.Note(game, types.NewNotice("session.unfollowed",
+			name+"'s plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it.",
+			map[string]string{"client": name}))
+	}
 	live := a.clientRunJobs(source)
 	for _, j := range live {
-		a.clientRuns.stop(a.ctx, j.ID)
+		if !a.bridges.finishing(j.ID) {
+			a.clientRuns.stop(a.ctx, j.ID)
+		}
 	}
 	for _, j := range live {
 		p, ok := a.plugins.Plugin(source)
@@ -178,18 +253,19 @@ func (a *App) failClientRuns(source string) {
 		if ok {
 			name = p.Manifest.Name
 		}
-		enNoun, _ := clientRunNoun(j.Kind)
-		a.jobs.Notify(source, "job.failed", plugins.JobUpdate{
-			JobID: j.ID, Error: fmt.Sprintf("%s stopped during %s; try again", name, enNoun),
-		})
+		enNoun, frNoun := clientRunNoun(j.Kind)
+		a.jobs.Fail(source, j.ID, apperr.New("client.runPluginStopped",
+			fmt.Sprintf("%s stopped during %s; try again", name, enNoun),
+			map[string]string{"client": name, "action": enNoun, "actionFr": frNoun}))
 	}
 }
 
 // runClientRun wraps the validated client command for the pinned client
 // prefix and runs it to exit, logging to the client's session log. A cancel
 // kills the command and stops the prefix's wineserver. The job itself is
-// left running: the plugin ends it from its own watch.
-func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.InstallAnswer, run *stores.ClientRun) {
+// left running: the plugin ends it from its own watch. stopped says the
+// plugin stopped the command itself (client.bridgeStop).
+func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.InstallAnswer, run *stores.ClientRun) (stopped bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: fmt.Sprintf("client command failed: %v", r)})
@@ -199,7 +275,7 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		if ctx.Err() != nil {
 			return // canceled: the queue already marked it, later notifications are ignored
 		}
-		a.jobs.Notify(j.Source, "job.failed", plugins.JobUpdate{JobID: j.ID, Error: err.Error()})
+		a.jobs.Fail(j.Source, j.ID, err)
 	}
 
 	clientDir := stores.ClientPrefixDir(j.Source, a.effectivePrefixesFolder())
@@ -225,12 +301,11 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		}
 		free, err := platform.FreeSpace(dir)
 		if err != nil {
-			fail(fmt.Errorf("free space check: %w", err))
+			fail(jobs.FreeSpaceCheck(err))
 			return
 		}
 		if free < uint64(answer.Size) {
-			fail(fmt.Errorf("not enough space in %s: needs %s, %s free",
-				dir, jobs.HumanBytes(answer.Size), jobs.HumanBytes(int64(free))))
+			fail(jobs.NoSpace(dir, answer.Size, int64(free)))
 			return
 		}
 	}
@@ -240,7 +315,7 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 	if ok {
 		name = p.Manifest.Name
 	} else {
-		fail(fmt.Errorf("unknown plugin %q", j.Source))
+		fail(unknownPlugin(j.Source))
 		return
 	}
 	present, err := a.runnerPlugin()
@@ -264,12 +339,13 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		phase = "uninstalling"
 	}
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: phase})
-	if err := a.runClientCommand(ctx, j, run, wrapped); err != nil {
+	stopped, err = a.runClientCommand(ctx, j, run, wrapped)
+	if err != nil {
 		fail(err)
-		return
 	}
 	// The command exited; the job stays running until the plugin's watch
 	// ends it with job.done / job.failed.
+	return stopped
 }
 
 // wrapClientRun wraps the validated client command for the client's pinned
@@ -284,14 +360,27 @@ func (a *App) wrapClientRun(j types.Job, clientDir string, run *stores.ClientRun
 			WinePrefix: clientDir,
 		},
 	}
-	return a.wrapLaunch(game, append([]string{run.Exe}, run.Args...),
-		run.Env, filepath.Dir(run.Exe), true, false, run.Redact)
+	return a.wrapClient(game, append([]string{run.Exe}, run.Args...),
+		run.Env, filepath.Dir(run.Exe), run.Isolation, false, run.Redact)
+}
+
+// clientFailed is the failure of a client's command or installer that didn't
+// start or exited with an error; a cause that has its own code keeps it.
+func clientFailed(what, client string, err error) error {
+	if apperr.CodeOf(err) != "" {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return apperr.New("client.runFailed", fmt.Sprintf("%s: %v", what, err),
+		map[string]string{"client": client, "error": err.Error()})
 }
 
 // runClientCommand runs the wrapped client command to exit, logging to the
-// client's session log. A cancel kills the command tree and stops the
-// prefix's wineserver.
-func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.ClientRun, wrapped *prepared) error {
+// client's session log, isolated when the answer asks for it (protocol
+// 1.26). A cancel kills the command tree (an isolated run's helper, whose
+// exit ends its namespace) and stops the prefix's wineserver. A command the
+// plugin stopped (client.bridgeStop) exits as a stopped one does (143): that
+// is no failure, and stopped says so.
+func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.ClientRun, wrapped *prepared) (stopped bool, err error) {
 	lw, err := a.sessions.OpenSessionLog(stores.ClientGameID(j.Source), wrapped.shown(), run.Redact)
 	if err != nil {
 		lw = nullWriter{}
@@ -305,25 +394,31 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 	cmd.Dir = wrapped.dir
 	cmd.Stdout, cmd.Stderr = lw, lw
 	detachProcess(cmd)
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("client command: %w", err)
+	name := j.Source
+	if p, ok := a.plugins.Plugin(j.Source); ok {
+		name = p.Manifest.Name
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	started, bridge, err := a.startClientCommand(cmd, run.Isolation, j.Source, name, j.ID)
+	if err != nil {
+		return false, clientFailed("client command", name, err)
+	}
 	select {
-	case err := <-done:
-		if err != nil {
-			return fmt.Errorf("client command: %w", err)
+	case <-started.exited:
+		if bridge != nil && bridge.stopped.Load() {
+			return true, nil
 		}
-		return nil
+		if started.err != nil {
+			return false, clientFailed("client command", name, started.err)
+		}
+		return false, nil
 	case <-ctx.Done():
-		killProcessTree(cmd)
-		<-done
+		started.stop(false)
+		<-started.exited
 		// Never stop the prefix's wineserver while a client session is
 		// live: it would kill the running game along with the command.
 		if !a.wineClientRunning(j.Source) {
 			a.stopClientWineserver(wrapped)
 		}
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 }

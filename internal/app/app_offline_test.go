@@ -126,8 +126,8 @@ func TestCloudSkippedWhileOffline(t *testing.T) {
 	if blocked || push == nil {
 		t.Fatalf("blocked %v, push %v: offline skips the check, not the push after the exit", blocked, push)
 	}
-	if msg != "cloud saves not checked: offline" {
-		t.Fatalf("note = %q", msg)
+	if msg.Message != "cloud saves not checked: offline" || msg.Code != "launch.cloudOffline" {
+		t.Fatalf("note = %+v", msg)
 	}
 	if calls := echoCalls(t, a); calls["cloud.status"] != 0 {
 		t.Fatalf("cloud.status reached the plugin while offline: %v", calls)
@@ -143,8 +143,9 @@ func TestLaunchEchoGameWhileOffline(t *testing.T) {
 		t.Fatalf("echo launch while offline: %v", err)
 	}
 	t.Cleanup(func() { _ = a.sessions.Stop(g.ID, true) })
-	if !strings.Contains(msg, "cloud saves not checked: offline") {
-		t.Fatalf("launch note = %q, want the offline note", msg)
+	if !strings.Contains(msg.Message, "cloud saves not checked: offline") ||
+		msg.Code != "launch.started" || msg.Then == nil || msg.Then.Code != "launch.cloudOffline" {
+		t.Fatalf("launch note = %+v, want the offline note after the start, both coded", msg)
 	}
 	if n := hits.Load(); n != 0 {
 		t.Fatalf("%d outbound HTTP requests during an offline launch", n)

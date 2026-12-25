@@ -1,11 +1,11 @@
-// Tests the Ubisoft Connect plugin (issues #192/#193/#194) through
-// Platypus's real plugin path (manager, JSON-RPC). The installer fetch drives
+// Tests the Ubisoft Connect plugin (issues #192/#193/#194, Go port #217)
+// through Platypus's real plugin path (manager, JSON-RPC). The installer fetch drives
 // the real download code against a loopback server with a patched pin
 // (testenv allows loopback); the client's caches, install registry and
 // executable are synthetic fixtures in a temp prefix, encoded here by hand
 // from docs/research/ubisoft-library-format.md. No network, no Wine, no
 // Ubisoft account, no real Ubisoft file.
-package ubisoft_test
+package main_test
 
 import (
 	"bytes"
@@ -54,8 +54,15 @@ func pinEnv(srv *httptest.Server, data []byte) map[string]string {
 	}
 }
 
+// suite builds the Go plugin into the copied plugin folder (issue #217).
 func suite(extra map[string]string) plugtest.Suite {
-	return plugtest.Suite{ID: id, CopyDir: ".", Env: extra}
+	return plugtest.Suite{
+		ID:       id,
+		CopyDir:  ".",
+		BuildCmd: []string{"go", "build", "-o", "plugins/ubisoft-connect/bin/platypus-ubisoft", "platypus/plugins/ubisoft-connect"},
+		BuildOut: "plugins/ubisoft-connect/bin/platypus-ubisoft",
+		Env:      extra,
+	}
 }
 
 // fakeInstaller is the loopback "Connect installer": 64 KiB of pattern bytes.
@@ -318,8 +325,9 @@ func plantClient(t *testing.T, prefix, layout, name string) {
 func TestUbisoftHandshake(t *testing.T) {
 	s := suite(nil).Handshake(t)
 	// The manifest speaks 1.20 (setup + launch), 1.23 (plus the core-run
-	// client commands) and 1.25 (plus client.openSpec for the plugin card);
-	// the core offering up to 1.25 negotiates exactly that.
+	// client commands), 1.25 (plus client.openSpec for the plugin card) and
+	// 1.26 (isolated client runs: stage 1); a core offering up to 1.25
+	// negotiates exactly that.
 	data, err := os.ReadFile("plugin.json")
 	if err != nil {
 		t.Fatal(err)
@@ -330,15 +338,24 @@ func TestUbisoftHandshake(t *testing.T) {
 		} `json:"protocol"`
 		Capabilities []string `json:"capabilities"`
 		Version      string   `json:"version"`
+		Requires     []struct {
+			Bin string `json:"bin"`
+		} `json:"requires"`
 	}
 	if err := json.Unmarshal(data, &man); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25"}) {
-		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25]", man.Protocol.Versions)
+	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26"}) {
+		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26]", man.Protocol.Versions)
 	}
-	if man.Version != "0.3.1" {
-		t.Fatalf("manifest version = %q, want 0.3.1", man.Version)
+	if man.Version != "0.5.0" {
+		t.Fatalf("manifest version = %q, want 0.5.0", man.Version)
+	}
+	// The plugin is a Go binary (issue #217): it needs no interpreter.
+	for _, req := range man.Requires {
+		if req.Bin == "python3" {
+			t.Fatal("manifest still requires python3")
+		}
 	}
 	if !slices.Equal(man.Capabilities, []string{"library", "install", "launch"}) {
 		t.Fatalf("manifest capabilities = %v, want [library install launch]", man.Capabilities)
@@ -346,6 +363,14 @@ func TestUbisoftHandshake(t *testing.T) {
 	var init struct {
 		Protocol     string   `json:"protocol"`
 		Capabilities []string `json:"capabilities"`
+	}
+	call(t, s, "initialize",
+		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
+	if init.Protocol != "1.26" {
+		t.Fatalf("protocol = %q, want the 1.26 pick", init.Protocol)
+	}
+	if !slices.Equal(init.Capabilities, []string{"library", "install", "launch"}) {
+		t.Fatalf("capabilities = %v, want [library install launch] over 1.26", init.Capabilities)
 	}
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25"}}, &init)
@@ -867,9 +892,10 @@ func TestUbisoftClientOpenSpec(t *testing.T) {
 	if err := json.Unmarshal(raw, &open); err != nil {
 		t.Fatalf("client.openSpec isn't a client spec: %s", raw)
 	}
-	// The standalone client is the same preferred exe the launches use,
-	// with no game args: opening signs in, it launches nothing.
-	if want := `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe`; open.Exe != want {
+	// The standalone client is the real client (upc.exe: the
+	// UbisoftConnect.exe stub exits at once), with no game args: opening
+	// signs in, it launches nothing.
+	if want := `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe`; open.Exe != want {
 		t.Errorf("exe = %q, want the preferred client path %q", open.Exe, want)
 	}
 	if len(open.Args) != 0 {
@@ -1095,19 +1121,32 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 	env := pinEnv(srv, data)
 	env["PLATYPUS_UBISOFT_SIGNIN_GRACE"] = "0"
 	sess := suite(env).Start(t)
-	prefix := filepath.Join(t.TempDir(), "client")
-	setupPrefix(t, sess, prefix)
-
 	var status struct {
 		State string `json:"state"`
 		Label string `json:"label"`
 	}
+	// The labels are on the Play button, in the user's language.
+	call(t, sess, "initialize",
+		map[string]any{"api": 1, "protocols": []string{"1.23"}, "locale": "fr-FR"}, nil)
+	wantLabel := func(want string) {
+		t.Helper()
+		if status.Label != want {
+			t.Errorf("%s label = %q, want %q", status.State, status.Label, want)
+		}
+	}
+	call(t, sess, "game.clientStatus",
+		map[string]any{"id": "635", "since": 0}, &status)
+	wantLabel("Ubisoft Connect n'est pas encore configuré")
+	prefix := filepath.Join(t.TempDir(), "client")
+	setupPrefix(t, sess, prefix)
+
 	// No install entry: not launchable (updating), even with no grace.
 	call(t, sess, "game.clientStatus",
 		map[string]any{"id": "635", "since": 0}, &status)
 	if status.State != "updating" {
 		t.Fatalf("clientStatus = %+v, want updating with no record", status)
 	}
+	wantLabel("En attente d'Ubisoft Connect (connectez-vous s'il le demande)")
 	plantCaches(t, prefix, [][]byte{
 		configRecord(635, 0, gameYAML("Game", "Game.exe")),
 	}, 635)
@@ -1118,6 +1157,7 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 	if status.State != "launching" {
 		t.Fatalf("clientStatus = %+v, want launching with nothing running", status)
 	}
+	wantLabel("Lancement de 635 dans Ubisoft Connect")
 	// A client process in this prefix without the game: waiting for the
 	// user in the client. (bash's exec -a sets argv[0], which the /proc
 	// scan reads; dash's exec has no -a. WINEPREFIX scopes the match to
@@ -1148,9 +1188,7 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 		}
 	}
 	waitStatus("signin")
-	if status.Label == "" {
-		t.Error("signin has no label for the UI")
-	}
+	wantLabel("Ubisoft Connect attend une action de votre part")
 	// The game itself running reads as launching, as before.
 	spawn("Game.exe")
 	waitStatus("launching")

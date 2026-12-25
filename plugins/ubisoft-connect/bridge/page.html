@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>platypus-bridge</title></head>
+<body>
+<script>
+// Platypus's stand-in for Ubisoft's ConnectView after the login swap
+// (docs/research/ubisoft-light-client.md §9, min.html): no framework, no
+// rendering. Native messages land in umpMessage/uplayMessage, which the
+// plugin's observer wraps and relays; the plugin sends with __pbSend.
+window.umpMessage = function () {};
+window.uplayMessage = function () {};
+</script>
+</body></html>

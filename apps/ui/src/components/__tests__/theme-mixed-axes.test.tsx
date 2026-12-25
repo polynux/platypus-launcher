@@ -204,7 +204,7 @@ describe('mixed themes: dialogs follow their flow (issue #168)', () => {
 
 describe('mixed themes: the game install flow follows the structure (issue #168)', () => {
   const base = {
-    runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => '', onStop() {}, onForceStop() {},
+    runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => ({ message: '' }), onStop() {}, onForceStop() {},
     launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJobAction() {},
     onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
   };
@@ -300,11 +300,14 @@ describe('mixed themes: the now-running toast follows the library (issue #168)',
     expect(screen.queryByText('Doom is running')).toBeNull();
   });
 
-  it('still confirms with the grid library', async () => {
+  it('still confirms with the grid library, once per start', async () => {
     theme.shell = 'sidebar';
     theme.library = 'grid';
     const { emit } = await openApp();
     await act(async () => { emit({ game_id: 'g1', state: 'running', pid: 4242 }); });
     expect(await screen.findByText('Doom is running')).toBeInTheDocument();
+    // A message on a game already running is news about it, not a start.
+    await act(async () => { emit({ game_id: 'g1', state: 'running', pid: 4242, message: "Echo's plugin stopped: press Stop." }); });
+    expect(screen.getAllByText('Started Doom')).toHaveLength(1);
   });
 });
