@@ -423,7 +423,7 @@ func (a *App) startup(ctx context.Context) {
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
 	a.jobs.SetOnEnded(a.autoEnded)
-	a.jobs.SetGameRunning(a.isRunning)
+	a.jobs.SetWaits(a.jobWaits)
 
 	// The session log opens after the data folder move above, so a crash
 	// recovery reads the folder in use. Dangling sessions close at their

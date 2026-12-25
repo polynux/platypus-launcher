@@ -17,14 +17,21 @@ import (
 //	(none)  the client reads the library: the time is written, then job.done
 //	same    job.done, with the library as it was
 //	login   job.failed with code -32001: the user has to sign in again
+//	crash   like login, from a client that exited with an error
 //	fail    job.failed with "the fake client stalled", the client still up
 //	silent  the client exits and echo never ends the run
 //	hold    the client runs for 30 s and echo never ends the run
 //	escape  the spec names a program outside the prefix, and nothing runs
+//	wait    the client runs until the file says something else, then that
 //
 // Echo ends the run after half a second, a moment after the client exited.
 
 func refreshFile() string { return os.Getenv("ECHO_REFRESH_FILE") }
+
+func refreshEnd() string {
+	data, _ := os.ReadFile(refreshFile() + ".end")
+	return strings.TrimSpace(string(data))
+}
 
 // refreshedAt is when the fake client last read the library, or -32002.
 func refreshedAt() (int64, error) {
@@ -46,20 +53,26 @@ func clientRefreshSpec(p params) (any, error) {
 	if _, err := os.Stat(dir); err != nil {
 		return nil, &rpcError{Code: codeUnavailable, Message: "the Echo client isn't set up yet"}
 	}
-	data, _ := os.ReadFile(refreshFile() + ".end")
-	end := strings.TrimSpace(string(data))
+	end := refreshEnd()
 	if end == "escape" {
 		return map[string]any{"exe": "/bin/sh"}, nil
 	}
-	sleep := map[string]string{"hold": "30", "fail": "1.5"}[end]
-	if sleep == "" {
-		sleep = "0.2"
+	client := map[string]string{
+		"hold": "exec sleep 30", "fail": "exec sleep 1.5", "crash": "exit 1",
+		"wait": "while [ \"$(cat '" + refreshFile() + ".end')\" = wait ]; do sleep 0.05; done",
+	}[end]
+	if client == "" {
+		client = "exec sleep 0.2"
 	}
 	exe := filepath.Join(dir, "client-refresh-"+p.JobID+".sh")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec sleep "+sleep+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+client+"\n"), 0o755); err != nil {
 		return nil, err
 	}
 	go func() {
+		for end == "wait" {
+			time.Sleep(20 * time.Millisecond)
+			end = refreshEnd()
+		}
 		job := map[string]any{"jobId": p.JobID}
 		time.Sleep(500 * time.Millisecond)
 		switch end {
@@ -68,7 +81,7 @@ func clientRefreshSpec(p params) (any, error) {
 				_ = os.WriteFile(refreshFile(), []byte(fmt.Sprint(time.Now().Unix())), 0o644)
 			}
 			notify("job.done", job)
-		case "login":
+		case "login", "crash":
 			job["code"], job["error"] = codeAuthRequired, "sign in to Echo again"
 			notify("job.failed", job)
 		case "fail":

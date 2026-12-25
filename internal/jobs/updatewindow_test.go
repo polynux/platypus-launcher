@@ -8,6 +8,7 @@ import (
 
 	"platypus/internal/plugins"
 	"platypus/internal/settings"
+	"platypus/internal/types"
 )
 
 func TestWindowOpen(t *testing.T) {
@@ -171,7 +172,7 @@ func TestAutoUpdateWaitsForRunningGame(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Games", "echo")
 	var running atomic.Bool
 	running.Store(true)
-	q.SetGameRunning(func(id string) bool { return id == "p.echo.tiny" && running.Load() })
+	q.SetWaits(func(j types.Job) bool { return j.Auto && j.GameID == "p.echo.tiny" && running.Load() })
 	up, err := q.AddAuto("echo", "p.echo.tiny", "tiny", "Tiny", dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -200,5 +201,46 @@ func TestAutoUpdateWaitsForRunningGame(t *testing.T) {
 	q.Wake()
 	if got := waitState(t, q, up.ID, StateRunning); got.Kind != KindUpdate {
 		t.Fatalf("window job = %+v", got)
+	}
+}
+
+// A claim on a source and a job of it never cross: the claim finds the job,
+// or the job waits for what was claimed, while other sources' jobs run.
+func TestWhileIdle(t *testing.T) {
+	q, _ := newQueue(t, &fakeBackend{})
+	dir := filepath.Join(t.TempDir(), "Games")
+	var taken atomic.Bool
+	q.SetWaits(func(j types.Job) bool { return j.Source == "echo" && taken.Load() })
+	added := make(chan types.Job)
+	if !q.WhileIdle("echo", func() {
+		go func() {
+			j, _ := q.Add(KindInstall, "echo", "p.echo.tiny", "tiny", "Tiny", dir)
+			added <- j
+		}()
+		time.Sleep(50 * time.Millisecond) // long enough to queue and start it, if it could
+		taken.Store(true)
+	}) {
+		t.Fatal("an idle source couldn't be claimed")
+	}
+	j := <-added
+	other, err := q.Add(KindInstall, "gog", "p.gog.1", "1", "Other", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, q, other.ID, StateRunning)
+	q.Notify("gog", "job.done", plugins.JobUpdate{JobID: other.ID})
+	waitState(t, q, other.ID, StateDone)
+	if got := q.List()[0]; got.ID != j.ID || got.State != StateQueued {
+		t.Fatalf("job of the claimed source = %+v, want it waiting", got)
+	}
+	never := func() { t.Error("a source with a job was claimed") }
+	if q.WhileIdle("echo", never) {
+		t.Fatal("claimed beside a queued job")
+	}
+	taken.Store(false)
+	q.Wake()
+	waitState(t, q, j.ID, StateRunning)
+	if q.WhileIdle("echo", never) {
+		t.Fatal("claimed beside a running job")
 	}
 }

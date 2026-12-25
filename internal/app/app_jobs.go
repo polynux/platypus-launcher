@@ -102,6 +102,14 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 	return b.a.startInstallLike(ctx, j, params)
 }
 
+// jobWaits keeps a queued job waiting: an automatic update while its game
+// runs (issue #209), and any job of a plugin while its client reads the
+// library (protocol 1.27). That refresh is never cut short for it: a client
+// killed while it signs in can lose the session the user saved.
+func (a *App) jobWaits(j types.Job) bool {
+	return j.Auto && a.isRunning(j.GameID) || a.clientRunKind(j.Source) == kindRefresh
+}
+
 // startInstallLike calls game.install/game.update/game.uninstall and either
 // leaves the job to the plugin (a {} answer) or runs the answered clientRun
 // command in the pinned client prefix as part of the same job (protocol

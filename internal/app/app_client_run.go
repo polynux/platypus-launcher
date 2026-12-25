@@ -27,13 +27,21 @@ type clientRunTarget struct {
 // clientRuns tracks the core-run client commands (protocol 1.23): one run
 // per job id, like clientSetups. clientRunSource maps a running job to its
 // target, so launches can hold while the client's command runs. A source
-// runs one command at a time: a second one is refused.
+// runs one command at a time: a second one is refused. So is a refresh beside
+// a game or the open client: those note themselves before they look at the
+// holds, so under this lock either the refresh sees them or they see its hold,
+// and only one of the two gives way.
 func (a *App) clientRunBegin(id, source, kind string, cancel context.CancelFunc) (*coreRun, error) {
 	a.clientRunMu.Lock()
 	defer a.clientRunMu.Unlock()
 	for _, t := range a.clientRunSource {
 		if t.source == source {
 			return nil, a.clientBusy(source, t.kind)
+		}
+	}
+	if kind == kindRefresh {
+		if err := a.refreshRefused(source); err != nil {
+			return nil, err
 		}
 	}
 	run, err := a.clientRuns.begin(id, cancel)
@@ -71,6 +79,11 @@ func (a *App) clientName(source string) string {
 // clientBusy refuses what waits for the client's running command.
 func (a *App) clientBusy(source, kind string) error {
 	name := a.clientName(source)
+	if kind == kindRefresh {
+		return apperr.New("client.readingLibrary",
+			fmt.Sprintf("Platypus is reading %s's library; try again in a moment", name),
+			map[string]string{"client": name})
+	}
 	enVerb, frVerb := clientRunVerb(kind)
 	return apperr.New("client.busy",
 		fmt.Sprintf("%s is %s; try again once it finishes", name, enVerb),
@@ -175,9 +188,6 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 	if _, ok := a.jobs.Holding(stores.ClientGameID(j.Source), jobs.KindClientSetup); ok {
 		return fmt.Errorf("%s is being set up; try again once that finishes", j.Title)
 	}
-	if a.clientRunHolding(j.Source) {
-		return fmt.Errorf("%s is busy with another client command; try again once it finishes", j.Title)
-	}
 	if err := a.clientInUse(j.Source, j.Kind); err != nil {
 		return err
 	}
@@ -271,8 +281,6 @@ func clientRunVerb(kind string) (en, fr string) {
 		return "updating", "mise à jour"
 	case jobs.KindUninstall:
 		return "uninstalling", "désinstallation"
-	case kindRefresh:
-		return "reading its library", "lecture de sa bibliothèque"
 	default:
 		return "installing", "installation"
 	}

@@ -208,8 +208,8 @@ func TestRefreshOnDemand(t *testing.T) {
 	if err := e.a.RefreshClientLibrary("echo"); err != nil {
 		t.Fatalf("RefreshClientLibrary: %v", err)
 	}
-	if err := e.a.RefreshClientLibrary("echo"); apperr.CodeOf(err) != "client.busy" || apperr.ParamsOf(err)["actionFr"] != "lecture de sa bibliothèque" {
-		t.Fatalf("second refresh at once: %v, want client.busy", err)
+	if err := e.a.RefreshClientLibrary("echo"); apperr.CodeOf(err) != "client.readingLibrary" {
+		t.Fatalf("second refresh at once: %v, want client.readingLibrary", err)
 	}
 	e.ran(t, 1)
 	if at, _ := os.ReadFile(e.file); string(at) < fmt.Sprint(time.Now().Add(-time.Minute).Unix()) {
@@ -333,15 +333,7 @@ func TestRefreshRefusedWhileBusy(t *testing.T) {
 		t.Fatalf("InstallGame: %v", err)
 	}
 	waitRunning(t, e.fixturesEnv, j.ID)
-	// Any job of the plugin counts, its client command started or not.
-	p, _ := e.a.plugins.Plugin("echo")
-	if err := e.a.refreshRefused(p.Manifest); apperr.CodeOf(err) != "client.jobPending" {
-		t.Fatalf("refresh beside a job: %v, want client.jobPending", err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); !e.a.clientRunHolding("echo") && time.Now().Before(deadline); {
-		time.Sleep(10 * time.Millisecond)
-	}
-	refused("an install", "client.busy")
+	refused("an install", "client.jobPending")
 	if got := jobNow(e.fixturesEnv, j.ID); got.State != jobs.StateRunning {
 		t.Fatalf("job = %s %q, want it still running", got.State, got.Error)
 	}
@@ -378,30 +370,99 @@ func TestRefreshRefusedWhileBusy(t *testing.T) {
 	e.ran(t, 1)
 }
 
-// While a refresh runs, what needs the client waits for it with a reason.
+// While a refresh runs, Play and Open say why they can't, and jobs wait in
+// the queue: they start once it is over, and it is never cut short for them.
 func TestRefreshHoldsTheClient(t *testing.T) {
-	t.Parallel()
+	t.Setenv("ECHO_CLIENT_RUN_SLEEP", "0")
 	e := newRefreshEnv(t, wineClientRefreshManifest, map[string]string{"ECHO_CLIENT_RUN": "1"})
-	e.endWith(t, "hold")
-	e.list(t)
+	e.endWith(t, "wait")
+	e.list(t) // by itself
 	e.refreshing(t)
 	for _, game := range []types.Game{wineGame(), wineGameDirect()} {
-		if _, err := e.a.LaunchGame(game); apperr.CodeOf(err) != "client.busy" || !strings.Contains(err.Error(), "reading its library") {
-			t.Fatalf("LaunchGame during a refresh: %v, want client.busy", err)
+		if _, err := e.a.LaunchGame(game); apperr.CodeOf(err) != "client.readingLibrary" || apperr.ParamsOf(err)["client"] != "Echo" {
+			t.Fatalf("LaunchGame during a refresh: %v, want client.readingLibrary", err)
 		}
 	}
-	if _, err := e.a.OpenClient("echo"); apperr.CodeOf(err) != "client.busy" {
-		t.Fatalf("OpenClient during a refresh: %v, want client.busy", err)
+	if _, err := e.a.OpenClient("echo"); apperr.CodeOf(err) != "client.readingLibrary" {
+		t.Fatalf("OpenClient during a refresh: %v, want client.readingLibrary", err)
 	}
-	j, err := e.a.InstallGame(tinyInstallGame())
+	repair, err := e.a.SetupClient("echo", true)
+	if err != nil {
+		t.Fatalf("SetupClient: %v", err)
+	}
+	install, err := e.a.InstallGame(tinyInstallGame())
 	if err != nil {
 		t.Fatalf("InstallGame: %v", err)
 	}
-	if got := e.waitJob(t, j.ID, jobs.StateFailed); !strings.Contains(got.Error, "busy") {
-		t.Fatalf("job error = %q, want the busy client", got.Error)
+	time.Sleep(400 * time.Millisecond)
+	for _, id := range []string{repair.ID, install.ID} {
+		if j := jobNow(e.fixturesEnv, id); j.State != jobs.StateQueued {
+			t.Fatalf("%s job during a refresh = %s %q, want it waiting", j.Kind, j.State, j.Error)
+		}
 	}
 	if !e.state(t).Refreshing {
-		t.Fatal("a refused start ended the refresh")
+		t.Fatal("what waited ended the refresh")
+	}
+	e.endWith(t, "")
+	for _, id := range []string{repair.ID, install.ID} {
+		if j := e.waitJob(t, id, jobs.StateDone); j.Starts != 1 {
+			t.Fatalf("%s job started %d times, want once", j.Kind, j.Starts)
+		}
+	}
+	if st := e.state(t); st.Refresh != nil || e.specs(t) != 1 {
+		t.Fatalf("after the refresh: %+v, %d runs; want the one that worked", st.Refresh, e.specs(t))
+	}
+}
+
+// A refresh that gives way to a launch, an Open or a job is never what
+// refuses them: they find no hold of it.
+func TestRefreshGivesWay(t *testing.T) {
+	t.Setenv("ECHO_CLIENT_RUN_SLEEP", "0")
+	e := newRefreshEnv(t, wineClientRefreshManifest, map[string]string{"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_DONE_MS": "100"})
+	e.readAgo(t, time.Hour)
+
+	// A launch, or an Open, notes itself and then looks at the holds. The
+	// lock keeps the refresh at its look for that note.
+	e.a.wineMu.Lock()
+	e.a.wineSessions = map[string]string{wineGame().ID: "echo"}
+	refreshed, held := make(chan error, 1), make(chan error, 1)
+	go func() { refreshed <- e.a.startRefresh("echo") }()
+	time.Sleep(200 * time.Millisecond)
+	go func() { held <- e.a.launchHeldByClient(wineGame()) }()
+	time.Sleep(100 * time.Millisecond)
+	e.a.wineMu.Unlock()
+	if err := <-held; err != nil {
+		t.Fatalf("the launch is refused (%v) by a refresh that then gives way (%v)", err, <-refreshed)
+	}
+	if err := <-refreshed; apperr.CodeOf(err) != "client.gameRunning" {
+		t.Fatalf("refresh beside a launch: %v, want client.gameRunning", err)
+	}
+	e.a.clearWineSession(wineGame().ID)
+
+	// A job on its way to its client command, with refreshes asked for all along.
+	for range 5 {
+		j, err := e.a.InstallGame(tinyInstallGame())
+		if err != nil {
+			t.Fatalf("InstallGame: %v", err)
+		}
+		over := make(chan struct{})
+		go func() {
+			defer close(over)
+			for {
+				switch jobNow(e.fixturesEnv, j.ID).State {
+				case jobs.StateQueued:
+				case jobs.StateRunning:
+					_ = e.a.startRefresh("echo")
+				default:
+					return
+				}
+			}
+		}()
+		<-over
+		e.waitJob(t, j.ID, jobs.StateDone)
+		for e.a.clientRunHolding("echo") { // a refresh that came right after the job
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 }
 
@@ -417,8 +478,8 @@ func TestLaunchSeesARefreshThatJustStarted(t *testing.T) {
 	defer e.a.clientRunEnd("refresh-echo-x", hold)
 	cmd := exec.Command("sleep", "30")
 	_, err = e.a.startClient(wineGame(), cmd, &stores.ClientLaunch{Client: "Echo", Wine: &stores.WineClientLaunch{}, Find: func() int { return 0 }})
-	if apperr.CodeOf(err) != "client.busy" || cmd.Process != nil || e.a.wineClientRunning("echo") {
-		t.Fatalf("startClient beside a refresh: %v (process %v), want client.busy and nothing started", err, cmd.Process)
+	if apperr.CodeOf(err) != "client.readingLibrary" || cmd.Process != nil || e.a.wineClientRunning("echo") {
+		t.Fatalf("startClient beside a refresh: %v (process %v), want client.readingLibrary and nothing started", err, cmd.Process)
 	}
 }
 

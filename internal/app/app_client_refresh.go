@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"platypus/internal/apperr"
-	"platypus/internal/jobs"
 	"platypus/internal/plugins"
 	"platypus/internal/stores"
 	"platypus/internal/types"
@@ -147,7 +146,13 @@ func (a *App) startRefresh(source string) error {
 	}
 	j := types.Job{ID: a.refreshes.nextID(source), Source: source, Kind: kindRefresh, Title: p.Manifest.Name + " client"}
 	ctx, cancel := context.WithTimeout(a.ctx, refreshCeiling)
-	hold, err := a.clientRunBegin(j.ID, source, kindRefresh, cancel)
+	var hold *coreRun
+	var err error
+	if !a.jobs.WhileIdle(source, func() { hold, err = a.clientRunBegin(j.ID, source, kindRefresh, cancel) }) {
+		err = apperr.New("client.jobPending",
+			fmt.Sprintf("%s has an operation in Downloads; try again once it finishes", p.Manifest.Name),
+			map[string]string{"client": p.Manifest.Name})
+	}
 	if err != nil {
 		cancel()
 		return err
@@ -155,12 +160,7 @@ func (a *App) startRefresh(source string) error {
 	release := func() {
 		cancel()
 		a.clientRunEnd(j.ID, hold)
-	}
-	// The hold comes before this look at what runs, and a launch notes
-	// itself before it looks at the holds: one of the two sees the other.
-	if err := a.refreshRefused(p.Manifest); err != nil {
-		release()
-		return err
+		a.jobs.Wake() // what waited for the client (jobWaits)
 	}
 	run, wrapped, err := a.prepareRefresh(ctx, p, j)
 	if err != nil {
@@ -208,22 +208,16 @@ func refreshFailed(client string, err error) error {
 		map[string]string{"client": client, "error": err.Error()})
 }
 
-// refreshRefused refuses a refresh while the plugin has a job, a game session
-// or its client open: a refresh never disturbs any of them.
-func (a *App) refreshRefused(m plugins.Manifest) error {
-	for _, j := range a.jobs.List() {
-		if j.Source == m.ID && (j.State == jobs.StateQueued || j.State == jobs.StateRunning) {
-			return apperr.New("client.jobPending",
-				fmt.Sprintf("%s has an operation in Downloads; try again once it finishes", m.Name),
-				map[string]string{"client": m.Name})
-		}
-	}
+// refreshRefused refuses a refresh while the plugin has a game session or its
+// client open: a refresh never disturbs either.
+func (a *App) refreshRefused(source string) error {
+	p, _ := a.plugins.Plugin(source)
 	for _, e := range a.sessions.Snapshot() {
-		if ownsGame(m, e.GameID) {
-			return a.clientPlaying(m.ID, kindRefresh)
+		if ownsGame(p.Manifest, e.GameID) {
+			return a.clientPlaying(source, kindRefresh)
 		}
 	}
-	return a.clientInUse(m.ID, kindRefresh)
+	return a.clientInUse(source, kindRefresh)
 }
 
 // prepareRefresh asks the plugin for the client command of a refresh, and

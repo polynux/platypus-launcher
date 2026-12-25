@@ -54,6 +54,7 @@
     "runFailed": "{{client}}'s client didn't start or stopped with an error: {{error}}",
     "jobPending": "{{client}} has an operation in Downloads; try again once it finishes.",
     "refreshing": "Reading the {{client}} library…",
+    "readingLibrary": "Platypus is reading the {{client}} library; try again in a moment.",
     "signIn": "{{client}} needs you to sign in again. Open it from its card in Plugins, sign in and quit it, then refresh its library.",
     "refreshFailed": "The {{client}} library couldn't be refreshed: {{error}}"
   },

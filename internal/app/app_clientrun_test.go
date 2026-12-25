@@ -12,6 +12,7 @@ import (
 
 	"platypus/internal/apperr"
 	"platypus/internal/jobs"
+	"platypus/internal/plugins"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -65,6 +66,26 @@ func waitClientCommand(t *testing.T, e *fixturesEnv, before int) {
 			t.Fatal("client command never started running")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A job that finds the client at another command fails with a code, so the
+// user reads why in their language.
+func TestClientCommandBusyIsCoded(t *testing.T) {
+	e := clientRunEnv(t, nil)
+	hold, err := e.a.clientRunBegin("other", "echo", jobs.KindUpdate, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.a.clientRunEnd("other", hold)
+	j := types.Job{ID: "next", Source: "echo", Kind: jobs.KindInstall, Title: "Echo Tiny"}
+	for what, err := range map[string]error{
+		"clientRun": e.a.startClientRun(j, plugins.InstallAnswer{}, nil),
+		"setup":     e.a.startClientSetup(j),
+	} {
+		if apperr.CodeOf(err) != "client.busy" || apperr.ParamsOf(err)["client"] != "Echo" || apperr.ParamsOf(err)["actionFr"] != "mise à jour" {
+			t.Errorf("%s beside another command: %v, want client.busy", what, err)
+		}
 	}
 }
 
