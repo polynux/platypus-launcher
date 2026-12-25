@@ -232,6 +232,15 @@ describe('atlas parity (issue #132)', () => {
     expect(onOpenPlugins).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a library being read as a status, not as a source to fix', () => {
+    list({
+      warnings: [{ source: 'ubisoft-connect', refreshing: true, message: 'raw', notice: { code: 'client.refreshing', params: { client: 'Ubisoft Connect' }, message: 'raw' } }],
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Reading the Ubisoft Connect library…');
+    expect(screen.queryByText(/need(s)? attention/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Plugins' })).toBeNull();
+  });
+
   it('shows the login wording for logged-out sources', async () => {
     const user = userEvent.setup();
     const onOpenPlugins = vi.fn();

@@ -143,6 +143,14 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 	return b.a.startInstallLike(ctx, j, params)
 }
 
+// jobWaits keeps a queued job waiting: an automatic update while its game
+// runs (issue #209), and any job of a plugin while its client reads the
+// library (protocol 1.27). That refresh is never cut short for it: a client
+// killed while it signs in can lose the session the user saved.
+func (a *App) jobWaits(j types.Job) bool {
+	return j.Auto && a.isRunning(j.GameID) || a.clientRunKind(j.Source) == kindRefresh
+}
+
 // startInstallLike calls game.install/game.update/game.uninstall and either
 // leaves the job to the plugin (a {} answer) or runs the answered clientRun
 // command in the pinned client prefix as part of the same job (protocol
@@ -276,16 +284,8 @@ func (a *App) heldByJob(game types.Game) error {
 		if _, ok := a.jobs.Holding(stores.ClientGameID(game.Source), jobs.KindClientSetup); ok {
 			return apperr.New("game.launchBusy", fmt.Sprintf("%s is being set up; launch it once that finishes", game.Title), map[string]string{"title": game.Title, "what": "set up"})
 		}
-		if kind := a.clientRunKind(game.Source); kind != "" {
-			enVerb, frVerb := clientRunVerb(kind)
-			p, ok := a.plugins.Plugin(game.Source)
-			client := game.Source
-			if ok {
-				client = p.Manifest.Name
-			}
-			return apperr.New("game.clientRunBusy",
-				fmt.Sprintf("%s is %s in %s; launch it once that finishes", game.Title, enVerb, client),
-				map[string]string{"title": game.Title, "client": client, "action": enVerb, "actionFr": frVerb})
+		if err := a.launchHeldByClient(game); err != nil {
+			return err
 		}
 	}
 	j, ok := a.jobs.Holding(game.ID, jobs.KindMove, jobs.KindVerify, jobs.KindBackup, jobs.KindRestore, jobs.KindRemove, jobs.KindWorkshop)

@@ -51,7 +51,12 @@
     "isolationBlocked": "« {{client}} » ne peut pas lancer son client isolé : le système bloque les espaces de noms utilisateur (sur Ubuntu, c'est AppArmor).",
     "runNeverEnded": "« {{client}} » a arrêté son client sans terminer {{actionFr}} ; réessayez.",
     "runPluginStopped": "« {{client}} » s'est arrêté pendant {{actionFr}} ; réessayez.",
-    "runFailed": "Le client de « {{client}} » n'a pas démarré ou s'est arrêté sur une erreur : {{error}}"
+    "runFailed": "Le client de « {{client}} » n'a pas démarré ou s'est arrêté sur une erreur : {{error}}",
+    "jobPending": "« {{client}} » a une opération en cours dans Téléchargements ; réessayez une fois terminée.",
+    "refreshing": "Lecture de la bibliothèque {{client}}…",
+    "readingLibrary": "Platypus lit la bibliothèque {{client}} ; réessayez dans un instant.",
+    "signIn": "« {{client}} » vous demande de vous reconnecter. Ouvrez-le depuis sa carte dans Extensions, connectez-vous et quittez-le, puis actualisez sa bibliothèque.",
+    "refreshFailed": "La bibliothèque {{client}} n'a pas pu être actualisée : {{error}}"
   },
   "cloud": {
     "none": "Ce jeu n'a pas de sauvegardes cloud que Platypus peut synchroniser.",

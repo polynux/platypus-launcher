@@ -61,6 +61,7 @@ type fakeCore struct {
 	stops  int
 	silent map[string]bool // __pbSend names the core never answers
 	leaves string          // the __pbSend name the client exits on, into its updater
+	drops  string          // the __pbSend name the page goes away on, before it answers
 	stuck  bool            // a stop doesn't end the run
 	frozen bool            // the page answers nothing at all
 	runs   map[string]bool // runs closed by a stop
@@ -124,6 +125,11 @@ func (fc *fakeCore) onNotify(method string, params json.RawMessage) {
 			_ = json.Unmarshal(req.Args[1], &msg.Payload)
 			fc.sends = append(fc.sends, msg)
 			if fc.silent[msg.Name] {
+				return
+			}
+			if msg.Name == fc.drops {
+				fc.send("client.bridgeResult", map[string]any{"callId": req.CallID,
+					"error": map[string]any{"code": -32002, "message": "the DevTools connection closed"}})
 				return
 			}
 			if msg.Name == fc.leaves {
@@ -1306,7 +1312,7 @@ func TestStage1Fallback(t *testing.T) {
 		os.WriteFile(filepath.Join(procSys, "user", "max_user_namespaces"), []byte("0\n"), 0o644)
 		sess, fc, prefix := stage1Start(t, map[string]string{"PLATYPUS_UBISOFT_PROC_SYS": procSys})
 		legacyInstall(t, sess, "fb-1")
-		wantLog(t, fc, "user namespaces are off")
+		wantLog(t, fc, "the system blocks user namespaces")
 		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
 		var raw json.RawMessage
 		call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, &raw)
@@ -1398,8 +1404,17 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
 	fc.waitSend("MessageShutdown")
 	fc.state("r1", "closed", "")
 
+	got, err := os.ReadFile(keptFile(sess))
+	var kept struct {
+		RefreshedAt int64 `json:"refreshedAt"`
+	}
+	_ = json.Unmarshal(got, &kept)
+	if since := time.Now().Unix() - kept.RefreshedAt; since < 0 || since > 60 {
+		t.Errorf("refreshedAt = %d, want now", kept.RefreshedAt)
+	}
 	want := `{
   "prefix": ` + mustJSON(t, prefix) + `,
+  "refreshedAt": ` + mustJSON(t, kept.RefreshedAt) + `,
   "games": [
     {
       "id": "635",
@@ -1419,7 +1434,7 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
   ]
 }
 `
-	if got, err := os.ReadFile(keptFile(sess)); err != nil || string(got) != want {
+	if err != nil || string(got) != want {
 		t.Fatalf("kept library = %s (%v), want:\n%s", got, err, want)
 	}
 	pop := filepath.Join(prefix, "drive_c", "Games", "PoP")

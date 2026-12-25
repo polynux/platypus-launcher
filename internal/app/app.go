@@ -87,6 +87,9 @@ type App struct {
 	// tests can stop them too. They are not sessions: no session event, no
 	// playlog row, no tray or auto-update hold.
 	clientOpens openTracker
+	// refreshes tracks the library refreshes through a store's client
+	// (protocol 1.27), by source.
+	refreshes refreshTracker
 	// bridges tracks the isolated client runs with a page bridge (protocol
 	// 1.26), by run id, so plugin bridge calls reach their client.
 	bridges bridgeTracker
@@ -419,7 +422,7 @@ func (a *App) startup(ctx context.Context) {
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
 	a.jobs.SetOnEnded(a.autoEnded)
-	a.jobs.SetGameRunning(a.isRunning)
+	a.jobs.SetWaits(a.jobWaits)
 
 	// The session log opens after the data folder move above, so a crash
 	// recovery reads the folder in use. Dangling sessions close at their
@@ -539,6 +542,7 @@ func (a *App) shutdown(ctx context.Context) {
 	// processes, like direct launches: stop them before the plugins (and
 	// the runner they need for the wineserver stop) go away.
 	a.clientOpens.stopAll(ctx)
+	a.stopRefreshes(ctx, func(string) bool { return true })
 	if a.plugins != nil {
 		a.plugins.Shutdown()
 	}
@@ -580,6 +584,9 @@ func (a *App) pluginNotify(id, method string, params json.RawMessage) {
 	}
 	if method == "job.terms" {
 		a.jobTerms(id, u)
+		return
+	}
+	if a.refreshEnded(id, method, u) {
 		return
 	}
 	a.jobs.Notify(id, method, u)
@@ -918,6 +925,7 @@ func (a *App) assembleLibrary(all []stores.Store, results [][]types.Game, errs [
 			})
 		}
 	}
+	lib.Warnings = a.refreshWarnings(all, lib.Warnings)
 	a.noteLibraryGames(lib.Games)
 	a.applyPlaytime(lib.Games)
 	a.applyPins(&lib)
@@ -1409,16 +1417,8 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (type
 				fmt.Sprintf("%s is being set up; launch it once that finishes", game.Title),
 				map[string]string{"title": game.Title, "what": "set up"})
 		}
-		if kind := a.clientRunKind(game.Source); kind != "" {
-			enVerb, frVerb := clientRunVerb(kind)
-			plug, ok := a.plugins.Plugin(game.Source)
-			client := game.Source
-			if ok {
-				client = plug.Manifest.Name
-			}
-			return types.Notice{}, apperr.New("game.clientRunBusy",
-				fmt.Sprintf("%s is %s in %s; launch it once that finishes", game.Title, enVerb, client),
-				map[string]string{"title": game.Title, "client": client, "action": enVerb, "actionFr": frVerb})
+		if err := a.launchHeldByClient(game); err != nil {
+			return types.Notice{}, err
 		}
 	}
 	filtered := make([]string, 0, len(p.args))
@@ -1511,6 +1511,10 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	if cl.Wine != nil {
 		// Noted before the client can exit, so its exit always clears it.
 		a.noteWineSession(game.ID, game.Source)
+		// Again now that the launch is noted: a library refresh starts by itself.
+		if err := a.launchHeldByClient(game); err != nil {
+			return failed(err)
+		}
 	}
 	// An isolated run reports its game from when it started: its namespace
 	// can take seconds to come up.

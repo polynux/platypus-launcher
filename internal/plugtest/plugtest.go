@@ -321,7 +321,7 @@ func (s *Session) Call(method string, params, result any) error {
 // uninstall, a repeated jobId, concurrent requests while a job runs, and
 // uninstall. Plugin-specific expectations stay in the plugin's own tests;
 // this one checks the protocol and the behaviours every plugin must share.
-func (s Suite) Conformance(t *testing.T) {
+func (s Suite) Conformance(t *testing.T) *Session {
 	t.Helper()
 	sess := s.Start(t)
 	sess.checkHandshake(t)
@@ -374,7 +374,7 @@ func (s Suite) Conformance(t *testing.T) {
 	}
 
 	if !has("library") {
-		return
+		return sess
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -589,6 +589,12 @@ func (s Suite) Conformance(t *testing.T) {
 		sess.checkClientOpen(t)
 	}
 
+	// A plugin that declares the clientRefresh feature of library (protocol
+	// 1.27) answers client.refreshSpec with the client command of a refresh.
+	if rt := sess.m.Runtime(s.ID); has("library") && rt.Speaks(plugins.RefreshVersion) && rt.Features["library"]["clientRefresh"] {
+		sess.checkClientRefresh(t)
+	}
+
 	// update: a plugin answers game.update with its own update path, and the
 	// game stays installed. 5 library.list run in parallel while it works
 	// (the doc requires answering requests concurrently).
@@ -703,6 +709,7 @@ func (s Suite) Conformance(t *testing.T) {
 		}
 		sess.waitJob(u.ID, jobs.StateDone, 60*time.Second)
 	}
+	return sess
 }
 
 // Handshake runs only the initialize checks of Conformance: protocol
@@ -960,6 +967,38 @@ func (s *Session) checkClientOpen(t *testing.T) {
 		}
 	}
 }
+
+// checkClientRefresh drives client.refreshSpec (protocol 1.27): it needs its
+// params, and for a client that isn't set up (a throwaway prefix) it says
+// "unavailable right now", or answers a client command that stays inside the
+// prefix.
+func (s *Session) checkClientRefresh(t *testing.T) {
+	t.Helper()
+	prefix := t.TempDir()
+	s.wantCode("client.refreshSpec", map[string]any{"prefix": prefix}, jsonrpc.CodeInvalidParams)
+	var raw json.RawMessage
+	err := s.call("client.refreshSpec", map[string]any{"prefix": prefix, "jobId": "refresh-conformance"}, &raw)
+	if plugins.IsUnavailable(err) {
+		return
+	}
+	if err != nil {
+		t.Fatalf("client.refreshSpec: %v", err)
+	}
+	checkKeys(t, "client.refreshSpec", raw, ClientRunKeys)
+	checkIsolation(t, "client.refreshSpec", raw)
+	var spec plugins.ClientRunSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("client.refreshSpec isn't a client command: %s", raw)
+	}
+	p, ok := s.m.Plugin(s.Store.ID())
+	if !ok {
+		t.Fatalf("plugin %s gone", s.Store.ID())
+	}
+	if _, err := stores.ValidateClientRun(spec, p.Manifest, []string{s.Folder, prefix}, prefix); err != nil && apperr.CodeOf(err) != "client.notSetUp" {
+		t.Fatalf("client.refreshSpec answered a command the core refuses: %v", err)
+	}
+}
+
 func (s *Session) checkCompatFacts(t *testing.T) {
 	t.Helper()
 	s.wantCode("compat.lookup", map[string]any{}, jsonrpc.CodeInvalidParams)

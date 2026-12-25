@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // The client's on-disk library state in the prefix (issue #192, written
@@ -715,6 +716,9 @@ type library struct {
 	games      []game
 	unreadable bool
 	exes       map[string]string
+	// refreshedAt is when a client run read a kept library (Unix seconds);
+	// nil for the caches, which the client itself keeps current.
+	refreshedAt *int64
 }
 
 var unreadable = library{games: []game{}, unreadable: true, exes: map[string]string{}}
@@ -828,8 +832,11 @@ type keptGame struct {
 
 // keptLibrary is the kept library of one prefix.
 type keptLibrary struct {
-	Prefix string     `json:"prefix"`
-	Games  []keptGame `json:"games"`
+	Prefix string `json:"prefix"`
+	// RefreshedAt is when the client answered it, in Unix seconds; 0 in a
+	// file from before 0.6.0, which reads as old.
+	RefreshedAt int64      `json:"refreshedAt"`
+	Games       []keptGame `json:"games"`
 }
 
 var keptMu sync.Mutex
@@ -872,7 +879,7 @@ func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
 	if prefix == "" {
 		return 0, errors.New("no client prefix")
 	}
-	kept := keptLibrary{Prefix: prefix, Games: []keptGame{}}
+	kept := keptLibrary{Prefix: prefix, RefreshedAt: time.Now().Unix(), Games: []keptGame{}}
 	for id, g := range games {
 		if _, err := strconv.ParseUint(id, 10, 64); err != nil {
 			continue
@@ -975,7 +982,7 @@ func keptGames(prefix string) library {
 	if !ok {
 		return unreadable
 	}
-	lib := library{games: []game{}, exes: map[string]string{}}
+	lib := library{games: []game{}, exes: map[string]string{}, refreshedAt: &kept.RefreshedAt}
 	for _, g := range kept.Games {
 		e := game{ID: g.ID, Title: g.Title, Installable: true}
 		if win := keptInstallDir(prefix, g.ID, kept); win != "" {
@@ -998,8 +1005,9 @@ func knownLibrary(prefix string) library {
 
 // libraryList answers the owned games from the client's caches (issue
 // #192), else from the library the client's backend answered in the last
-// stage-1 run. Neither answers the one localized status the library shows,
-// not a per-call error.
+// stage-1 run, with when that was (protocol 1.27: the core has an old one
+// refreshed, see refreshSpec). Neither answers the one localized status the
+// library shows, not a per-call error; the core then has a refresh run too.
 func libraryList(params) (any, error) {
 	prefix := rememberedPrefix()
 	if prefix == "" {
@@ -1009,7 +1017,11 @@ func libraryList(params) (any, error) {
 	if lib.unreadable {
 		return nil, needsClient()
 	}
-	return map[string]any{"games": lib.games}, nil
+	res := map[string]any{"games": lib.games}
+	if lib.refreshedAt != nil && negotiated127() {
+		res["refreshedAt"] = *lib.refreshedAt
+	}
+	return res, nil
 }
 
 // gameDetails has no metadata source: a known game answers {}, an unknown
