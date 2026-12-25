@@ -144,7 +144,7 @@
     "stopping": "The earlier move of this game is still stopping; try again in a moment.",
     "unknownLocation": "{{title}} is installed, but Platypus doesn't know which folder holds its files.",
     "measureFailed": "The game's size couldn't be measured: {{error}}",
-    "notRecorded": "The game is now in {{path}}, but Platypus couldn't save that: {{error}}",
+    "notRecorded": "The move to {{path}} couldn't be saved: {{error}}",
     "leftover": "The game moved, but the old folder {{path}} couldn't be removed.",
     "isLink": "{{path}} is a link, not the game's folder; move the folder it points to by hand.",
     "sourceGone": "The game's folder {{path}} isn't there any more.",

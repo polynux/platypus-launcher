@@ -117,6 +117,9 @@ func (a *App) currentFolder(game types.Game) (string, error) {
 	// on its own.
 	lib, err := a.sourceLibrary(game.Source)
 	if err != nil {
+		if apperr.CodeOf(err) != "" {
+			return "", err // it says itself what to do
+		}
 		return "", apperr.Wrap("versions.libraryFailed", fmt.Errorf("reading %s's library: %w", p.Manifest.Name, err), map[string]string{"title": game.Title, "error": err.Error()})
 	}
 	for _, g := range lib {
@@ -320,7 +323,7 @@ func (a *App) recordMove(j types.Job, from, to string) error {
 		rel.From = prev.From
 	}
 	if err := a.settings.SetRelocation(j.GameID, rel); err != nil {
-		return apperr.Wrap("move.notRecorded", fmt.Errorf("the game is in %s but Platypus could not record it: %w", to, err), map[string]string{"path": to, "error": err.Error()})
+		return apperr.Wrap("move.notRecorded", fmt.Errorf("the move to %s could not be saved: %w", to, err), map[string]string{"path": to, "error": err.Error()})
 	}
 	// The game's folder changed: the cached listing still names the old one.
 	a.invalidateLibrary(j.Source)

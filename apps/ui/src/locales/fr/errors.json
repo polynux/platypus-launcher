@@ -144,7 +144,7 @@
     "stopping": "Le déplacement précédent de ce jeu est encore en train de s'arrêter ; réessayez dans un instant.",
     "unknownLocation": "« {{title}} » est installé, mais Platypus ne sait pas quel dossier contient ses fichiers.",
     "measureFailed": "La taille du jeu n'a pas pu être mesurée : {{error}}",
-    "notRecorded": "Le jeu est maintenant dans {{path}}, mais Platypus n'a pas pu l'enregistrer : {{error}}",
+    "notRecorded": "Le déplacement vers {{path}} n'a pas pu être enregistré : {{error}}",
     "leftover": "Le jeu a été déplacé, mais l'ancien dossier {{path}} n'a pas pu être supprimé.",
     "isLink": "{{path}} est un lien, pas le dossier du jeu ; déplacez à la main le dossier vers lequel il pointe.",
     "sourceGone": "Le dossier du jeu {{path}} n'existe plus.",
