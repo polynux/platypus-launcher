@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -481,7 +482,7 @@ func (s *Store) RemoveCustomGame(id string) error {
 			prevTerms, hadTerms := s.data.Terms[id]
 			prevStatus, hadStatus := s.data.GameStatuses[id]
 			prevNotes, hadNotes := s.data.GameNotes[id]
-			s.data.CustomGames = append(s.data.CustomGames[:i], s.data.CustomGames[i+1:]...)
+			s.data.CustomGames = slices.Concat(prev[:i], prev[i+1:]) // prev stays whole for the rollback
 			delete(s.data.Games, id)
 			delete(s.data.CompatAppIDs, id)
 			delete(s.data.InfoSources, id)
