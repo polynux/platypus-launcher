@@ -44,6 +44,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"platypus/internal/depot"
@@ -135,7 +136,7 @@ type sentMsg struct {
 type socialSession struct {
 	mu       sync.Mutex
 	client   *steamcm.Client
-	selfID   uint64
+	selfID   atomic.Uint64 // push handlers read it without mu
 	status   string
 	selfName string
 	selfAva  string
@@ -211,7 +212,8 @@ func runSocial(ctx context.Context) error {
 	}
 	// Known before Connect: the friends list and persona pushes ride in
 	// with the logon response, and their handlers need our own id.
-	s.selfID, _ = steamcm.SteamIDFromToken(token)
+	id, _ := steamcm.SteamIDFromToken(token)
+	s.selfID.Store(id)
 	cfg := steamcm.ClientConfig{
 		RefreshToken: token,
 		Role:         steamcm.LoginRoleSocial,
@@ -242,16 +244,23 @@ func runSocial(ctx context.Context) error {
 		}
 		return err
 	}
+	s.mu.Lock()
 	s.client = c
+	s.mu.Unlock()
 	// The session's steamid after logon wins over the token's parse when
 	// they differ (issue #189); the subscribe reads it from the client.
 	if id := c.SteamID(); id != 0 {
-		s.selfID = id
+		s.selfID.Store(id)
 	}
 
 	// Reconnects resend what the session needs; the monitor also reports
 	// connection changes and ends the process on replaced/loggedOut.
-	go s.monitor(ctx)
+	// The deferred stop runs after every c.Close below, so no monitor outlives
+	// the session.
+	mctx, stopMonitor := context.WithCancel(ctx)
+	monitorDone := make(chan struct{})
+	go func() { defer close(monitorDone); s.monitor(mctx) }()
+	defer func() { stopMonitor(); <-monitorDone }()
 
 	if s.status != "none" {
 		if err := s.sendStatus(s.status); err != nil {
@@ -349,7 +358,7 @@ func (s *socialSession) resync() {
 		_ = s.sendStatus(status)
 	}
 	if len(ids) > 0 {
-		ids = append(ids, s.selfID)
+		ids = append(ids, s.selfID.Load())
 		_ = s.client.Send(steamcm.EMsgClientRequestFriendData, requestFriendData(ids))
 	}
 	s.mu.Lock()
@@ -515,7 +524,7 @@ func (s *socialSession) onFriendsList(body []byte) {
 	s.gotList = true
 	s.readyOnce.Do(func() { close(s.ready) })
 	// Persona for new ids (plus our own, for the self name/avatar).
-	req := append(append([]uint64{}, fresh...), s.selfID)
+	req := append(append([]uint64{}, fresh...), s.selfID.Load())
 	var out []map[string]any
 	switch {
 	case removed:
@@ -642,7 +651,7 @@ func (s *socialSession) onPersonaState(body []byte) {
 		if seen == 0 {
 			seen = int64(fm.Int(45))
 		}
-		if id == s.selfID {
+		if id == s.selfID.Load() {
 			if name != "" {
 				s.selfName = name
 			}
@@ -854,11 +863,11 @@ func (s *socialSession) onInviteToGame(hdr depot.Msg, body []byte) {
 	}
 	// steam_id_dest names the invitee: anything not addressed to this
 	// session is not ours.
-	if s.selfID != 0 && m.Int(1) != s.selfID {
+	if s.selfID.Load() != 0 && m.Int(1) != s.selfID.Load() {
 		return
 	}
 	src := m.Int(2)
-	if src == 0 || src == s.selfID || steamIDType(src) != 1 {
+	if src == 0 || src == s.selfID.Load() || steamIDType(src) != 1 {
 		return
 	}
 	app := uint32(hdr.Int(3))
@@ -886,12 +895,12 @@ func (s *socialSession) onChatInvite(body []byte) {
 	}
 	// steam_id_invited names the invitee: anything not addressed to this
 	// session is not ours.
-	if s.selfID != 0 && m.Int(1) != s.selfID {
+	if s.selfID.Load() != 0 && m.Int(1) != s.selfID.Load() {
 		return
 	}
 	patron := m.Int(3)
 	lobby := m.Int(2)
-	if patron == 0 || patron == s.selfID || steamIDType(patron) != 1 || lobby == 0 {
+	if patron == 0 || patron == s.selfID.Load() || steamIDType(patron) != 1 || lobby == 0 {
 		return
 	}
 	s.addInvite(invite{
@@ -1159,7 +1168,7 @@ func (s *socialSession) onService(hdr depot.Msg, body []byte) {
 		if m.Int(7) != 0 {
 			return
 		}
-		if friend == s.selfID || steamIDType(friend) != 1 {
+		if friend == s.selfID.Load() || steamIDType(friend) != 1 {
 			return
 		}
 		card.friend = friend
@@ -1203,7 +1212,7 @@ func avatarURL(hash []byte) string {
 func (s *socialSession) selfLocked() map[string]any {
 	m := map[string]any{"name": s.selfName, "state": s.status}
 	if m["name"] == "" {
-		m["name"] = strconv.FormatUint(s.selfID, 10)
+		m["name"] = strconv.FormatUint(s.selfID.Load(), 10)
 	}
 	if s.selfAva != "" {
 		m["avatarUrl"] = s.selfAva
@@ -1245,8 +1254,8 @@ func (s *socialSession) waitReady() (map[string]any, *socialError) {
 				}
 			}
 		}
-		if s.selfName == "" && !s.requested[s.selfID] {
-			ask = append(ask, s.selfID)
+		if s.selfName == "" && !s.requested[s.selfID.Load()] {
+			ask = append(ask, s.selfID.Load())
 		}
 		done := s.gotList && pending == 0
 		cl := s.client
@@ -1288,7 +1297,7 @@ func (s *socialSession) backfillNames() {
 	if len(missing) == 0 && !needSelf {
 		return
 	}
-	want := append(append([]uint64{}, missing...), s.selfID)
+	want := append(append([]uint64{}, missing...), s.selfID.Load())
 	e := &depot.Enc{}
 	for _, id := range want {
 		e.Fixed64(1, id)
@@ -1329,7 +1338,7 @@ func (s *socialSession) backfillNames() {
 			}
 		}
 	}
-	if n, ok := names[s.selfID]; ok && s.selfName == "" {
+	if n, ok := names[s.selfID.Load()]; ok && s.selfName == "" {
 		s.selfName = n
 	}
 	s.mu.Unlock()
@@ -1450,7 +1459,7 @@ func (s *socialSession) opHistory(raw json.RawMessage) (map[string]any, *socialE
 	}
 	limit = min(limit, chatPageCap)
 	e := &depot.Enc{}
-	e.Fixed64(1, s.selfID)
+	e.Fixed64(1, s.selfID.Load())
 	e.Fixed64(2, friend)
 	e.Varint(3, uint64(limit))
 	if p.Before == "" {
@@ -1484,7 +1493,7 @@ func (s *socialSession) opHistory(raw json.RawMessage) (map[string]any, *socialE
 		}
 		ts, ord := fm.Int(2), fm.Int(4)
 		from := p.FriendID
-		if fm.Int(1) == uint64(uint32(s.selfID)) {
+		if fm.Int(1) == uint64(uint32(s.selfID.Load())) {
 			from = "self"
 		}
 		msgs = append(msgs, msg{ts: ts, ord: ord, body: map[string]any{

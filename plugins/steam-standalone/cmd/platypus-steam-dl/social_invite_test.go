@@ -212,7 +212,8 @@ func TestSocialPersonaJoinData(t *testing.T) {
 		outer.BytesField(2, inner.Bytes())
 		return outer.Bytes()
 	}
-	s := &socialSession{friends: map[uint64]*friendInfo{testF1: {id: testF1}}, selfID: testSelfID}
+	s := &socialSession{friends: map[uint64]*friendInfo{testF1: {id: testF1}}}
+	s.selfID.Store(testSelfID)
 	s.onPersonaState(persona("+connect 10.0.0.1:27015", 109775241000000001))
 	f := s.friends[testF1]
 	if f.gameConnect != "+connect 10.0.0.1:27015" || f.gameLobby != "109775241000000001" {
@@ -262,8 +263,8 @@ func TestSocialInviteDroppedWhenStoppedPlaying(t *testing.T) {
 		friends:    map[uint64]*friendInfo{testF1: {id: testF1, gameApp: 620, hasData: true}},
 		invites:    map[uint64]*invite{},
 		inviteSeen: map[string]int64{},
-		selfID:     testSelfID,
 	}
+	s.selfID.Store(testSelfID)
 	s.addInvite(invite{friend: testF1, app: 620, kind: "connect", connect: "+connect 9.9.9.9:27015"})
 	if len(s.invites) != 1 {
 		t.Fatalf("invite missing: %+v", s.invites)
