@@ -4,6 +4,7 @@ package app
 
 import (
 	"os/exec"
+	"time"
 )
 
 // detachProcess is a no-op on Windows: installers run natively and are
@@ -17,3 +18,11 @@ func killProcessTree(cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 	}
 }
+
+// killProcessTreeAfter is killProcessTree: Windows has no grace to give.
+func killProcessTreeAfter(cmd *exec.Cmd, _ time.Duration) { killProcessTree(cmd) }
+
+const (
+	clientStopGrace   = 3 * time.Second
+	isolatedStopGrace = 8 * time.Second
+)

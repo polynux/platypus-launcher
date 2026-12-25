@@ -26,6 +26,7 @@ func TestWatchClientBusyThenIdleFailsAfterGrace(t *testing.T) {
 	if !strings.Contains(ev.Message, "finished its work but didn't start the game") {
 		t.Fatalf("failure message = %q", ev.Message)
 	}
+	wantCode(t, ev, "session.clientFinished", "Steam")
 }
 
 func TestWatchClientCompletedHandoffWaitsForDelayedProcess(t *testing.T) {
@@ -57,6 +58,7 @@ func TestWatchClientWithoutStatusUsesOriginalTimeoutFailure(t *testing.T) {
 	if !strings.Contains(ev.Message, "never started the game. Check the Steam window") {
 		t.Fatalf("failure message = %q", ev.Message)
 	}
+	wantCode(t, ev, "session.clientNeverStarted", "Steam")
 }
 
 func TestClientStatusChangedRequiresStateOrPercentagePoint(t *testing.T) {
@@ -183,4 +185,90 @@ func TestSnapshotKeepsClientStatusWhenNoticesOn(t *testing.T) {
 			t.Fatal("no event carried the client status")
 		}
 	}
+}
+
+// A note reaches the UI as one "running" event after the start's, whenever it
+// was left: just before the game was found, or while it runs. It stays for
+// late subscribers.
+func TestNoteReachesTheRunningGame(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		rec := newRecorder()
+		tr := NewTracker(rec.emit)
+		tr.pollEvery = 10 * time.Millisecond
+		var pid atomic.Int32
+		if !tr.WatchClient("noted", "Echo", func() int { return int(pid.Load()) }, time.Minute) {
+			t.Fatal("WatchClient refused launch")
+		}
+		if early {
+			tr.Note("noted", types.Notice{Message: "press Stop", Code: "session.unfollowed"})
+		}
+		pid.Store(322170)
+		if ev := rec.waitState(t, "running", 5*time.Second); ev.Message != "" {
+			t.Fatalf("early %v: the start says %q", early, ev.Message)
+		}
+		if !early {
+			tr.Note("noted", types.Notice{Message: "press Stop", Code: "session.unfollowed"})
+		}
+		if ev := rec.waitState(t, "running", 5*time.Second); ev.Message != "press Stop" || ev.Code != "session.unfollowed" || ev.PID != 322170 {
+			t.Fatalf("early %v: running = %+v, want the note", early, ev)
+		}
+		if live := tr.Snapshot(); len(live) != 1 || live[0].Message != "press Stop" {
+			t.Fatalf("early %v: sessions = %+v, want the note kept", early, live)
+		}
+		pid.Store(0)
+		for stopped := false; !stopped; {
+			select {
+			case ev := <-rec.ch:
+				if ev.State == "running" {
+					t.Fatalf("early %v: the note was told twice", early)
+				}
+				stopped = ev.State == "stopped"
+			case <-time.After(10 * time.Second):
+				t.Fatal("the game never stopped")
+			}
+		}
+	}
+}
+
+// wantCode checks the code and client the UI translates an event with.
+func wantCode(t *testing.T, ev types.SessionEvent, code, client string) {
+	t.Helper()
+	if ev.Code != code || ev.Params["client"] != client {
+		t.Errorf("%s event = %q %q %v, want code %s for %s", ev.State, ev.Message, ev.Code, ev.Params, code, client)
+	}
+}
+
+// What the client does before the game is coded state by state, and so is
+// a client run that ends first. A state this core doesn't know, or a pause,
+// only says the game is awaited.
+func TestStartingEventsAreCoded(t *testing.T) {
+	rec := newRecorder()
+	tr := NewTracker(rec.emit)
+	tr.pollEvery = 5 * time.Millisecond
+	states := []struct{ state, code string }{
+		{"updating", "session.clientUpdating"}, {"shaders", "session.clientShaders"},
+		{"downloading", "session.clientDownloading"}, {"validating", "session.clientValidating"},
+		{"launching", "session.clientLaunching"}, {"signin", "session.clientSignin"},
+		{"novel", "session.clientWaiting"}, {"idle", "session.clientWaiting"},
+	}
+	var at atomic.Int32
+	status := func(time.Time) (*types.ClientStatus, error) {
+		return &types.ClientStatus{State: states[at.Load()].state}, nil
+	}
+	gone := make(chan struct{})
+	if !tr.WatchClient("coded", "Ubisoft Connect", func() int { return 0 }, time.Hour,
+		WithClientStatus(status), WithClientRun(gone, func(bool) {}, func() {})) {
+		t.Fatal("WatchClient refused")
+	}
+	wantCode(t, rec.waitState(t, "starting", 5*time.Second), "session.clientWaiting", "Ubisoft Connect")
+	for i, s := range states {
+		at.Store(int32(i))
+		ev := rec.waitState(t, "starting", 5*time.Second)
+		if ev.ClientStatus == nil || ev.ClientStatus.State != s.state {
+			t.Fatalf("status = %+v, want %s", ev.ClientStatus, s.state)
+		}
+		wantCode(t, ev, s.code, "Ubisoft Connect")
+	}
+	close(gone)
+	wantCode(t, rec.waitState(t, "failed", 5*time.Second), "session.clientExited", "Ubisoft Connect")
 }

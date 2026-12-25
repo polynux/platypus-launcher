@@ -150,7 +150,7 @@ func (a *App) failStoppedJobs() {
 			// Stop the core-run command first: FailSource only fails the
 			// job, and the command would keep running without its owner.
 			a.stopClientRuns(j.Source)
-			a.jobs.FailSource(j.Source, "the plugin was stopped ("+statusOr(p, "removed")+")")
+			a.jobs.FailSource(j.Source, apperr.New("jobs.pluginStopped", "the plugin was stopped ("+statusOr(p, "removed")+")", nil))
 		}
 	}
 }
@@ -377,10 +377,14 @@ func (a *App) OpenPluginsFolder() error {
 	return a.host.OpenPath(dir)
 }
 
+func unknownPlugin(id string) error {
+	return apperr.New("plugin.unknown", fmt.Sprintf("unknown plugin %q", id), map[string]string{"id": id})
+}
+
 func (a *App) authCall(id, method string, params, result any) error {
 	p, ok := a.plugins.Plugin(id)
 	if !ok {
-		return apperr.New("plugin.unknown", fmt.Sprintf("unknown plugin %q", id), map[string]string{"id": id})
+		return unknownPlugin(id)
 	}
 	if !a.plugins.Has(id, "auth") {
 		return apperr.New("plugin.noLogin", fmt.Sprintf("%s has no login", p.Manifest.Name), map[string]string{"name": p.Manifest.Name})

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/dataplug"
 	"platypus/internal/platform"
 	"platypus/internal/settings"
@@ -228,6 +229,30 @@ func (m *Manager) SetLocale(locale string) {
 		}
 		_ = t.conn.Notify("locale.changed", map[string]any{"locale": locale})
 	}
+}
+
+// Notify sends a notification to one running plugin that finished
+// initialize (protocol 1.26 bridge traffic). A plugin that isn't running
+// gets nothing: the notification belongs to the run that is gone.
+func (m *Manager) Notify(id, method string, params any) error {
+	m.mu.Lock()
+	proc := m.procs[id]
+	m.mu.Unlock()
+	if proc == nil {
+		return fmt.Errorf("plugin %s isn't running", id)
+	}
+	proc.mu.Lock()
+	conn, ready := proc.conn, proc.ready
+	proc.mu.Unlock()
+	if conn == nil {
+		return fmt.Errorf("plugin %s isn't running", id)
+	}
+	select {
+	case <-ready:
+	default:
+		return fmt.Errorf("plugin %s isn't ready", id)
+	}
+	return conn.Notify(method, params)
 }
 
 // Discover rescans the plugins folder and returns every plugin found, sorted
@@ -728,11 +753,11 @@ func AllowDenyReasonFor(path, home string) string {
 func checkAllowableFor(path, home string) error {
 	switch AllowDenyReasonFor(path, home) {
 	case "root":
-		return errors.New("refusing to allow the whole filesystem")
+		return apperr.New("plugin.allowRoot", "refusing to allow the whole filesystem", nil)
 	case "home":
-		return errors.New("refusing to allow your whole home folder; pick the game's folder")
+		return apperr.New("plugin.allowHome", "refusing to allow your whole home folder; pick the game's folder", nil)
 	case "system":
-		return fmt.Errorf("refusing to allow system folder %s", path)
+		return apperr.New("plugin.allowSystemFolder", "refusing to allow system folder "+path, map[string]string{"path": path})
 	}
 	return nil
 }

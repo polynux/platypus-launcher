@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import i18n from '../../lib/i18n';
-import { errorToastParts } from '../../lib/plainError';
+import { localizedJob } from '../../lib/jobs';
 import type { Game, Job } from '../../types';
 import { TooltipProvider } from '../ds/tooltip';
 
@@ -57,12 +57,14 @@ describe('files a save backup or restore left out', () => {
     expect(screen.getByText(/1 fichier non restauré/)).toBeInTheDocument();
   });
 
-  it('translates the failures and keeps the title of the toast', () => {
-    const t = i18n.t.bind(i18n) as never;
-    expect(errorToastParts(`Goose: ${NOTHING_RESTORED}`, t, 'x').title).toMatch(/^Goose: Nothing was restored/);
-    expect(errorToastParts(`Goose: ${NOTHING_BACKED_UP}`, t, 'x').title).toMatch(/^Goose: Nothing was backed up: the 2 save files/);
-    const fr = i18n.getFixedT('fr') as never;
-    expect(errorToastParts(NOTHING_RESTORED, fr, 'x').title).toMatch(/^Rien n’a été restauré/);
+  it('says the failures in both languages', async () => {
+    const restore = job({ state: 'failed', kind: 'restore', error: NOTHING_RESTORED, error_code: 'savebackup.nothingRestored' });
+    const backup = job({ state: 'failed', error: NOTHING_BACKED_UP, error_code: 'savebackup.allSkipped', error_params: { count: '2' } });
+    expect(localizedJob(restore).error).toMatch(/^Nothing was restored/);
+    expect(localizedJob(backup).error).toMatch(/^Nothing was backed up: the 2 save files/);
+    await i18n.changeLanguage('fr');
+    expect(localizedJob(restore).error).toMatch(/^Rien n’a été restauré/);
+    expect(localizedJob(backup).error).toMatch(/les 2 fichiers de sauvegarde/);
   });
 
   it('keeps the notes out of the Storage leftovers', () => {

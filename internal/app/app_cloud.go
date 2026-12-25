@@ -209,8 +209,8 @@ func (c *cloudLaunch) abandon() {
 
 // cloudBeforeLaunch syncs a game's cloud saves before Platypus starts it. anyway
 // is the user's "launch anyway" for this launch only. blocked means the launch
-// waits for the user (msg says on what); otherwise sync, when not nil, registers
-// the post-exit push. When the launch goes on without a sync, msg says why, if
+// waits for the user (note says on what); otherwise sync, when not nil, registers
+// the post-exit push. When the launch goes on without a sync, note says why, if
 // the game has cloud saves at all (a note, not a question).
 //
 // Offline is never in the way: while offline cloud.status is skipped and the
@@ -221,10 +221,10 @@ func (c *cloudLaunch) abandon() {
 // Downloading the saves is not part of the check: it runs to its end under its
 // own limit. Anything else (a conflict, the store client running, a download
 // that failed or was canceled) waits for the user.
-func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch, msg string, blocked bool) {
+func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch, note types.Notice, blocked bool) {
 	g, ok := a.cloudGame(game)
 	if !ok {
-		return nil, "", false
+		return nil, types.Notice{}, false
 	}
 	folder, err := a.currentFolder(game)
 	if err != nil {
@@ -239,24 +239,28 @@ func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch
 	cc := a.cloudContext(game, prefix)
 	d := a.cloud.BeforeLaunch(a.ctx, g, cc, anyway)
 	if !d.Proceed {
-		if d.Message != "" {
-			return nil, d.Message, true
-		}
-		return nil, "Waiting for your choice about " + game.Title + "'s cloud saves", true
+		return nil, types.NewNotice("launch.cloudChoice", "Waiting for your choice about "+game.Title+"'s cloud saves",
+			map[string]string{"title": game.Title}), true
 	}
 	if !d.Sync {
-		return nil, "", false
+		return nil, types.Notice{}, false
 	}
 	if d.Unchecked {
-		msg = "cloud saves not checked: offline"
+		note = cloudOffline()
 	}
 	job := a.cloud.Launching(g, cc)
-	return &cloudLaunch{a: a, g: g, job: job}, msg, false
+	return &cloudLaunch{a: a, g: g, job: job}, note, false
 }
 
-// cloudSkipNote is why a launch goes without a cloud sync, in words for the user.
-func cloudSkipNote(err error) string {
-	return "cloud saves not synced: " + err.Error()
+func cloudOffline() types.Notice {
+	return types.NewNotice("launch.cloudOffline", "cloud saves not checked: offline", nil)
+}
+
+// cloudSkipNote is why a launch goes without a cloud sync, in words for the
+// user: the error follows in its own translation when it has one.
+func cloudSkipNote(err error) types.Notice {
+	return types.NewNotice("launch.cloudSkipped", "cloud saves not synced", nil).
+		With(types.Notice{Message: err.Error(), Code: apperr.CodeOf(err), Params: apperr.ParamsOf(err)})
 }
 
 // cloudInfo is the game page's view of the game's cloud saves.
@@ -332,7 +336,7 @@ func (a *App) CancelCloudSync(gameID string) bool {
 // after a conflict the user will settle later, an unreachable store, or the
 // store client running. prompt is the prompt being answered; confirming an
 // unreachable store lets `auto` mode stop asking.
-func (a *App) LaunchGameAnyway(game types.Game, prompt string) (string, error) {
+func (a *App) LaunchGameAnyway(game types.Game, prompt string) (types.Notice, error) {
 	if g, ok := a.cloudGame(game); ok && prompt == types.CloudPromptOffline {
 		a.cloud.Confirm(g.ID)
 	}
@@ -341,28 +345,28 @@ func (a *App) LaunchGameAnyway(game types.Game, prompt string) (string, error) {
 
 // LaunchGameViaClient starts the game through the store's own client, which
 // then syncs its saves itself ("Launch through Steam").
-func (a *App) LaunchGameViaClient(game types.Game) (string, error) {
+func (a *App) LaunchGameViaClient(game types.Game) (types.Notice, error) {
 	unlock := a.lockGame(game.ID)
 	defer unlock()
 	if a.isRunning(game.ID) {
-		return "", apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title})
 	}
 	if err := a.heldByJob(game); err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	s, ok := a.stores.Get(sourceOf(game))
 	cl, isCl := s.(stores.ClientLauncher)
 	if !ok || !isCl {
-		return "", apperr.New("game.noClientLaunch", fmt.Sprintf("%s can't be started through a store client", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.noClientLaunch", fmt.Sprintf("%s can't be started through a store client", game.Title), map[string]string{"title": game.Title})
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, launchTimeout)
 	defer cancel()
 	launch, err := cl.LaunchViaClient(ctx, game)
 	if err != nil {
-		return "", err
+		return types.Notice{}, err
 	}
 	if len(launch.Command) == 0 {
-		return "", apperr.New("game.noCommand", fmt.Sprintf("%s returned no command", game.Title), map[string]string{"title": game.Title})
+		return types.Notice{}, apperr.New("game.noCommand", fmt.Sprintf("%s returned no command", game.Title), map[string]string{"title": game.Title})
 	}
 	cmd := exec.Command(launch.Command[0], launch.Command[1:]...)
 	cmd.Env = os.Environ()

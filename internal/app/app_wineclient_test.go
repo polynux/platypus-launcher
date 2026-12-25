@@ -125,6 +125,7 @@ func wineClientEnvWith(t *testing.T, env map[string]string, manifest string) *fi
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: st,
 		Home: root, Env: merged,
 		OnNotify: a.pluginNotify,
+		OnExit:   func(id string, _ error) { a.failClientRuns(id) },
 	})
 	t.Cleanup(a.plugins.Shutdown)
 	installEchoApp(t, pluginsDir)
@@ -338,8 +339,11 @@ func TestWineClientSetupAndLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LaunchGame: %v", err)
 	}
-	if !strings.Contains(msg, "Echo client") {
-		t.Fatalf("launch message = %q, want the client named", msg)
+	if msg.Code != "launch.asked" || msg.Params["client"] == "" || msg.Params["title"] != wineGame().Title {
+		t.Errorf("launch notice = %+v, want the coded launch.asked", msg)
+	}
+	if !strings.Contains(msg.Message, "Echo client") {
+		t.Fatalf("launch message = %q, want the client named", msg.Message)
 	}
 	ev := waitSessionState(t, e, wineGame().ID, "running")
 	if ev.PID == 0 {

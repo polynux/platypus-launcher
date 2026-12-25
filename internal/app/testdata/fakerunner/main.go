@@ -33,6 +33,7 @@ type wrapSpec struct {
 	Env       map[string]string `json:"env"`
 	Cwd       string            `json:"cwd"`
 	NeedsWine bool              `json:"needsWine"`
+	Wine      string            `json:"wine"`
 }
 
 func record(entry map[string]any) {
@@ -81,7 +82,7 @@ func handle(m message) message {
 		}
 		record(map[string]any{
 			"method": "runner.wrap", "command": p.Spec.Command, "env": p.Spec.Env,
-			"cwd": p.Spec.Cwd, "needsWine": p.Spec.NeedsWine, "game_id": gameID,
+			"cwd": p.Spec.Cwd, "needsWine": p.Spec.NeedsWine, "wine": p.Spec.Wine, "game_id": gameID,
 			"wine_prefix": winePrefix, "runner_id": p.RunnerID,
 			"default_runner_id": p.DefaultRunner, "options": p.Options,
 			"tweaks": p.Tweaks, "prefixes_folder": p.PrefixesFolder, "preview": p.Preview,

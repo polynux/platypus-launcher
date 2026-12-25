@@ -31,6 +31,34 @@ Go network guard: `internal/testenv` installs an `http.DefaultTransport`
 helper). Vitest network guard: `apps/ui/src/test/setup.ts` stubs
 `fetch` to refuse non-localhost.
 
+### Isolated clients (`internal/clientns`)
+
+These tests start the namespace helper, and the slow ones real namespaces
+with `pasta`. Never run them on the host, where a teardown bug would signal
+your own session's processes: run them in a throwaway user, network and mount
+namespace.
+
+```sh
+go test -c -o /tmp/clientns.test ./internal/clientns
+PLATYPUS_TEST_SLOW=1 podman unshare unshare --net --mount -- sh -ec '
+  mount --make-rshared /                       # like a real host (stays in here)
+  ip link set lo up
+  ip link add dummy0 type dummy                # pasta copies a default route
+  ip addr add 10.9.9.2/24 dev dummy0
+  ip link set dummy0 up
+  ip route add default via 10.9.9.1
+  echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start
+  mount -t tmpfs -o uid=1000,gid=1000,mode=755 tmpfs /run/systemd/resolve
+  echo "nameserver 127.0.0.53" > /run/systemd/resolve/stub-resolv.conf
+  cd /tmp && HOME=/tmp exec setpriv --reuid 1000 --regid 1000 --clear-groups \
+    /tmp/clientns.test -test.count=1 -test.v'
+```
+
+`setpriv` matters: as root the client keeps its capabilities, and the check
+that they are dropped is skipped. The `tmpfs` stands in for
+systemd-resolved's folder, for the DNS test, on a host whose
+`/etc/resolv.conf` links there. Without a default route the slow tests skip.
+
 ## Fake programs (testbin/, issue #66)
 
 `testbin/` holds shell fakes for `steam`, `winetricks`, `protontricks` and

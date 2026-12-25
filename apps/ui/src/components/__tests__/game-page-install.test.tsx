@@ -45,7 +45,7 @@ const game = (o: Partial<Game> = {}): Game => ({
 function page(p: StorePlugin, g: Game = game()) {
   render(
     <GamePage
-      game={g} plugin={p} runners={[]} activity={[]} backLabel="Library" onBack={() => {}} onLaunch={async () => ''} onStop={() => {}} onForceStop={() => {}}
+      game={g} plugin={p} runners={[]} activity={[]} backLabel="Library" onBack={() => {}} onLaunch={async () => ({ message: '' })} onStop={() => {}} onForceStop={() => {}}
       launching={false} tweaks={[]} onChangeSettings={() => {}} onSaveSettings={async () => {}} onJob={vi.fn()} onJobAction={() => {}} onAllowFolder={() => {}}
       onNavigate={() => {}} jobs={[]} onNotify={() => {}}
     />,

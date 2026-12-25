@@ -39,6 +39,17 @@ type Plugin struct {
 	moved func(gameID string) (types.Relocation, bool)
 }
 
+// installFolders are where the plugin's games may live: its folders and,
+// for a wine-client plugin, its client prefix, where the client installs
+// the games it owns.
+func (s *Plugin) installFolders() []string {
+	folders := s.folders()
+	if s.clientPrefix != "" {
+		folders = append(slices.Clip(folders), s.clientPrefix)
+	}
+	return folders
+}
+
 func NewPlugin(m *plugins.Manager, p plugins.Plugin, folders func() []string) *Plugin {
 	return &Plugin{m: m, p: p, folders: folders}
 }
@@ -94,7 +105,7 @@ func (s *Plugin) Library(ctx context.Context) ([]types.Game, error) {
 	if err := s.m.Call(ctx, s.ID(), "library.list", nil, &res); err != nil {
 		return nil, err
 	}
-	folders := s.folders()
+	folders := s.installFolders()
 	games := make([]types.Game, 0, len(res.Games))
 	seen := map[string]bool{}
 	for _, lg := range res.Games {
@@ -345,10 +356,7 @@ func (s *Plugin) Launch(ctx context.Context, game types.Game, preview bool) (*La
 	if err := s.m.Call(ctx, s.ID(), "game.launchSpec", params, &spec); err != nil {
 		return nil, err
 	}
-	folders := s.folders()
-	if s.clientPrefix != "" {
-		folders = append(slices.Clip(folders), s.clientPrefix)
-	}
+	folders := s.installFolders()
 	if override, ok := params["executable"].(string); ok && sameFile(spec.Exe, override) {
 		// The user picked this executable for the game: its folder is theirs
 		// to launch from, even outside the plugin's install folders.

@@ -30,6 +30,7 @@ import { collectionCounts, staleTitles } from './lib/collections';
 import { ChatPanel } from './components/ChatPanel';
 import { FamilyWarningHost } from './components/FamilyWarningHost';
 import { TermsHost } from './components/TermsHost';
+import { JobTermsHost } from './components/JobTermsDialog';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
 import { TooltipProvider } from './components/ds/tooltip';
@@ -42,16 +43,16 @@ import { useInviteToasts } from './lib/useInvites';
 import { friendInvite, joinDecision } from './lib/invites';
 import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
-import { optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
+import { gameJob, localizedJob, optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
 import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
-import type { ActivityEvent, Collection, Game, GameSettings, Job, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
+import type { ActivityEvent, Collection, Game, GameSettings, Job, Notice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
 import { loadTheme } from './lib/theme';
 import { LibrarySkeleton } from './components/LibrarySkeleton';
 import { useNetState } from './components/useNetState';
 import { errorToastParts } from './lib/plainError';
-import { coreErrMsg } from './lib/coreError';
+import { codedText, coreErrMsg, noticeText } from './lib/coreError';
 import { Toaster } from './components/ds/sonner';
 import { Modal } from './components/Modal';
 import { useVariant } from './lib/theme';
@@ -138,7 +139,7 @@ export function AppContent() {
   const setView = useSetView();
   const router = useRouter();
   const viewKey = JSON.stringify(view);
-  const { t } = useTranslation(['nav', 'common', 'activity']);
+  const { t, i18n } = useTranslation(['nav', 'common', 'activity']);
   const [games, setGames] = useState<Game[]>([]);
   const [runners, setRunners] = useState<ProtonVersion[]>([]);
   const [plugins, setPlugins] = useState<StorePlugin[]>([]);
@@ -150,7 +151,8 @@ export function AppContent() {
   const [collectionsDialog, setCollectionsDialog] = useState<{ gameId?: string; mode?: 'new' } | null>(null);
   // Sources that failed to list (a logged-out plugin) on the last scan.
   const [warnings, setWarnings] = useState<SourceWarning[]>([]);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [coreJobs, setJobs] = useState<Job[]>([]);
+  const jobs = useMemo(() => coreJobs.map(localizedJob), [coreJobs, i18n.language]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastScan, setLastScan] = useState<number | null>(null);
@@ -313,7 +315,7 @@ export function AppContent() {
     // Known engine strings become sentences (audit F4), with the raw behind.
     const fallback = t('errors:fallback');
     if (kind === 'err') {
-      const parts = errorToastParts(msg, t, fallback);
+      const parts = errorToastParts(msg, fallback);
       toastNotify.error(parts.title, { description: parts.description ?? options.description, action: options.action });
       return;
     }
@@ -546,7 +548,7 @@ export function AppContent() {
 
 
   /** Runs a launch and marks the game as launching until the core answers. */
-  const trackLaunch = (game: Game, op = LauncherApi.launchGame(game)): Promise<string> => {
+  const trackLaunch = (game: Game, op = LauncherApi.launchGame(game)): Promise<Notice> => {
     setLaunchingIds((prev) => new Set(prev).add(game.id));
     return Effect.runPromise(op).finally(() => setLaunchingIds((prev) => {
       const next = new Set(prev);
@@ -557,7 +559,7 @@ export function AppContent() {
   const launch = (game: Game, op?: Parameters<typeof trackLaunch>[1]) => {
     if (launchingIds.has(game.id) || sessions[game.id]) return;
     trackLaunch(game, op)
-      .then((res) => notify(res || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => notify(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => notify(coreErrMsg(err), 'err'));
   };
 
@@ -602,7 +604,8 @@ export function AppContent() {
         if (isLiveState(e.state)) {
           setSessionFailures((prev) => { const { [e.game_id]: _, ...rest } = prev; return rest; });
           setSessions((prev) => ({ ...prev, [e.game_id]: e }));
-          if (e.state === 'running') {
+          // A message on a game known to run is news about it, not a start.
+          if (e.state === 'running' && !(e.message && sessionStart.current[e.game_id] !== undefined)) {
             sessionStart.current[e.game_id] = Date.now();
             if (!isListDetail) notify(t('game:nowRunning', { title }), 'busy');
             log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStarted', { title }), meta: e.pid ? t('activity:log.sessionPid', { pid: e.pid }) : undefined, session: { phase: 'started', minutes: 0 } });
@@ -618,7 +621,7 @@ export function AppContent() {
         const minutes = started ? Math.round((Date.now() - started) / 60000) : 0;
         if (e.state === 'failed') {
           setSessionFailures((prev) => ({ ...prev, [e.game_id]: e }));
-          notify(t('errors:gameFailed', { title, error: e.message ?? t('errors:launchFailedText') }), 'err');
+          notify(t('errors:gameFailed', { title, error: e.message ? codedText(e.message, e.code, e.params) : t('errors:launchFailedText') }), 'err');
           log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionFailed', { title }), meta: e.message?.slice(0, 80), ...(started && { session: { phase: 'failed', minutes } }) });
         } else {
           log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStopped', { title }), meta: started ? t('activity:log.sessionMinutes', { count: minutes }) : undefined, ...(started && { session: { phase: 'ended', minutes } }) });
@@ -728,7 +731,7 @@ export function AppContent() {
           const repeatAuto = auto && autoFailToasted.current.has(j.game_id);
           if (auto) autoFailToasted.current.add(j.game_id);
           if (!repeatAuto) {
-            notify(t('downloads:jobFailed', { title: j.title, error: j.error ?? t(`downloads:actionFailed.${j.kind}`) }), 'err');
+            notify(t('downloads:jobFailed', { title: j.title, error: localizedJob(j).error ?? t(`downloads:actionFailed.${j.kind}`) }), 'err');
           }
           log({ type: 'download', game: j.game_id, detail: t('activity:log.jobFailed', { kind: t(jobKindKey(j.kind)), title: j.title }), meta: j.error });
         }
@@ -922,7 +925,7 @@ export function AppContent() {
     () => jobs.filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused'),
     [jobs],
   );
-  const jobFor = (id: string) => activeJobs.find((j) => j.game_id === id) ?? [...jobs].reverse().find((j) => j.game_id === id && j.state === 'failed');
+  const jobFor = (id: string) => gameJob(jobs, id);
   // Sessions with their game titles (issue #156): one memoised map, so the
   // shell, footer, dashboard and palette don't each rebuild it per render.
   const sessionsWithTitles = useMemo(
@@ -1585,6 +1588,7 @@ export function AppContent() {
       <CloudSavesHost games={games} onNotify={notify} onLog={log} />
       <FamilyWarningHost games={games} />
       <TermsHost />
+      <JobTermsHost jobs={activeJobs} />
 
       {redeemOpen && redeemStores.length > 0 && <RedeemDialog stores={redeemStores} onClose={() => setRedeemOpen(false)} />}
       {collectionsDialog && (

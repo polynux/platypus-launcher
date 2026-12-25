@@ -12,6 +12,7 @@ export interface CoreApi {
   AddCustomGame(title: string, executable: string): Promise<types.Game>;
   AddGameFolder(path: string): Promise<types.GameFolder[]>;
   AllowGameFolder(pluginID: string, path: string): Promise<void>;
+  AnswerJobTerms(id: string, accept: boolean): Promise<void>;
   ApplyOnlineArt(gameID: string, source: string, id: string): Promise<types.Customization>;
   ApplyPrefixPreset(gameID: string, presetID: string): Promise<types.PrefixApplyResult>;
   ApprovePlugin(id: string): Promise<void>;
@@ -88,10 +89,10 @@ export interface CoreApi {
   InstallRunner(tag: string): Promise<types.Job>;
   InvalidateLibrary(source: string): Promise<void>;
   IsGameExecutable(gameID: string): Promise<boolean>;
-  LaunchGame(game: types.Game): Promise<string>;
-  LaunchGameAnyway(game: types.Game, prompt: string): Promise<string>;
-  LaunchGameViaClient(game: types.Game): Promise<string>;
-  LaunchWithArgs(game: types.Game, kind: string, connect: string, lobbyID: string): Promise<string>;
+  LaunchGame(game: types.Game): Promise<types.Notice>;
+  LaunchGameAnyway(game: types.Game, prompt: string): Promise<types.Notice>;
+  LaunchGameViaClient(game: types.Game): Promise<types.Notice>;
+  LaunchWithArgs(game: types.Game, kind: string, connect: string, lobbyID: string): Promise<types.Notice>;
   LinkGameInfo(gameID: string, source: string, id: string): Promise<string>;
   ListActivity(since: number, limit: number): Promise<types.ActivityEvent[]>;
   ListAvailableRunners(): Promise<types.AvailableRunner[]>;
@@ -220,6 +221,7 @@ export const coreMethods: (keyof CoreApi)[] = [
   'AddCustomGame',
   'AddGameFolder',
   'AllowGameFolder',
+  'AnswerJobTerms',
   'ApplyOnlineArt',
   'ApplyPrefixPreset',
   'ApprovePlugin',

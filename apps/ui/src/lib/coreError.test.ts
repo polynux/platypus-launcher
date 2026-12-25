@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import i18n from './i18n';
-import { coreErrMsg, coreErrorDataOf } from './coreError';
+import { coreErrMsg, coreErrorDataOf, noticeText } from './coreError';
 
 function coded(message: string, code: string, params?: Record<string, string>): Error {
   const err = new Error(message) as Error & { data: unknown };
@@ -45,5 +45,22 @@ describe('coreErrMsg', () => {
     err.data = null;
     expect(coreErrMsg(err)).toBe('raw text');
     expect(coreErrorDataOf(null)).toBeNull();
+  });
+});
+
+describe('noticeText', () => {
+  const started = {
+    message: 'Started Doom (PID 7) · cloud saves not synced · Doom is not installed', code: 'launch.started', params: { title: 'Doom', pid: '7' },
+    then: { message: 'cloud saves not synced · Doom is not installed', code: 'launch.cloudSkipped', then: { message: 'Doom is not installed', code: 'game.notInstalled', params: { title: 'Doom' } } },
+  };
+
+  it('translates a notice and every sentence said after it', async () => {
+    await i18n.changeLanguage('fr');
+    expect(noticeText(started)).toBe("Doom démarré (PID 7) · sauvegardes cloud non synchronisées · « Doom » n'est pas installé.");
+  });
+
+  it('shows the whole English message once for a code it does not know', () => {
+    expect(noticeText({ ...started, code: 'launch.novel' })).toBe(started.message);
+    expect(noticeText({ message: 'plain' })).toBe('plain');
   });
 });

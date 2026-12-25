@@ -8,7 +8,7 @@ import type { Game, Job } from '../types';
 import { ATLAS_PAGE, Cover, EmptyState, cx, relTime } from './ui';
 import { Button } from './ds/button';
 import { formatBytes, heroImages } from '../lib/games';
-import { plainError, friendlyCoreError, saveSkippedNote } from '../lib/plainError';
+import { plainError, saveSkippedNote } from '../lib/plainError';
 import { useThemeLayout } from '../lib/theme';
 import { BUILTIN_LAYOUTS } from '../gen/builtinLayouts';
 import { ThemeLayout } from '../lib/layout';
@@ -204,16 +204,14 @@ export function AtlasDownloads({ jobs, games, onAction, onPauseAll, onResumeAll,
             <ul className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_80px_90px_auto] divide-y divide-hairline">
               {finished.map((j) => {
                 const raw = (j.error ?? '').trim();
-                const friendly = friendlyCoreError(j.error, t);
                 const fallback = t('downloads:state.failed');
                 const plain = plainError(j.error, fallback);
-                // Audit F4: known engine strings become sentences, with the
-                // raw behind the tooltip; every failure reads "Failed" or
+                // Audit F4: developer text stays behind the tooltip; every
+                // failure reads "Failed" or
                 // "Failed: …" (never "Failed: failed").
                 const failedLabel = (() => {
                   if (j.state !== 'failed') return '';
                   if (raw === '') return t('downloads:atlas.failed');
-                  if (friendly) return t('downloads:atlas.failedPrefix', { error: friendly.text });
                   if (plain !== raw) return t('downloads:atlas.failed');
                   return t('downloads:atlas.failedPrefix', { error: plain });
                 })();

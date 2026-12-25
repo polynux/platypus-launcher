@@ -62,6 +62,10 @@
 //	ECHO_CLIENT_RUN_OWNS set: the answer sets clientOwnsLocation (the client owns installs)
 //	ECHO_CLIENT_RUN_DONE_MS milliseconds before echo ends the clientRun job itself (default 200)
 //	ECHO_CLIENT_RUN_HOLD set: echo never ends the clientRun job (a hold for cancel/launch tests)
+//	ECHO_OPEN_BUSY     client.openSpec answers -32002: the client can't open right now
+//	ECHO_ISOLATION     JSON isolation (protocol 1.26) added to the wine-client launch, clientRun and client.openSpec answers, whatever was negotiated (so a 1.25 core run proves the refusal)
+//	ECHO_NO_FIND       when set, the wine-client launch spec has no find (an isolated client with a bridge, protocol 1.26)
+//	ECHO_CLIENT_STATUS_FILE  game.clientStatus answers the state written in this file (default "updating")
 //
 // Cloud saves (cloud.go) have their own ECHO_CLOUD* knobs, listed there, and
 // social (social.go) its ECHO_SOCIAL_TICK and `config` social knobs; chat
@@ -76,7 +80,9 @@
 // copyUnavailable, settingsRefuse, settingsDelayMs} (absent keys are left alone) and answers what settings.apply
 // last received (settings.go), so tests can read the values back. `calls`
 // returns how many times each method was received, so tests can tell a cached
-// -32601 from a retry.
+// -32601 from a retry. `bridgeSeen` returns the client.bridge* and
+// job.termsAccepted notifications the core sent (protocol 1.26), in order,
+// as {method, params}.
 package main
 
 import (
@@ -215,10 +221,10 @@ type knobs struct {
 	SettingsDelayMs int  `json:"settingsDelayMs"`
 }
 
-// defaultProtocols is what echo speaks: every revision through 1.25, so it
+// defaultProtocols is what echo speaks: every revision through 1.26, so it
 // meets the highest one Platypus offers (the negotiation picks the best both
 // speak).
-var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25"}
+var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26"}
 
 var (
 	knobMu  sync.Mutex
@@ -491,10 +497,24 @@ func main() {
 	}
 }
 
+// bridgeSeen records the client.bridge* and job.termsAccepted
+// notifications the core sent (protocol 1.26), for the `bridgeSeen` test
+// method.
+var (
+	bridgeMu   sync.Mutex
+	bridgeSeen = []map[string]any{}
+)
+
 // handleNotification applies core→plugin notifications that carry no reply.
 // locale.changed (protocol 1.14) keeps the plugin's texts in the user's
 // language without a restart.
 func handleNotification(method string, raw json.RawMessage) {
+	if strings.HasPrefix(method, "client.bridge") || method == "job.termsAccepted" {
+		bridgeMu.Lock()
+		bridgeSeen = append(bridgeSeen, map[string]any{"method": method, "params": raw})
+		bridgeMu.Unlock()
+		return
+	}
 	if method != "locale.changed" {
 		return
 	}
@@ -605,6 +625,10 @@ func dispatch(method string, raw json.RawMessage) (any, error) {
 		callsMu.Lock()
 		defer callsMu.Unlock()
 		return maps.Clone(calls), nil
+	case "bridgeSeen":
+		bridgeMu.Lock()
+		defer bridgeMu.Unlock()
+		return slices.Clone(bridgeSeen), nil
 	case "echo":
 		if len(raw) == 0 {
 			return json.RawMessage("null"), nil
@@ -651,6 +675,12 @@ func dispatch(method string, raw json.RawMessage) (any, error) {
 	case "game.saveContext":
 		return map[string]any{"roots": map[string]string{}}, nil
 	case "game.clientStatus":
+		if path := os.Getenv("ECHO_CLIENT_STATUS_FILE"); path != "" {
+			if data, err := os.ReadFile(path); err == nil {
+				state := strings.TrimSpace(string(data))
+				return map[string]any{"state": state, "label": "Echo client: " + state}, nil
+			}
+		}
 		return map[string]any{"state": "updating", "label": "Echo client: updating"}, nil
 	case "game.details":
 		noteDetailsAsk(p.Terms)
@@ -1082,10 +1112,15 @@ func startClientRun(p params, stop chan struct{}) (any, error) {
 	}
 	exe := filepath.Join(dir, "client-run.sh")
 	script := "#!/bin/sh\nsleep \"${ECHO_CLIENT_RUN_SLEEP:-30}\"\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+	// Renamed into place: a canceled run of the last job may still be
+	// executing the old one ("text file busy").
+	if err := os.WriteFile(exe+".new", []byte(script), 0o755); err != nil {
 		return nil, err
 	}
-	out := map[string]any{"clientRun": map[string]any{"exe": exe, "args": []string{p.ID}}}
+	if err := os.Rename(exe+".new", exe); err != nil {
+		return nil, err
+	}
+	out := map[string]any{"clientRun": withIsolation(map[string]any{"exe": exe, "args": []string{p.ID}})}
 	if os.Getenv("ECHO_CLIENT_RUN_OWNS") != "" {
 		out["clientOwnsLocation"] = true
 	}
@@ -1249,13 +1284,25 @@ func wineLaunchSpec(p params) (any, error) {
 	if prefix == "" {
 		return nil, fmt.Errorf("Echo client isn't set up yet (no client prefix)")
 	}
-	return map[string]any{
+	spec := withIsolation(map[string]any{
 		"delegate": "wine-client", "client": "Echo client",
 		"exe": filepath.Join(prefix, wineClientExe), "args": []string{wineClientSleep},
 		"prefix":       "client",
 		"find":         map[string]any{"cmdline": []string{"sleep\x00" + wineClientSleep}},
 		"startTimeout": 60,
-	}, nil
+	})
+	if os.Getenv("ECHO_NO_FIND") != "" {
+		delete(spec, "find") // an isolated client reporting its game over the bridge
+	}
+	return spec, nil
+}
+
+// withIsolation adds ECHO_ISOLATION (protocol 1.26) to a client spec.
+func withIsolation(spec map[string]any) map[string]any {
+	if raw := os.Getenv("ECHO_ISOLATION"); raw != "" {
+		spec["isolation"] = json.RawMessage(raw)
+	}
+	return spec
 }
 
 // startClientSetup answers client.setup (protocol 1.20) with the installer
@@ -1320,7 +1367,10 @@ func clientOpenSpec(p params) (any, error) {
 	if prefix == "" {
 		return nil, &rpcError{Code: -32602, Message: "invalid params: prefix is required"}
 	}
-	return map[string]any{"exe": filepath.Join(prefix, wineClientExe)}, nil
+	if os.Getenv("ECHO_OPEN_BUSY") != "" {
+		return nil, &rpcError{Code: -32002, Message: "the client is still finishing"}
+	}
+	return withIsolation(map[string]any{"exe": filepath.Join(prefix, wineClientExe)}), nil
 }
 
 // echoScreenshots are the screenshots a game page shows for an echo game: six

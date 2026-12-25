@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
-import type { ActivityEvent, CloudPrompt, CloudStatus, Game } from '../types';
+import type { Notice, ActivityEvent, CloudPrompt, CloudStatus, Game } from '../types';
 import { Button } from './ds/button';
 import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
 import { LauncherApi, onCloud } from '../effect/runtime';
 import { cloudNotice, cloudText } from '../lib/cloud';
-import { coreErrMsg } from '../lib/coreError';
+import { coreErrMsg, noticeText } from '../lib/coreError';
 
 type Notify = (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
 
@@ -66,9 +66,9 @@ export function CloudSavesHost({
   if (!pending) return null;
   const close = () => setPending(null);
   const game = games.find((g) => g.id === pending.gameId);
-  const { title } = pending;  const run = (op: Effect.Effect<string, Error>) => {
+  const { title } = pending;  const run = (op: Effect.Effect<Notice, Error>) => {
     close();
-    Effect.runPromise(op).then((m) => m && notifyRef.current(m, 'busy')).catch((e) => notifyRef.current(coreErrMsg(e), 'err'));
+    Effect.runPromise(op).then((m) => m.message && notifyRef.current(noticeText(m), 'busy')).catch((e) => notifyRef.current(coreErrMsg(e), 'err'));
   };
 
   // Every action needs the game itself. One that left the library gets a

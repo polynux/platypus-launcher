@@ -146,11 +146,41 @@ function walkGo(dir, files = []) {
   return files;
 }
 
+// Go source without comments, string contents, or NewNotice's own body.
+function bareGo(src) {
+  const bare = src.replace(/\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|`[^`]*`|'(?:\\[^']+|\\'|[^'\\])'/g, (s) => (s[0] === '"' ? '""' : s[0] === '`' ? '``' : ' '));
+  return bare.replace(/^func NewNotice\([\s\S]*?^\}/m, 'func NewNotice(');
+}
+
+// The composite literal at i, up to the brace that closes it.
+function literal(src, i) {
+  let depth = 0;
+  for (let j = src.indexOf('{', i); j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(i, j + 1);
+  }
+  return src.slice(i);
+}
+
 const goCodes = new Set();
+let badNotices = 0;
 for (const dir of goDirs) {
   for (const f of walkGo(dir)) {
     const src = readFileSync(f, 'utf8');
-    for (const m of src.matchAll(/apperr\.(?:New|Wrap)\("([A-Za-z0-9.]+)"/g)) goCodes.add(m[1]);
+    for (const m of src.matchAll(/(?:apperr\.(?:New|Wrap)|\bNewNotice)\(\s*"([A-Za-z0-9.]+)"/g)) goCodes.add(m[1]);
+    // A notice's code must be readable here: written out in NewNotice, never
+    // passed as a variable nor set by hand. Elsewhere a code may only be
+    // copied: from an apperr error, or from another notice.
+    const bare = bareGo(src);
+    const bad = [
+      ...[...bare.matchAll(/(func )?\bNewNotice\((?!\s*")/g)].filter((m) => !m[1]),
+      ...[...bare.matchAll(/\b(?:Notice|SessionEvent)\{/g)].filter((m) => /\bCode:(?!\s*(?:apperr\.CodeOf\(|[\w.]+\.Code\b))/.test(literal(bare, m.index))),
+      ...bare.matchAll(/\.Code\s*=\s*["`]/g),
+    ];
+    for (const _ of bad) {
+      console.error(`${path.relative(repoRoot, f)}: a coded notice needs types.NewNotice("the.code", …) with the code written out`);
+      badNotices++;
+    }
   }
 }
 for (const code of goCodes) used.add(`errors:${code}`);
@@ -230,6 +260,10 @@ for (const lang of langs.sort()) {
   console.log(`locale ${lang}: ${have}/${total} keys (${pct}%)`);
 }
 
+if (badNotices > 0) {
+  console.error(`i18n:check failed: ${badNotices} notice code(s) it can't read`);
+  process.exit(1);
+}
 if (missing > 0) {
   console.error(`i18n:check failed: ${missing} missing key(s) in en`);
   process.exit(1);

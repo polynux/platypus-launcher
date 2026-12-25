@@ -15,6 +15,17 @@ type GameTerm struct {
 	AcceptedAt int64  `json:"accepted_at,omitempty"`
 }
 
+// JobTerm is a licence a running job waits on (protocol 1.26 job.terms):
+// a store client that shows its licence in the middle of an install. The
+// user reads Text (plain text) in Platypus and accepts it, or the job is
+// canceled; the job goes on only after the acceptance.
+type JobTerm struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Version string `json:"version"`
+	Text    string `json:"text"`
+}
+
 // TermRef names one term version the user accepts.
 type TermRef struct {
 	ID      string `json:"id"`

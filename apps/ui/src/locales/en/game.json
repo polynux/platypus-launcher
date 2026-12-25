@@ -51,7 +51,6 @@
       "launching": "starting the game",
       "signin": "Waiting for you in {{client}}"
     },
-    "clientFinished": "{{client}} finished its work but didn’t start the game. Press Play again.",
     "clientSetup": {
       "setUp": "Set up {{client}}",
       "settingUp": "Setting up {{client}}…",

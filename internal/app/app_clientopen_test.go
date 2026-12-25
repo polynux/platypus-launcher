@@ -4,6 +4,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -157,8 +158,16 @@ func TestClientOpenFlow(t *testing.T) {
 	if _, err := e.a.OpenClient("echo"); apperr.CodeOf(err) != "client.running" {
 		t.Fatalf("second OpenClient: %v, want client.running", err)
 	}
+	host := &diskHost{}
+	e.a.host = host
 	e.a.stopOpenClient("echo")
 	pollClientRunning(t, e, false)
+	// The card hears that the client ended, or it keeps saying "running".
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if !slices.Contains(host.events, "client") {
+		t.Fatalf("events after the opened client exited = %v, want a client event", host.events)
+	}
 }
 
 // Two Opens at once start a single client: one wins, the other refuses.
@@ -328,5 +337,18 @@ func TestClientOpenMissingMethod(t *testing.T) {
 	e := clientOpenEnv(t, map[string]string{"ECHO_MISSING": "client.openSpec"})
 	if _, err := e.a.OpenClient("echo"); err == nil || !strings.Contains(err.Error(), "doesn't open its client") {
 		t.Fatalf("OpenClient with -32601: %v, want the no-standalone-client refusal", err)
+	}
+}
+
+// A client that can't open right now (-32002, a hidden run of it isn't over)
+// is still set up: the card keeps Open, and opening says why.
+func TestClientThatCantOpenRightNow(t *testing.T) {
+	e := clientOpenEnv(t, map[string]string{"ECHO_OPEN_BUSY": "1"})
+	setupEchoClient(t, e)
+	if st, err := e.a.ClientState("echo"); err != nil || !st.SetUp || st.Running {
+		t.Fatalf("ClientState = %+v, %v; want set up, not running", st, err)
+	}
+	if _, err := e.a.OpenClient("echo"); err == nil || !strings.Contains(err.Error(), "still finishing") {
+		t.Fatalf("OpenClient: %v, want the plugin's reason", err)
 	}
 }

@@ -71,7 +71,7 @@ const game = {
 } as unknown as Game;
 
 const pageProps = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => '', onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => ({ message: '' }), onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {},
 };
 

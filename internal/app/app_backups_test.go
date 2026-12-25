@@ -502,8 +502,8 @@ func TestRestoreOutsideCurrentSettingsFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if end := e.waitJobEnd(t, r.ID); end.State != jobs.StateFailed || !strings.Contains(end.Error, "nothing was restored") {
-		t.Errorf("job = %s %q, want failed: nothing was restored", end.State, end.Error)
+	if end := e.waitJobEnd(t, r.ID); end.State != jobs.StateFailed || end.ErrorCode != "savebackup.nothingRestored" {
+		t.Errorf("job = %s %q (%s), want failed: nothing was restored", end.State, end.Error, end.ErrorCode)
 	}
 	if _, err := os.Stat(save); !os.IsNotExist(err) {
 		t.Errorf("the restore wrote outside the game's settings: %v", err)
@@ -565,8 +565,8 @@ func TestOnlySkippedSaveFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if end := e.waitJobEnd(t, j.ID); end.State != jobs.StateFailed || !strings.Contains(end.Error, "all 1 save files") {
-		t.Errorf("job = %s %q, want failed naming the skipped file", end.State, end.Error)
+	if end := e.waitJobEnd(t, j.ID); end.State != jobs.StateFailed || !strings.Contains(end.Error, "all 1 save files") || end.ErrorCode != "savebackup.onlySkipped" {
+		t.Errorf("job = %s %q (%s), want failed naming the skipped file", end.State, end.Error, end.ErrorCode)
 	}
 	u, err := e.a.UninstallGame(installed)
 	if err != nil {

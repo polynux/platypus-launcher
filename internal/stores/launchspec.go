@@ -58,6 +58,10 @@ func envAllowed(key string) bool {
 //     (client.notSetUp), not a broken spec. clientDir is the client's prefix,
 //     for resolving Windows paths; "" means no client prefix is known.
 func ValidateSpec(spec plugins.LaunchSpec, man plugins.Manifest, folders []string, clientDir string) (*Launch, error) {
+	if spec.Isolation != nil && spec.Delegate != "wine-client" {
+		// Refused, never run on the host network instead.
+		return nil, fmt.Errorf("%s: isolation is only for wine-client launches", man.ID)
+	}
 	if spec.Delegate != "" {
 		return validateDelegate(spec, man, folders, clientDir)
 	}
@@ -196,6 +200,11 @@ func validateWineClient(spec plugins.LaunchSpec, man plugins.Manifest, folders [
 	if spec.Exe == "" {
 		return nil, fmt.Errorf("%s returned no client executable", man.ID)
 	}
+	// A broken isolation is a broken spec, set up or not.
+	iso, err := validateIsolation(spec.Isolation, man)
+	if err != nil {
+		return nil, err
+	}
 	exe, err := resolveWineExe(spec.Exe, clientDir)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", man.ID, err)
@@ -229,9 +238,14 @@ func validateWineClient(spec plugins.LaunchSpec, man plugins.Manifest, folders [
 	if err != nil {
 		return nil, err
 	}
-	find, err := validateFind(spec, man)
-	if err != nil {
-		return nil, err
+	// An isolated client with a bridge reports its game over the bridge
+	// instead (protocol 1.26): without find, the game runs while the run
+	// lasts and game.clientStatus says "running".
+	var find func() int
+	if spec.Find != nil || iso == nil || iso.Bridge == nil {
+		if find, err = validateFind(spec, man); err != nil {
+			return nil, err
+		}
 	}
 	client := spec.Client
 	if client == "" {
@@ -243,10 +257,11 @@ func validateWineClient(spec plugins.LaunchSpec, man plugins.Manifest, folders [
 		Find:         find,
 		StartTimeout: validateTimeout(spec.StartTimeout),
 		Wine: &WineClientLaunch{
-			Exe:    exe,
-			Args:   slices.Clone(spec.Args),
-			Env:    env,
-			Redact: validateRedact(spec.Redact),
+			Exe:       exe,
+			Args:      slices.Clone(spec.Args),
+			Env:       env,
+			Redact:    validateRedact(spec.Redact),
+			Isolation: iso,
 		},
 	}}, nil
 }
@@ -320,21 +335,27 @@ func ValidateClientRun(spec plugins.ClientRunSpec, man plugins.Manifest, folders
 	if err != nil {
 		return nil, err
 	}
+	iso, err := validateIsolation(spec.Isolation, man)
+	if err != nil {
+		return nil, err
+	}
 	return &ClientRun{
-		Exe:    real,
-		Args:   slices.Clone(spec.Args),
-		Env:    env,
-		Redact: validateRedact(spec.Redact),
+		Exe:       real,
+		Args:      slices.Clone(spec.Args),
+		Env:       env,
+		Redact:    validateRedact(spec.Redact),
+		Isolation: iso,
 	}, nil
 }
 
 // ClientOpen is a validated client.openSpec answer (protocol 1.25): the store
 // client Platypus runs under the runner in its own prefix with no game.
 type ClientOpen struct {
-	Exe    string
-	Args   []string
-	Dir    string
-	Redact []string
+	Exe       string
+	Args      []string
+	Dir       string
+	Redact    []string
+	Isolation *Isolation // protocol 1.26
 }
 
 // ValidateClientOpen checks a client.openSpec answer (protocol 1.25): the
@@ -346,6 +367,11 @@ type ClientOpen struct {
 func ValidateClientOpen(spec plugins.ClientOpenSpec, man plugins.Manifest, folders []string, clientDir string) (*ClientOpen, error) {
 	if spec.Exe == "" {
 		return nil, fmt.Errorf("%s returned no client executable", man.ID)
+	}
+	// A broken isolation is a broken spec, set up or not.
+	iso, err := validateIsolation(spec.Isolation, man)
+	if err != nil {
+		return nil, err
 	}
 	exe, err := resolveWineExe(spec.Exe, clientDir)
 	if err != nil {
@@ -393,10 +419,11 @@ func ValidateClientOpen(spec plugins.ClientOpenSpec, man plugins.Manifest, folde
 		dir = realWd
 	}
 	return &ClientOpen{
-		Exe:    real,
-		Args:   slices.Clone(spec.Args),
-		Dir:    dir,
-		Redact: validateRedact(spec.Redact),
+		Exe:       real,
+		Args:      slices.Clone(spec.Args),
+		Dir:       dir,
+		Redact:    validateRedact(spec.Redact),
+		Isolation: iso,
 	}, nil
 }
 

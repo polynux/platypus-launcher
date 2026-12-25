@@ -5,6 +5,7 @@
 // `errors:<code>` is in the catalog it renders translated with its params,
 // otherwise the English message shows as before. Plain errors are unchanged.
 import i18n from './i18n';
+import type { Notice } from '../types';
 
 /** The translatable payload of a core error. */
 export interface CoreErrorData {
@@ -32,13 +33,39 @@ export function coreErrorDataOf(e: unknown): CoreErrorData | null {
   return params === undefined ? { code } : { code, params };
 }
 
+/** Every sentence codedText translated: once it is display text, nothing else
+ *  tells it from raw text. */
+const translated = new Set<string>();
+
+/** A sentence the core wrote, as display text: the catalog entry for its code
+ *  (session events, launch notices, job errors), its own text otherwise. */
+export function codedText(message: string, code?: string, params?: Record<string, string>): string {
+  if (!code || !i18n.exists(`errors:${code}`)) return message;
+  const text = i18n.t(`errors:${code}`, params ?? {});
+  translated.add(text.trim());
+  return text;
+}
+
+/** What is left of a text without the sentences the catalog wrote. Longest
+ *  first: a shorter sentence can be the start of a longer one. */
+export function withoutCodedText(text: string): string {
+  for (const sentence of [...translated].sort((a, b) => b.length - a.length)) {
+    if (sentence) text = text.replaceAll(sentence, '');
+  }
+  return text;
+}
+
+/** A core notice as display text, with the sentence said after it. */
+export function noticeText(n: Notice): string {
+  // An unknown code shows the message, which holds both sentences already.
+  if (!n.then || !n.code || !i18n.exists(`errors:${n.code}`)) return codedText(n.message, n.code, n.params);
+  return `${codedText(n.message, n.code, n.params)} · ${noticeText(n.then)}`;
+}
+
 /** A core error as display text: the catalog entry for a coded error, the
  *  English message for anything else (plain errors, unknown codes). */
 export function coreErrMsg(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e);
   const data = coreErrorDataOf(e);
-  if (data && i18n.exists(`errors:${data.code}`)) {
-    return i18n.t(`errors:${data.code}`, data.params ?? {});
-  }
-  return message;
+  return codedText(message, data?.code, data?.params);
 }

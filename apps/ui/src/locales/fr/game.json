@@ -51,7 +51,6 @@
       "launching": "démarrage du jeu",
       "signin": "En attente de vous dans {{client}}"
     },
-    "clientFinished": "{{client}} a terminé son travail sans démarrer le jeu. Relancez-le avec Jouer.",
     "clientSetup": {
       "setUp": "Configurer {{client}}",
       "settingUp": "Configuration de {{client}} en cours…",

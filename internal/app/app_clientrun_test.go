@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +96,9 @@ func waitRunning(t *testing.T, e *fixturesEnv, id string) types.Job {
 			if j.ID == id && j.State == jobs.StateRunning {
 				return j
 			}
+			if j.ID == id && j.State == jobs.StateFailed {
+				t.Fatalf("job %s failed instead of running: %s", id, j.Error)
+			}
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -156,9 +160,65 @@ func TestClientRunCancelKillsCommand(t *testing.T) {
 	}
 }
 
+// A cancel that lands while the plugin still prepares its clientRun answer
+// finds no command to stop: none may start afterwards.
+func TestClientRunCanceledBeforeItsAnswer(t *testing.T) {
+	e := clientRunEnv(t, map[string]string{"ECHO_CLIENT_RUN_HOLD": "1", "ECHO_CLIENT_RUN_SLEEP": "30"})
+	setupEchoClient(t, e)
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	started := waitRunning(t, e, j.ID)
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitClientRunOver(t, e)
+	// The answer to the canceled job's game.install comes now. (The queue's
+	// own start may still be on its way too: neither leaves a command.)
+	_ = e.a.startInstallLike(context.Background(), started, installParams(started, nil))
+	waitClientRunOver(t, e)
+}
+
+// Cancel, then Retry: what an earlier start of the job left behind (a late
+// answer, the wait for its plugin's word) never touches the new one, though
+// both are the job's first attempt.
+func TestClientRunRetryIsAnotherStart(t *testing.T) {
+	e := clientRunEnv(t, map[string]string{"ECHO_CLIENT_RUN_HOLD": "1", "ECHO_CLIENT_RUN_SLEEP": "30"})
+	setupEchoClient(t, e)
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	first := waitRunning(t, e, j.ID)
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitClientRunOver(t, e)
+	if err := e.a.RetryJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	second := waitRunning(t, e, j.ID)
+	if first.Attempts != second.Attempts {
+		t.Fatalf("attempts %d then %d: Retry no longer starts counting afresh", first.Attempts, second.Attempts)
+	}
+	if e.a.jobStillRuns(first) || !e.a.jobStillRuns(second) {
+		t.Fatal("the canceled start passes for the retried one")
+	}
+	e.a.pluginEndWait = 300 * time.Millisecond
+	e.a.awaitPluginEnd(first)
+	if got := jobNow(e, j.ID); got.State != jobs.StateRunning {
+		t.Fatalf("the canceled start ended the retried job: %s %q", got.State, got.Error)
+	}
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitClientRunOver(t, e)
+}
+
 // clientOwnsLocation skips the job's installDir: the game lands in the
-// client prefix instead, and the queue-created install folder is removed
-// again while still empty.
+// client prefix instead, and the folders the queue created for the job are
+// removed again while still empty, parents included.
 func TestClientRunClientOwnsLocation(t *testing.T) {
 	e := clientRunEnv(t, map[string]string{
 		"ECHO_CLIENT_RUN_OWNS":    "1",
@@ -172,11 +232,33 @@ func TestClientRunClientOwnsLocation(t *testing.T) {
 		t.Fatalf("InstallGameTo: %v", err)
 	}
 	e.waitJob(t, j.ID, jobs.StateDone)
-	if _, err := os.Stat(folder); !os.IsNotExist(err) {
-		t.Fatalf("job's install folder still there: %v", err)
+	if _, err := os.Stat(filepath.Dir(folder)); !os.IsNotExist(err) {
+		t.Fatalf("job's install folder or its new parent still there: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(clientPrefix(t, e), "drive_c", "echo-client", "games", "tiny", "game.sh")); err != nil {
 		t.Fatalf("client-owned game.sh: %v", err)
+	}
+}
+
+// A folder that was there before the job stays, even empty: only what the
+// queue created for the job is removed.
+func TestClientRunClientOwnsLocationKeepsAFolderThatWasThere(t *testing.T) {
+	e := clientRunEnv(t, map[string]string{
+		"ECHO_CLIENT_RUN_OWNS":    "1",
+		"ECHO_CLIENT_RUN_DONE_MS": "200",
+	})
+	setupEchoClient(t, e)
+	folder := filepath.Join(e.root, "CustomGames", "tiny")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	j, err := e.a.InstallGameTo(tinyInstallGame(), folder)
+	if err != nil {
+		t.Fatalf("InstallGameTo: %v", err)
+	}
+	e.waitJob(t, j.ID, jobs.StateDone)
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("the user's empty folder was removed: %v", err)
 	}
 }
 
@@ -299,7 +381,8 @@ func TestClientRunPluginExitFailsJob(t *testing.T) {
 	waitClientCommand(t, e, wraps)
 	e.a.failClientRuns("echo")
 	got := e.waitJob(t, j.ID, jobs.StateFailed)
-	if !strings.Contains(got.Error, "stopped during the install") {
+	if got.ErrorCode != "client.runPluginStopped" || got.ErrorParams["actionFr"] != "l'installation" ||
+		!strings.Contains(got.Error, "stopped during the install") {
 		t.Fatalf("job error = %q, want the stopped-plugin failure", got.Error)
 	}
 	// The command was stopped (no session lives, so the wineserver stop ran).

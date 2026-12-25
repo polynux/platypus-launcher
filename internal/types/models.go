@@ -726,6 +726,39 @@ type SessionEvent struct {
 	PID          int           `json:"pid,omitempty"`
 	Message      string        `json:"message,omitempty"`
 	ClientStatus *ClientStatus `json:"client_status,omitempty"`
+	// Code and Params translate a Message the core wrote (see Notice);
+	// empty for a plugin's or client's own words.
+	Code   string            `json:"code,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
+// Notice is a sentence the core tells the user that isn't an error, in a
+// translatable form like internal/apperr's errors: Message is the English
+// text (logs, older shells), Code names it in the UI's errors catalog and
+// Params carries its values. Make a coded one with NewNotice.
+type Notice struct {
+	Message string            `json:"message"`
+	Code    string            `json:"code,omitempty"`
+	Params  map[string]string `json:"params,omitempty"`
+	// Then is a second sentence said with this one; Message holds both in
+	// English already.
+	Then *Notice `json:"then,omitempty"`
+}
+
+// NewNotice makes a coded notice. The code is written out here, at the call:
+// "bun run i18n:check" reads it, and fails when a catalog lacks it.
+func NewNotice(code, message string, params map[string]string) Notice {
+	return Notice{Message: message, Code: code, Params: params}
+}
+
+// With says then after n, or n alone when then is empty.
+func (n Notice) With(then Notice) Notice {
+	if then.Message == "" {
+		return n
+	}
+	n.Message += " · " + then.Message
+	n.Then = &then
+	return n
 }
 
 // ClientStatus describes work performed by a store client before the game starts.
@@ -784,6 +817,14 @@ type Job struct {
 	Attempts    int     `json:"attempts"`
 	CreatedAt   int64   `json:"created_at"` // unix ms
 	UpdatedAt   int64   `json:"updated_at"`
+	// ErrorCode and ErrorParams translate an Error the core wrote
+	// (internal/apperr); empty for a plugin's own message.
+	ErrorCode   string            `json:"error_code,omitempty"`
+	ErrorParams map[string]string `json:"error_params,omitempty"`
+	// Starts counts the job's starts since Platypus started. Unlike
+	// Attempts, a Retry or Resume never resets it: it tells one start of
+	// the job from a later one.
+	Starts int `json:"-"`
 	// CanceledAt is when the user canceled the job (unix ms). Its partial
 	// download is deleted CleanupAfter later; until then it can be resumed.
 	CanceledAt int64 `json:"canceled_at,omitempty"`
@@ -823,6 +864,9 @@ type Job struct {
 	// `confirm` text of the installer's spec, protocol 1.20): only a
 	// confirmed setup job runs its installer.
 	Confirmed bool `json:"confirmed,omitempty"`
+	// Terms is the licence the running job waits on (protocol 1.26
+	// job.terms) until the user answers it (AnswerJobTerms).
+	Terms []JobTerm `json:"terms,omitempty"`
 }
 
 // VerifyReport is what a game's files check found. Checked counts the files

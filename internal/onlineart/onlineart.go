@@ -202,7 +202,7 @@ type searchItem struct {
 // Search asks the public store search for title and returns up to
 // MaxCandidates hits, in the store's order.
 func (c *Client) Search(title string) ([]Candidate, error) {
-	title = strings.TrimSpace(title)
+	title = searchTerm(title)
 	if title == "" {
 		return nil, fmt.Errorf("title is empty")
 	}
@@ -240,6 +240,17 @@ func (c *Client) Search(title string) ([]Candidate, error) {
 		}
 	}
 	return out, nil
+}
+
+// searchTerm is title as the searches send it: without ™, ® and ©, which
+// store titles carry ("Assassin's Creed® III") and catalogs may not.
+func searchTerm(title string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if r == '™' || r == '®' || r == '©' {
+			return ' '
+		}
+		return r
+	}, title)), " ")
 }
 
 // NormalizeTitle lowers a title for comparison: lowercase, no punctuation,
@@ -601,7 +612,7 @@ func gogCatalogFacts(p gogProduct) (dev, pub, genres []string) {
 // MaxCandidates hits, in the catalog's order. Cover art is coverVertical,
 // banner art coverHorizontal, logo art logo.
 func (c *Client) SearchGOG(title string) ([]Candidate, error) {
-	title = strings.TrimSpace(title)
+	title = searchTerm(title)
 	if title == "" {
 		return nil, fmt.Errorf("title is empty")
 	}
@@ -761,7 +772,7 @@ func (c *Client) lutrisCandidate(r lutrisResult) (Candidate, bool) {
 // for title and returns up to MaxCandidates hits, in Lutris's order. Lutris
 // gives covers only: banner_url is a 184x69 thumbnail and is never used.
 func (c *Client) SearchLutris(title string) ([]Candidate, error) {
-	title = strings.TrimSpace(title)
+	title = searchTerm(title)
 	if title == "" {
 		return nil, fmt.Errorf("title is empty")
 	}

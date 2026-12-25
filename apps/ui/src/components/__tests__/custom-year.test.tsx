@@ -100,7 +100,7 @@ describe('GamePage release row (issue #35)', () => {
     render(
       <GamePage
         game={g} runners={[]} activity={[]} backLabel="Library"
-        onBack={() => {}} onLaunch={async () => ''} onStop={() => {}} onForceStop={() => {}}
+        onBack={() => {}} onLaunch={async () => ({ message: '' })} onStop={() => {}} onForceStop={() => {}}
         launching={false} tweaks={[]}
         onChangeSettings={() => {}} onSaveSettings={async () => {}}
         onJob={() => {}} onJobAction={() => {}} onAllowFolder={() => {}} onNavigate={() => {}} jobs={[]}

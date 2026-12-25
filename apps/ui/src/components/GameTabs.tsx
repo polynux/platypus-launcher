@@ -30,7 +30,8 @@ import { useCompat } from '../lib/useCompat';
 import { LauncherApi, onCloud, onSession } from '../effect/runtime';
 import { useVariant } from '../lib/theme';
 import { formatBytes, lastPlayedAgo, storeLabel } from '../lib/games';
-import { plainError, friendlyCoreError } from '../lib/plainError';
+import { plainError } from '../lib/plainError';
+import { sessionNote } from './PlayButton';
 import { currentLocale, formatClock, formatDate, formatPercentValue } from '../lib/format';
 import { playedCopy, pickableCopies } from '../lib/family';
 import { setTweak, tweakApplied } from '../lib/settings';
@@ -330,6 +331,18 @@ export function AtlasMainAction({ job, session, sessionStartedAt, launching, onJ
   return <>{children}</>;
 }
 
+/** The running game's note under the main action (the lab's ActionNote line). */
+export function SessionNote({ session, className }: { session?: SessionEvent | null; className?: string }) {
+  const note = sessionNote(session);
+  if (!note) return null;
+  return (
+    <p role="status" className={cx('flex min-w-0 items-start gap-[7px] text-[12.5px] leading-normal', className)}>
+      <Info className="mt-[3px] h-[13px] w-[13px] flex-none" aria-hidden />
+      <span className="min-w-0">{note}</span>
+    </p>
+  );
+}
+
 export function StripPlay({ d }: { d: GameTabsData }) {
   const { t } = useTranslation('game');
   const { game, launching } = d;
@@ -517,7 +530,7 @@ function ActionStrip({ d }: { d: GameTabsData }) {
   // The live transfer figures sit under the strip while a job runs (R4-12):
   // "1.3 MB of 41.9 MB · 140 KB/s · about 4 min left".
   const jobNote = (() => {
-    if (failedInstall && d.job) return friendlyCoreError(d.job.error, t)?.text ?? plainError(d.job.error, t('game:install.lastAttempt'));
+    if (failedInstall && d.job) return plainError(d.job.error, t('game:install.lastAttempt'));
     const job = active ? d.job : undefined;
     if (!job) return null;
     const parts: string[] = [];
@@ -564,6 +577,7 @@ function ActionStrip({ d }: { d: GameTabsData }) {
           the short links show here (the long folder path would truncate
           them): the full path lives in the title tooltip. The game's own
           note sits in LaunchNotesRow below instead. */}
+      <SessionNote session={d.session} className="basis-full -mt-0.5 text-text-muted" />
       {(showNote || d.refreshing) && (
         <p
           className="flex min-w-0 basis-full -mt-0.5 items-center gap-[7px] text-[12.5px] text-text-muted"

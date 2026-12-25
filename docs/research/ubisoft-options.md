@@ -14,6 +14,10 @@ approves, only what the user's own account is entitled to.
 
 ## 0. TL;DR
 
+> **Update 2026-12-13:** the chosen direction is the official client run hidden, light and short-lived, driven
+> over its own bridge. See [ubisoft-light-client.md](ubisoft-light-client.md): stage 1 (~760 MB, isolated in a
+> private network namespace) is built first; zero-Chromium (~350 MB) is wanted and documented there for later.
+
 1. **Path 1 (client in a Platypus-managed prefix) is still the only shippable
    path.** Ubisoft Connect runs on Linux today under Wine/Proton (official Ubisoft
    Steam Deck login docs exist **[src]**), and every active project converges on

@@ -13,7 +13,9 @@
     "badChecksum": "The download failed its checksum; try again.",
     "unknownVersion": "That runner version is not available.",
     "alreadyInstalled": "{{title}} is already installed.",
-    "offline": "You're offline; connect to list installable runners."
+    "offline": "You're offline; connect to list installable runners.",
+    "noLocalBuild": "{{title}} needs a Proton build installed on this machine. Install one in Runners, then try again.",
+    "unsafeArchive": "The download failed a safety check."
   },
   "noticeFallback": "Platypus couldn't finish that. Try again.",
   "art": {
@@ -43,7 +45,13 @@
     "inUse": "{{client}} is running; stop the game before setting it up.",
     "notSetUp": "{{client}} isn't set up yet; set it up first, then launch the game.",
     "running": "{{client}} is already running.",
-    "busy": "{{client}} is busy ({{action}}); try again once it finishes."
+    "open": "{{client}} is open; quit it (from its tray icon too), then try again.",
+    "busy": "{{client}} is busy ({{action}}); try again once it finishes.",
+    "isolationTool": "{{client}} needs {{tool}} to run its client isolated; install it and try again.",
+    "isolationBlocked": "{{client}} can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does).",
+    "runNeverEnded": "{{client}} stopped its client but never ended {{action}}; try again.",
+    "runPluginStopped": "{{client}} stopped during {{action}}; try again.",
+    "runFailed": "{{client}}'s client didn't start or stopped with an error: {{error}}"
   },
   "cloud": {
     "none": "This game has no cloud saves Platypus can sync.",
@@ -105,7 +113,12 @@
     "notSupported": "{{name}} can't install games."
   },
   "jobs": {
-    "pinnedStale": "{{title}} was queued for a chosen version, which the store can't install now; cancel the job or unpin the game to install the latest."
+    "pinnedStale": "{{title}} was queued for a chosen version, which the store can't install now; cancel the job or unpin the game to install the latest.",
+    "noSpace": "Not enough space in {{dir}}: it needs {{need}}, {{free}} is free.",
+    "sizeCheck": "The size couldn't be checked: {{error}}",
+    "freeSpaceCheck": "The free space couldn't be checked: {{error}}",
+    "pluginCrashed": "The store's plugin crashed {{count}} times.",
+    "pluginStopped": "The store's plugin was stopped before this finished. Check it in Plugins, then try again."
   },
   "lutris": {
     "slug": {
@@ -131,7 +144,10 @@
       "none": "{{name}} has no settings for {{title}}.",
       "unsupported": "{{name}} doesn't offer settings."
     },
-    "unknown": "Unknown plugin {{id}}."
+    "unknown": "Unknown plugin {{id}}.",
+    "allowRoot": "Platypus can't allow the whole filesystem.",
+    "allowHome": "Platypus can't allow your whole home folder; pick the game's folder.",
+    "allowSystemFolder": "Platypus can't launch games from system folders like {{path}}."
   },
   "prefix": {
     "reset": {
@@ -286,6 +302,8 @@
     "acceptFirst": "Accept the terms of {{title}} first: {{terms}}.",
     "changed": "The terms of {{title}} changed; look at them again.",
     "needsLogin": "Log in to the store first: it can't list the terms of {{title}} until you do.",
+    "noJobTerms": "This download isn't waiting for a licence any more.",
+    "unshowable": "The store sent a licence that Platypus can't show.",
     "unreadable": "Couldn't read the terms of {{title}} from the store; retry."
   },
   "verify": {
@@ -321,7 +339,10 @@
     "cloudBusy": "Cloud sync is busy for {{title}}; back up once it finishes.",
     "clientRunning": "Close {{client}} first: it is running and would write the same saves.",
     "queued": "{{title}} already has a save backup queued.",
-    "unknown": "Unknown save backup version."
+    "unknown": "Unknown save backup version.",
+    "nothingRestored": "Nothing was restored: this backup's files are outside the game's current save folders. Add their folder under Save locations, then try again.",
+    "onlySkipped": "Nothing was backed up: the only save file found is a link or can't be read.",
+    "allSkipped": "Nothing was backed up: the {{count}} save files found are links or can't be read."
   },
   "workshop": {
     "unsupported": "{{name}} doesn't offer Workshop items."
@@ -329,5 +350,25 @@
   "theme": {
     "unknown": "There's no theme called {{theme}}.",
     "unusable": "The theme {{theme}} can't be used. Check its warnings in Settings."
+  },
+  "session": {
+    "clientWaiting": "Waiting for {{client}} to start the game",
+    "clientExited": "{{client}} closed before it started the game. Press Play again.",
+    "clientFinished": "{{client}} finished its work but didn’t start the game. Press Play again.",
+    "clientNeverStarted": "{{client}} never started the game. Check its window for an update, a prompt or an error.",
+    "unfollowed": "The {{client}} plugin stopped, so Platypus can’t tell when the game ends. Press Stop once you’ve quit it.",
+    "clientUpdating": "{{client}} is updating",
+    "clientShaders": "{{client}} is compiling shaders",
+    "clientDownloading": "{{client}} is downloading",
+    "clientValidating": "{{client}} is checking the game's files",
+    "clientLaunching": "{{client}} is starting the game",
+    "clientSignin": "{{client}} is waiting for you"
+  },
+  "launch": {
+    "asked": "Asked {{client}} to start {{title}}",
+    "started": "Started {{title}} (PID {{pid}})",
+    "cloudOffline": "cloud saves not checked: offline",
+    "cloudSkipped": "cloud saves not synced",
+    "cloudChoice": "Waiting for your choice about {{title}}'s cloud saves"
   }
 }
