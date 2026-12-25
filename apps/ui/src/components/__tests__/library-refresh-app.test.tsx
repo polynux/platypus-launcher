@@ -38,7 +38,7 @@ vi.mock('../../effect/runtime', () => {
       get: (_t, k: string) => (...a: never[]) => Effect.tryPromise({ try: async () => api[k]?.(...a), catch: (e) => e as Error }),
     }),
     onJobs: () => () => {}, onLibrary: () => () => {}, onLibraryPartial: (cb: (lib: unknown) => void) => { core.partial = cb; return () => {}; },
-    onPlaytime: () => () => {}, onActivity: () => () => {}, onSession: () => () => {},
+    onPlaytime: () => () => {}, onNotice: () => () => {}, onActivity: () => () => {}, onSession: () => () => {},
     onSocial: () => () => {}, onChat: () => () => {}, onCloud: () => () => {}, onFamily: () => () => {},
   };
 });
