@@ -99,6 +99,8 @@ type Decision struct {
 	Proceed bool
 	Prompt  string
 	Message string
+	Reason  types.CloudReason
+	Detail  string
 	Status  *types.CloudStatus
 	// Sync: the launch is followed by a post-exit push. Call Launching before
 	// starting the game.
@@ -284,7 +286,7 @@ func (c *Orchestrator) Check(ctx context.Context, g Game, cc types.CloudContext)
 	st, err := c.status(ctx, g, cc)
 	if err != nil {
 		st = types.CloudStatus{State: types.CloudStateError, CheckedAt: time.Now().Unix(),
-			Message: "Cloud saves couldn't be checked right now.", Detail: err.Error()}
+			Message: "Cloud saves couldn't be checked right now.", Reason: types.CloudReasonCheckFailed, Detail: err.Error()}
 		c.remember(g.ID, st)
 	}
 	c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvStatus, Status: &st})

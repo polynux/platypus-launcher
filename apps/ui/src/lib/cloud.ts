@@ -1,4 +1,4 @@
-import type { CloudEvent, CloudMode, CloudState, CloudStatus } from '../types';
+import type { CloudEvent, CloudMode, CloudState, CloudStatus, CloudReason } from '../types';
 import { formatBytes } from './games';
 import { currentLocale } from './format';
 import i18n from './i18n';
@@ -97,6 +97,27 @@ export function agoLabel(unixSeconds: number, nowMs = Date.now()): string {
   return whenLabel(unixSeconds);
 }
 
+/** Platypus's own sentence for a cloud event or status, in the UI language. The
+ *  plugin's words win where it gave some; without a reason the message is the
+ *  plugin's too. */
+export function cloudText(e: { reason?: string; detail?: string; message?: string; client?: string }): string {
+  const client = e.client || i18n.t('cloud:reason.someClient');
+  switch (e.reason as CloudReason | undefined) {
+    case 'busy': return i18n.t('cloud:reason.busy');
+    case 'canceled': return i18n.t('cloud:reason.canceled');
+    // The detail is a developer string here and for the other failures.
+    case 'check-failed': return i18n.t('cloud:reason.checkFailed');
+    case 'pull-failed': return i18n.t('cloud:reason.pullFailed');
+    case 'unreachable': return e.detail || i18n.t('cloud:reason.unreachable');
+    case 'client-running': return i18n.t('cloud:reason.clientRunning', { client });
+    case 'client-syncs': return i18n.t('cloud:reason.clientSyncs', { client });
+    case 'not-uploaded': return e.detail || i18n.t('cloud:reason.notUploaded');
+    case 'files-changing': return i18n.t('cloud:reason.filesChanging');
+    case 'upload-failed': return i18n.t('cloud:reason.uploadFailed');
+    default: return e.message ?? '';
+  }
+}
+
 export interface CloudNotice {
   toast?: { msg: string; kind: 'ok' | 'err' | 'busy' };
   activity?: { detail: string; meta?: string };
@@ -107,15 +128,23 @@ export interface CloudNotice {
 export function cloudNotice(e: CloudEvent, title: string): CloudNotice | null {
   switch (e.kind) {
     case 'pushed': {
-      const msg = e.message ?? i18n.t('cloud:notice.uploaded');
+      const msg = e.done ? i18n.t('cloud:notice.uploadedFiles', { count: e.done }) : i18n.t('cloud:notice.uploaded');
       return { toast: { msg: `${msg} · ${title}`, kind: 'ok' }, activity: { detail: `${msg} · ${title}`, meta: 'cloud' } };
     }
-    case 'status':
-      return e.message ? { toast: { msg: `${e.message} · ${title}`, kind: 'ok' }, activity: { detail: `${e.message} · ${title}`, meta: 'cloud' } } : null;
-    case 'failed':
-      return { toast: { msg: e.message ?? i18n.t('cloud:notice.failed', { title }), kind: 'err' }, activity: { detail: i18n.t('cloud:notice.failedDetail', { title }), meta: plainError(e.message, i18n.t('cloud:notice.openGame')) } };
-    case 'skipped':
-      return { toast: { msg: e.message ?? i18n.t('cloud:notice.skipped', { title }), kind: 'busy' }, activity: { detail: i18n.t('cloud:notice.skippedDetail', { title }), meta: e.message?.slice(0, 80) } };
+    case 'status': {
+      if (!e.done) return null;
+      const msg = i18n.t('cloud:notice.downloadedFiles', { count: e.done });
+      return { toast: { msg: `${msg} · ${title}`, kind: 'ok' }, activity: { detail: `${msg} · ${title}`, meta: 'cloud' } };
+    }
+    case 'failed': {
+      const why = cloudText(e);
+      const msg = e.status?.state === 'conflict' ? i18n.t('cloud:notice.conflictFound', { title }) : i18n.t('cloud:notice.uploadFailed', { title, why });
+      return { toast: { msg, kind: 'err' }, activity: { detail: i18n.t('cloud:notice.failedDetail', { title }), meta: plainError(why, i18n.t('cloud:notice.openGame')) } };
+    }
+    case 'skipped': {
+      const why = cloudText(e);
+      return { toast: { msg: i18n.t('cloud:notice.skippedWhy', { title, why }), kind: 'busy' }, activity: { detail: i18n.t('cloud:notice.skippedDetail', { title }), meta: why.slice(0, 80) } };
+    }
     case 'canceled':
       return { toast: { msg: i18n.t('cloud:notice.canceled'), kind: 'busy' }, activity: { detail: `${i18n.t('cloud:notice.canceled')} · ${title}` } };
     case 'prompt':

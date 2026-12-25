@@ -309,21 +309,32 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     const g = game();
     page(g);
     await screen.findByText('Saves not checked');
-    emitCloud(g.id, { kind: 'progress', job_id: 'j1', phase: 'download', done: 3, total: 12 });
+    emitCloud(g.id, { kind: 'progress', phase: 'download', done: 3, total: 12 });
     expect(screen.getByRole('status')).toHaveTextContent('Downloading saves3/12');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel cloud sync' }));
     expect(cloudState.cancel).toHaveBeenCalledWith(g.id);
     emitCloud(g.id, { kind: 'canceled' });
     expect(await screen.findByText('Saves not checked')).toBeInTheDocument();
-    // A plugin slow to stop still reports on the canceled job.
-    emitCloud(g.id, { kind: 'progress', job_id: 'j1', phase: 'download', done: 4, total: 12 });
-    expect(screen.queryByText(/Downloading saves/)).toBeNull();
-    emitCloud(g.id, { kind: 'progress', job_id: 'j2', phase: 'upload', done: 0, total: 1 });
-    expect(screen.getByRole('status')).toHaveTextContent(/^Uploading saves$/);
-    // A canceled upload stays owed, and comes back under the same job id.
-    emitCloud(g.id, { kind: 'canceled' });
-    emitCloud(g.id, { kind: 'progress', job_id: 'j2', phase: 'upload', done: 0, total: 1 });
-    expect(screen.getByRole('status')).toHaveTextContent(/^Uploading saves$/);
+  });
+
+  it('clears a progress line whose sync ended without another event', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const g = game();
+      page(g);
+      await screen.findByText('Saves not checked');
+      emitCloud(g.id, { kind: 'canceled' });
+      // A plugin slow to stop still reports, and the core holds the game for it.
+      cloudState.busy = 'pull';
+      emitCloud(g.id, { kind: 'progress', phase: 'download', done: 4, total: 12 });
+      await act(() => vi.advanceTimersByTimeAsync(4100));
+      expect(screen.getByRole('status')).toHaveTextContent('Downloading saves4/12');
+      cloudState.busy = '';
+      await act(() => vi.advanceTimersByTimeAsync(2100));
+      expect(screen.queryByText('Downloading saves')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the running sync in the strip and the Saves tab even with a known conflict', async () => {
@@ -333,7 +344,7 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     expect(await screen.findByRole('button', { name: 'Save conflict, resolve' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Saves/ }));
     await screen.findByRole('button', { name: 'Choose which saves to keep…' });
-    emitCloud(g.id, { kind: 'progress', job_id: 'j1', phase: 'download', done: 1, total: 2 });
+    emitCloud(g.id, { kind: 'progress', phase: 'download', done: 1, total: 2 });
     expect(screen.getAllByText('Downloading saves')).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: 'Cancel cloud sync' })).toHaveLength(2);
     emitCloud(g.id, { kind: 'status' });
@@ -342,7 +353,7 @@ describe('/22 hero, tabs and side (issue #137)', () => {
 
   it("never shows another game's sync", async () => {
     const seen: (string | undefined)[] = [];
-    const Probe = ({ id }: { id: string }) => { const p = useCloudProgress(id); seen.push(p && `${id}:${p.done}`); return null; };
+    const Probe = ({ id }: { id: string }) => { const p = useCloudProgress({ id } as Game); seen.push(p && `${id}:${p.done}`); return null; };
     const { rerender } = render(<Probe id="a" />);
     emitCloud('a', { kind: 'progress', phase: 'download', done: 3, total: 12 });
     rerender(<Probe id="b" />);

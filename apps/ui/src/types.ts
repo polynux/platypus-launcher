@@ -254,12 +254,21 @@ export type CloudSettings = gen.CloudSettings;
 
 export type CloudPrompt = 'conflict' | 'offline' | 'client-running';
 
+/** The core's types.CloudReason. */
+export type CloudReason =
+  | 'busy' | 'canceled' | 'check-failed' | 'pull-failed' | 'unreachable'
+  | 'client-running' | 'client-syncs' | 'not-uploaded' | 'files-changing' | 'upload-failed';
+
 /** The "cloud" core event. */
 export interface CloudEvent {
   game_id: string;
   kind: 'progress' | 'status' | 'prompt' | 'pushed' | 'skipped' | 'failed' | 'canceled';
   prompt?: CloudPrompt;
   message?: string;
+  /** Which of Platypus's own sentences this is; the UI says it in the user's language (lib/cloud). */
+  reason?: CloudReason;
+  /** What the plugin or the transport said about the reason. */
+  detail?: string;
   status?: CloudStatus;
   job_id?: string;
   phase?: 'check' | 'download' | 'upload';

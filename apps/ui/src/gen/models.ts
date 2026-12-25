@@ -221,6 +221,8 @@ export namespace types {
     skipped?: string;
   }
 
+  export type CloudReason = string;
+
   export interface CloudSettings {
     plugins: Record<string, string>;
     games: Record<string, string>;
@@ -229,6 +231,7 @@ export namespace types {
   export interface CloudStatus {
     state: string;
     message?: string;
+    reason?: types.CloudReason;
     detail?: string;
     counts: types.CloudCounts;
     conflicts?: types.CloudConflict[];

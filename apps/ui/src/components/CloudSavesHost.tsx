@@ -7,7 +7,7 @@ import { Button } from './ds/button';
 import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
 import { LauncherApi, onCloud } from '../effect/runtime';
-import { cloudNotice } from '../lib/cloud';
+import { cloudNotice, cloudText } from '../lib/cloud';
 import { coreErrMsg, noticeText } from '../lib/coreError';
 
 type Notify = (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
@@ -57,7 +57,7 @@ export function CloudSavesHost({
         if (n?.activity && !loggedByCore) logRef.current({ type: 'cloud', game: e.game_id, ...n.activity });
         // Keyed by id: a prompt is never dropped because the library lacks its game.
         if (e.kind === 'prompt' && e.prompt) {
-          setPending({ gameId: e.game_id, title, kind: e.prompt, message: e.message ?? '', status: e.status, client: e.client });
+          setPending({ gameId: e.game_id, title, kind: e.prompt, message: cloudText(e), status: e.status, client: e.client });
         }
       }),
     [],
@@ -108,7 +108,7 @@ export function CloudSavesHost({
   }
 
   if (pending.kind === 'client-running') {
-    const name = pending.client || 'the store client';
+    const name = pending.client || t('cloud:reason.someClient');
     return (
       <Modal label={t('cloud:host.clientLabel')} onClose={close}>
         <div className="-m-7">
@@ -117,7 +117,7 @@ export function CloudSavesHost({
           <ModalFoot>
             <Button variant="ghost" onClick={close}>{t('common:cancel')}</Button>
             <Button variant="neutral" onClick={() => run(LauncherApi.launchGameAnyway(game, 'client-running'))}>{t('cloud:host.launchWithoutSync')}</Button>
-            <Button variant="primary" onClick={() => run(LauncherApi.launchGameViaClient(game))}>{t('cloud:panel.launchVia', { name })}</Button>
+            <Button variant="primary" onClick={() => run(LauncherApi.launchGameViaClient(game))}>{pending.client ? t('cloud:panel.launchVia', { name }) : t('cloud:host.launchViaClient')}</Button>
           </ModalFoot>
         </div>
       </Modal>

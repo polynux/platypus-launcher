@@ -175,8 +175,7 @@ describe('Cloud saves row: working', () => {
     render(<CloudSavesPanel game={g} plugin={plugin()} />);
     await screen.findByTestId('cloud-state');
     emit({ game_id: g.id, kind: 'progress', phase: 'download', done: 1, total: 4 });
-    expect(await screen.findByRole('status')).toHaveTextContent('download · 1/4');
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+    expect(await screen.findByRole('status')).toHaveTextContent('Downloading saves1/4');
     expect(screen.getByRole('button', { name: /check now/i })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /cancel cloud sync/i }));
     expect(h.api.cancelCloudSync).toHaveBeenCalledWith(g.id);
@@ -189,6 +188,44 @@ describe('Cloud saves row: working', () => {
     await screen.findByTestId('cloud-state');
     emit({ game_id: 'p.echo.other', kind: 'progress', phase: 'upload', done: 1, total: 2 });
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('Cloud saves: sentences of Platypus itself come from the catalogs', () => {
+  it('in the panel', async () => {
+    h.api.getCloudInfo = ok(info({ status: status({ state: 'error', reason: 'check-failed', message: 'FROM CORE', counts: counts({ same: 0 }) }) }));
+    render(<CloudSavesPanel game={fresh()} plugin={plugin()} />);
+    expect(await screen.findByTestId('cloud-message')).toHaveTextContent("Cloud saves couldn't be checked right now.");
+  });
+
+  it('in the launch dialog', async () => {
+    render(<CloudSavesHost games={[game()]} onNotify={vi.fn()} onLog={vi.fn()} />);
+    emit({ kind: 'prompt', prompt: 'offline', reason: 'canceled', message: 'FROM CORE' });
+    expect(await screen.findByText(/The save sync was canceled/)).toBeInTheDocument();
+    expect(screen.queryByText(/FROM CORE/)).toBeNull();
+  });
+});
+
+it('names an unnamed store client in words, in the dialog and its button', async () => {
+  render(<CloudSavesHost games={[game()]} onNotify={vi.fn()} onLog={vi.fn()} />);
+  emit({ kind: 'prompt', prompt: 'client-running', reason: 'client-running', message: 'FROM CORE' });
+  expect(await screen.findByText("The store's client is running")).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: "Launch through the store's client" })).toBeInTheDocument();
+});
+
+describe('Cloud saves row: a sync that ends without an event', () => {
+  it('stops showing it once the core frees the game', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      h.api.getCloudInfo = ok(info({ busy: 'pull' }));
+      render(<CloudSavesPanel game={fresh()} plugin={plugin()} />);
+      expect(await screen.findByRole('status')).toHaveTextContent('Syncing saves');
+      h.api.getCloudInfo = ok(info());
+      await act(() => vi.advanceTimersByTimeAsync(2100));
+      expect(screen.queryByRole('status')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -338,8 +375,8 @@ describe('CloudSavesHost', () => {
 
   it('toasts a finished push without a session-only row (the core feed logs it, A10)', () => {
     const { onNotify, onLog } = setup();
-    emit({ kind: 'pushed', message: 'Saved 2 files to the cloud' });
-    expect(onNotify).toHaveBeenCalledWith('Saved 2 files to the cloud · Echo Tiny', 'ok');
+    emit({ kind: 'pushed', message: 'Saved 2 files to the cloud', done: 2 });
+    expect(onNotify).toHaveBeenCalledWith('2 save files uploaded · Echo Tiny', 'ok');
     expect(onLog).not.toHaveBeenCalled();
   });
 

@@ -477,7 +477,7 @@ function StoreSwitch({ d }: { d: GameTabsData }) {
 function SaveState({ d }: { d: GameTabsData }) {
   const { t } = useTranslation('game');
   const { info, refresh } = useStripCloud(d.game);
-  const progress = useCloudProgress(d.game.id);
+  const progress = useCloudProgress(d.game);
   const [resolving, setResolving] = useState(false);
   const st = info?.status ?? null;
   const conflicted = st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0;
@@ -1330,7 +1330,7 @@ export function CloudSlimRow({ game, plain, action, syncControl = 'select' }: { 
 
   const st = info?.status ?? null;
   const chip = st ? stateChip(st.state) : null;
-  const progress = useCloudProgress(game.id);
+  const progress = useCloudProgress(game);
   const syncing = !!info?.busy || !!progress;
   const when = st?.checkedAt ? agoLabel(st.checkedAt) : '';
   const conflicted = st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0;
@@ -1340,8 +1340,9 @@ export function CloudSlimRow({ game, plain, action, syncControl = 'select' }: { 
   const resolved: CloudMode = info ? (info.game_mode ? asCloudMode(info.game_mode) : asCloudMode(info.plugin_mode ?? 'ask')) : 'ask';
 
   return (
-    <div className="flex items-center gap-[18px] border-t border-hairline px-6 py-3.5">
-      <div className="grid min-w-0 flex-1 gap-0.5 text-[13px]">
+    <div className="flex flex-wrap items-center gap-x-[18px] gap-y-2 border-t border-hairline px-6 py-3.5">
+      {/* The state keeps its width: in the narrow drawer the controls wrap below it. */}
+      <div className="grid min-w-[240px] flex-1 gap-0.5 text-[13px]">
         {syncControl === 'segmented' && <span className="font-semibold text-text">{t('cloud:panel.syncLabel')}</span>}
         {syncing && !(conflicted && resolving) ? (
           <CloudSyncProgress gameId={game.id} progress={progress} onRefresh={refresh} onError={setError} />

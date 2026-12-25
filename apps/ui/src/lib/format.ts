@@ -93,9 +93,9 @@ export function formatRelativeAge(ts: number, now: number = Date.now()): string 
   // Rounded before the limits: 59 min 40 s is "1 h", not "60 min".
   const m = Math.round(ms / 60e3);
   if (m < 60) return i18n.t('game:timeAgo.minutes', { count: m });
-  const h = Math.round(ms / 3600e3);
-  if (h < 24) return i18n.t('game:timeAgo.hours', { count: h });
   const d = ms / 86400e3;
+  // Under a full day it may still be the same date, so never "yesterday".
+  if (d < 1) return i18n.t('game:timeAgo.hours', { count: Math.min(23, Math.round(ms / 3600e3)) });
   if (d < 2) return i18n.t('game:timeAgo.yesterday');
   if (d < 30) return i18n.t('game:timeAgo.days', { count: Math.round(d) });
   if (d < 365) return i18n.t('game:timeAgo.months', { count: Math.round(d / 30) });

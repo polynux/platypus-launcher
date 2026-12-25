@@ -142,6 +142,23 @@ func (e *events) emit(ev types.CloudEvent) {
 	e.mu.Unlock()
 }
 
+// wantReasons fails for an event whose text is Platypus's own but has no
+// reason: the UI could only show it in English.
+func (e *events) wantReasons(t *testing.T) {
+	t.Helper()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, ev := range e.list {
+		conflict := ev.Prompt == types.CloudPromptConflict || (ev.Status != nil && ev.Status.State == types.CloudStateConflict)
+		switch ev.Kind {
+		case types.CloudEvPrompt, types.CloudEvSkipped, types.CloudEvFailed:
+			if ev.Reason == "" && !conflict {
+				t.Errorf("%s event without a reason: %q", ev.Kind, ev.Message)
+			}
+		}
+	}
+}
+
 func (e *events) kinds() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -180,7 +197,7 @@ func newRig(t *testing.T, set fakeSettings) *rig {
 	t.Helper()
 	r := &rig{be: newBackend(), ev: &events{}, state: filepath.Join(t.TempDir(), "cloud.json")}
 	r.o = r.build(set)
-	t.Cleanup(func() { r.o.Shutdown(time.Second) })
+	t.Cleanup(func() { r.o.Shutdown(time.Second); r.ev.wantReasons(t) })
 	return r
 }
 
@@ -311,7 +328,8 @@ func TestAnUnreachableStoreAsksForConfirmation(t *testing.T) {
 		r := newRig(t, fakeSettings{})
 		r.be.answer("cloud.status", status(state, types.CloudCounts{}, func(s *types.CloudStatus) { s.Message = "no route to the store" }))
 		d := r.o.BeforeLaunch(context.Background(), game, cctx, false)
-		if d.Proceed || d.Prompt != types.CloudPromptOffline || d.Message != "no route to the store" {
+		if d.Proceed || d.Prompt != types.CloudPromptOffline || d.Message != "no route to the store" ||
+			d.Reason != types.CloudReasonUnreachable || d.Detail != "no route to the store" {
 			t.Fatalf("%s: %+v", state, d)
 		}
 		// "Launch anyway" lets exactly one launch through.
@@ -379,11 +397,60 @@ func TestAPluginErrorKeepsTheRawReasonOutOfTheMessage(t *testing.T) {
 	}
 }
 
+func TestAPluginCannotSetAReason(t *testing.T) {
+	st := types.CloudStatus{State: types.CloudStateOffline, Message: "from the plugin", Reason: types.CloudReasonBusy}
+	st.Normalize()
+	if st.Reason != "" || st.Message != "from the plugin" {
+		t.Fatalf("%+v", st)
+	}
+}
+
 func TestAnUnknownStateIsAnError(t *testing.T) {
 	r := newRig(t, fakeSettings{})
 	r.be.answer("cloud.status", map[string]any{"state": "wobbly"})
-	if d := r.o.BeforeLaunch(context.Background(), game, cctx, false); d.Proceed || d.Prompt != types.CloudPromptOffline {
+	d := r.o.BeforeLaunch(context.Background(), game, cctx, false)
+	if d.Proceed || d.Prompt != types.CloudPromptOffline || d.Reason != types.CloudReasonCheckFailed || !strings.Contains(d.Detail, "wobbly") {
 		t.Fatalf("%+v", d)
+	}
+}
+
+// Each way a sync can fail says what failed, not just that something did.
+func TestAFailureNamesTheStepThatFailed(t *testing.T) {
+	boom := func(context.Context, map[string]any) (any, error) { return nil, errors.New("boom") }
+	pull := status(types.CloudStatePending, types.CloudCounts{Download: 1})
+	push := status(types.CloudStatePending, types.CloudCounts{Upload: 1})
+	n := 0
+	changing := func(context.Context, map[string]any) (any, error) {
+		n++
+		return status(types.CloudStatePending, types.CloudCounts{Upload: 1}, func(s *types.CloudStatus) { s.Stamp = string(rune('a' + n)) }), nil
+	}
+	for _, c := range []struct {
+		name   string
+		setup  func(*fakeBackend)
+		before bool
+		want   types.CloudReason
+	}{
+		{"check before", func(b *fakeBackend) { b.handlers["cloud.status"] = boom }, true, types.CloudReasonCheckFailed},
+		{"pull", func(b *fakeBackend) { b.answer("cloud.status", pull); b.handlers["cloud.pull"] = boom }, true, types.CloudReasonPullFailed},
+		{"check after", func(b *fakeBackend) { b.handlers["cloud.status"] = boom }, false, types.CloudReasonCheckFailed},
+		{"files", func(b *fakeBackend) { b.handlers["cloud.status"] = changing }, false, types.CloudReasonFilesChanging},
+		{"push", func(b *fakeBackend) { b.answer("cloud.status", push); b.handlers["cloud.push"] = boom }, false, types.CloudReasonUploadFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, fakeSettings{})
+			c.setup(r.be)
+			if c.before {
+				if d := r.o.BeforeLaunch(context.Background(), game, cctx, false); d.Reason != c.want {
+					t.Fatalf("%+v", d)
+				}
+				return
+			}
+			r.o.Exited(game.ID, r.o.Launching(game, cctx), false)
+			r.o.Wait()
+			if ev := r.ev.find(types.CloudEvFailed); ev == nil || ev.Reason != c.want {
+				t.Fatalf("%+v", ev)
+			}
+		})
 	}
 }
 
@@ -540,7 +607,7 @@ func TestAPushThatUploadsNothingIsSkipped(t *testing.T) {
 		t.Fatalf("calls %v, want two readings then the push", got)
 	}
 	ev := r.ev.find(types.CloudEvSkipped)
-	if ev == nil || ev.Message != "Not uploaded: Uploading saves isn't enabled yet." || ev.Status == nil {
+	if ev == nil || ev.Reason != types.CloudReasonNotUploaded || ev.Detail != "Uploading saves isn't enabled yet." || ev.Status == nil {
 		t.Fatalf("no skipped event: %v %+v", r.ev.kinds(), ev)
 	}
 	if len(r.o.PendingPushes()) != 0 {
