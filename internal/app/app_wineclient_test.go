@@ -3,7 +3,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,18 +12,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"platypus/internal/apperr"
-	"platypus/internal/dataplug"
 	"platypus/internal/jobs"
-	"platypus/internal/ledger"
-	"platypus/internal/plugins"
 	"platypus/internal/session"
-	"platypus/internal/settings"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -35,135 +29,12 @@ const wineClientManifest = `{"id":"echo","name":"Echo","version":"1.0.0","manife
 	"protocol":{"versions":["1.0","1.1","1.2","1.3","1.4","1.5","1.6","1.7","1.8","1.9","1.10","1.11","1.12","1.13","1.14","1.15","1.16","1.17","1.18","1.19","1.20"]},"store":"echo","exec":"bin/platypus-echo-app",
 	"capabilities":["library","install","launch","auth","discard"]}`
 
-const fakeRunnerManifest = `{"id":"runner","name":"Fake runner","version":"1.0.0","manifestVersion":1,
-	"protocol":{"versions":["1.17"],"transport":"jsonrpc-stdio"},
-	"exec":"bin/platypus-fake-runner","capabilities":["runner"]}`
-
-var (
-	fakeRunnerOnce sync.Once
-	fakeRunnerBin  string
-	fakeRunnerErr  error
-)
-
-// sharedFakeRunnerBinary builds the fake runner once per test run (like the
-// shared echo binary).
-func sharedFakeRunnerBinary(t *testing.T) string {
-	t.Helper()
-	fakeRunnerOnce.Do(func() {
-		fakeRunnerBin = filepath.Join(sharedBinDir, "platypus-fake-runner")
-		cmd := exec.Command("go", "build", "-o", fakeRunnerBin, "platypus/internal/app/testdata/fakerunner")
-		env := os.Environ()
-		for i, kv := range env {
-			switch {
-			case len(kv) > 5 && kv[:5] == "HOME=":
-				env[i] = "HOME=" + realHome
-			case len(kv) > 8 && kv[:8] == "GOCACHE=":
-				env[i] = "GOCACHE=" + realGoCache
-			case len(kv) > 11 && kv[:11] == "GOMODCACHE=":
-				env[i] = "GOMODCACHE=" + realModCache
-			}
-		}
-		cmd.Env = env
-		if out, err := cmd.CombinedOutput(); err != nil {
-			fakeRunnerErr = errors.New(string(out) + ": " + err.Error())
-		}
-	})
-	if fakeRunnerErr != nil {
-		t.Fatalf("build fake runner: %v", fakeRunnerErr)
-	}
-	return fakeRunnerBin
-}
-
-func installFakeRunner(t *testing.T, pluginsDir string) {
-	t.Helper()
-	dir := filepath.Join(pluginsDir, "runner")
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	bin, err := os.ReadFile(sharedFakeRunnerBinary(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "platypus-fake-runner"), bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(fakeRunnerManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // wineClientEnv is fixturesApp with a 1.20 echo plugin and the fake runner:
 // installs and launches of the fake wine game run through them. env adds
 // extra plugin environment (ECHO_SETUP_CONFIRM, ECHO_INSTALLER_SLEEP).
 func wineClientEnv(t *testing.T, env map[string]string) *fixturesEnv {
-	return wineClientEnvWith(t, env, wineClientManifest)
-}
-
-// wineClientEnvWith is wineClientEnv with the echo manifest given, so the
-// clientRun tests (protocol 1.23) run the same setup under a newer manifest.
-func wineClientEnvWith(t *testing.T, env map[string]string, manifest string) *fixturesEnv {
 	t.Helper()
-	root := t.TempDir()
-	st, err := settings.OpenWithHome(filepath.Join(root, "settings.json"), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.SetGamesFolder(filepath.Join(root, "Games")); err != nil {
-		t.Fatal(err)
-	}
-	events := make(chan types.SessionEvent, 64)
-	a := &App{settings: st, ctx: context.Background(), optHome: root, data: dataplug.NewRegistry()}
-	if a.ledger, err = ledger.Open(filepath.Join(root, "install-history.json")); err != nil {
-		t.Fatal(err)
-	}
-	pluginsDir := filepath.Join(root, "plugins")
-	merged := map[string]string{"ECHO_STEP_MS": "2", "FAKE_RUNNER_RECORD": filepath.Join(root, "runner-record.jsonl")}
-	for k, v := range env {
-		merged[k] = v
-	}
-	a.plugins = plugins.NewManager(plugins.Options{
-		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: st,
-		Home: root, Env: merged,
-		OnNotify: a.pluginNotify,
-		OnExit:   func(id string, _ error) { a.failClientRuns(id) },
-	})
-	t.Cleanup(a.plugins.Shutdown)
-	installEchoApp(t, pluginsDir)
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	installFakeRunner(t, pluginsDir)
-	if _, err := a.plugins.Discover(); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.plugins.Approve("echo"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.plugins.Approve("runner"); err != nil {
-		t.Fatal(err)
-	}
-	a.jobs, err = jobs.Open(filepath.Join(root, "jobs.json"), jobBackend{a}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.jobs.SetOnInstalled(a.recordInstall)
-	a.jobs.SetOnFinished(a.jobFinished)
-	a.jobs.SetWaits(a.jobWaits)
-	runCtx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); a.jobs.Run(runCtx) }()
-	t.Cleanup(func() { cancel(); <-done })
-	a.sessions = session.NewTracker(func(e types.SessionEvent) {
-		events <- e
-		a.playSession(e)
-	})
-	a.sessions.SetLogDir(filepath.Join(root, "logs"))
-	a.stores = stores.NewRegistry(a.pluginStores)
-	if err := a.plugins.Call(context.Background(), "echo", "auth.complete",
-		map[string]any{"fields": map[string]string{"code": "letmein"}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	return &fixturesEnv{a: a, events: events, root: root}
+	return fixturesAppWith(t, env, wineClientManifest, true)
 }
 
 func wineGame() types.Game {

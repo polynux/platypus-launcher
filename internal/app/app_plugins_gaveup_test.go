@@ -10,6 +10,7 @@ import (
 
 	"platypus/internal/plugins"
 	"platypus/internal/settings"
+	"platypus/internal/testenv"
 )
 
 // CORE-10 UI wiring: the Plugins view offers a Retry action only for plugins
@@ -17,13 +18,13 @@ import (
 // payload the view lists (ListStorePlugins → StorePlugin.GaveUp).
 
 // installEchoApp installs a minimal echo-like plugin: the shared binary
-// (built once per run, see sharedEchoBinary) plus a manifest, mirroring
+// (built once per run) plus a manifest, mirroring
 // internal/plugins' test helper but at app level.
 func installEchoApp(t *testing.T, pluginsDir string) {
 	t.Helper()
 	dir := filepath.Join(pluginsDir, "echo")
 	mustDir(t, filepath.Join(dir, "bin"))
-	mustWrite(t, filepath.Join(dir, "bin/platypus-echo-app"), mustRead(t, sharedEchoBinary(t)), 0o755)
+	mustWrite(t, filepath.Join(dir, "bin/platypus-echo-app"), mustRead(t, testenv.Build(t, "platypus/plugins/echo")), 0o755)
 	manifest := `{"id":"echo","name":"Echo","version":"1.0.0","api":1,"store":"echo","exec":"bin/platypus-echo-app"}`
 	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
 }

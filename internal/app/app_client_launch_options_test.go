@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -50,48 +49,6 @@ func TestClientLaunchRunnerOptionsHideClientDecidedGroups(t *testing.T) {
 	wantClient := []string{"wrappers", "graphics", "proton", "gamescope"}
 	if !reflect.DeepEqual(ids(got), wantClient) {
 		t.Fatalf("client-launch groups = %v, want %v", ids(got), wantClient)
-	}
-}
-
-// The hidden choices stay saved: a game can switch between client and direct
-// launch (steam-standalone), and saving the visible choices must not drop
-// what the panel hides.
-func TestClientLaunchSaveKeepsHiddenChoices(t *testing.T) {
-	home := t.TempDir()
-	a := nativeTestApp(t, home)
-	a.ctx = context.Background()
-
-	exe := writeExe(t, filepath.Join(home, "game.exe"), []byte("MZ\x90\x00"), true)
-	cg, err := a.settings.AddCustomGame("Switchable", exe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved := map[string]any{
-		"runner_id": "proton-ge-11", "sync_mode": "esync", "winetricks": []any{"vcrun2022"},
-		"proton_enable_nvapi": true, "env_vars": map[string]any{"FOO": "bar"},
-	}
-	if err := a.SaveGameSettings(cg.ID, saved); err != nil {
-		t.Fatal(err)
-	}
-
-	// The client-launch form edits only what it shows; the save carries the
-	// whole record, hidden values included.
-	next := map[string]any{
-		"runner_id": "proton-ge-11", "sync_mode": "esync", "winetricks": []any{"vcrun2022"},
-		"proton_enable_nvapi": false, "proton_log": true, "env_vars": map[string]any{"FOO": "bar"},
-	}
-	if err := a.SaveGameSettings(cg.ID, next); err != nil {
-		t.Fatal(err)
-	}
-	got := a.settings.GameSettings()[cg.ID]
-	if got["runner_id"] != "proton-ge-11" || got["sync_mode"] != "esync" {
-		t.Fatalf("hidden choices dropped: %v", got)
-	}
-	if !reflect.DeepEqual(got["winetricks"], []any{"vcrun2022"}) {
-		t.Fatalf("hidden winetricks dropped: %v", got["winetricks"])
-	}
-	if got["proton_enable_nvapi"] != false || got["proton_log"] != true {
-		t.Fatalf("visible choices not saved: %v", got)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"platypus/internal/jsonrpc"
 	"platypus/internal/plugins"
 	"platypus/internal/settings"
+	"platypus/internal/testenv"
 	"platypus/internal/types"
 )
 
@@ -67,9 +68,7 @@ func newEchoEnv(t *testing.T) *echoEnv {
 	if err := os.MkdirAll(filepath.Join(pluginDir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The binary is built once per run: per-test builds cost ~0.5 s each
-	// even warm (issue #40).
-	bin, err := os.ReadFile(sharedEchoBinary(t))
+	bin, err := os.ReadFile(testenv.Build(t, "platypus/plugins/echo"))
 	if err != nil {
 		t.Fatal(err)
 	}

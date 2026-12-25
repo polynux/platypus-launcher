@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -19,9 +20,6 @@ func TestSeededLibraryIsDeterministic(t *testing.T) {
 
 	var played, unplayed, withStatus, native int
 	for _, e := range first {
-		if e["installed"] == true {
-			// installed pattern is ECHO_GAMES's own (every fourth).
-		}
 		if lp, _ := e["lastPlayed"].(int64); lp > 0 {
 			played++
 		} else {
@@ -98,6 +96,12 @@ func TestSeededLibraryIsDeterministic(t *testing.T) {
 	}
 	if d1["releaseDate"] == nil || d1["platforms"] == nil {
 		t.Fatalf("seeded details miss facts: %+v", d1)
+	}
+	// Most, not all, name their Steam game, which compat facts are keyed on.
+	if !slices.ContainsFunc([]string{"bulk-0001", "bulk-0002", "bulk-0003", "bulk-0004"}, func(id string) bool {
+		return seededBulkDetails(id)["steamAppId"] != nil
+	}) {
+		t.Fatal("no seeded game names its Steam game")
 	}
 }
 

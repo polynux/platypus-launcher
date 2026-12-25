@@ -43,7 +43,7 @@ func isolationEnv(t *testing.T, manifest string, env map[string]string, check er
 	for k, v := range env {
 		merged[k] = v
 	}
-	e := wineClientEnvWith(t, merged, manifest)
+	e := fixturesAppWith(t, merged, manifest, true)
 	e.a.isolationCheck = func() error {
 		checks.Add(1)
 		return check
@@ -585,7 +585,7 @@ func TestIsolatedOpenStopWaitsForTheHelper(t *testing.T) {
 // An install while the client is open from its card says so, not that a
 // game runs.
 func TestClientRunWhileTheClientIsOpen(t *testing.T) {
-	e := wineClientEnvWith(t, map[string]string{"ECHO_CLIENT_RUN": "1"}, wineClientIsolationManifest)
+	e := fixturesAppWith(t, map[string]string{"ECHO_CLIENT_RUN": "1"}, wineClientIsolationManifest, true)
 	setupEchoClient(t, e)
 	if _, err := e.a.OpenClient("echo"); err != nil {
 		t.Fatalf("OpenClient: %v", err)
