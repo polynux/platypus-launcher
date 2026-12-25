@@ -44,6 +44,7 @@
   "client": {
     "open": "Open {{client}}",
     "opening": "Opening {{client}}…",
+    "refresh": "Refresh library",
     "hint": "Sign in to {{client}} here; Platypus reads your games once you have.",
     "busyNote": "{{client}} is busy; try again in a moment."
   },

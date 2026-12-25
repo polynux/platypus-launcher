@@ -103,7 +103,9 @@ func TestPluginNeedingOnlyANewerProtocolNeedsANewerPlatypus(t *testing.T) {
 }
 
 func TestPluginWithTooNewMinorOfTheSameMajor(t *testing.T) {
-	_, p := approvedEnv(t, nil, useProtocol(map[string]any{"min": "1.27"}, ""))
+	next := SupportedProtocols[len(SupportedProtocols)-1]
+	next.Minor++
+	_, p := approvedEnv(t, nil, useProtocol(map[string]any{"min": next.String()}, ""))
 	if p.Status != StatusNeedsNewer {
 		t.Fatalf("%+v", p)
 	}

@@ -1,5 +1,5 @@
-import type { Game, Job } from '../types';
-import { codedText } from './coreError';
+import type { Game, Job, SourceWarning } from '../types';
+import { codedText, noticeText } from './coreError';
 
 /** Optimistic library update applied the moment a job reaches `done`,
  *  before the slower rescan reconciles (FE-4). Install/update mark the
@@ -39,6 +39,13 @@ export function localizedJob(job: Job): Job {
 /** Whether a canceled job left a partial download to delete (the core's jobs.Downloads). */
 export function leavesDownload(kind: Job['kind']): boolean {
   return kind === 'install' || kind === 'update';
+}
+
+/** What a queued job waits for: its store's client reading the library
+ *  (protocol 1.27), which holds every job of that store. */
+export function jobWaitReason(job: Job, warnings: SourceWarning[]): string | undefined {
+  const reading = job.state === 'queued' ? warnings.find((w) => w.source === job.source && w.refreshing) : undefined;
+  return reading?.notice && noticeText(reading.notice);
 }
 
 /** The job a game shows: the active one, else its last failure, until a later

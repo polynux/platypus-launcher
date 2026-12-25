@@ -1,13 +1,13 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"platypus/internal/plugins"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -198,9 +198,7 @@ func (a *App) unlistedExclusions() []types.Game {
 	for _, id := range a.settings.AutoUpdateExclusions() {
 		listed := false
 		for _, p := range a.plugins.Plugins() {
-			own := strings.HasPrefix(id, "p."+p.Manifest.ID+".") ||
-				p.Manifest.GameIDPrefix != "" && strings.HasPrefix(id, p.Manifest.GameIDPrefix)
-			if !own {
+			if !ownsGame(p.Manifest, id) {
 				continue
 			}
 			_, err, ok := a.library.fresh(p.Manifest.ID)
@@ -213,6 +211,11 @@ func (a *App) unlistedExclusions() []types.Game {
 		}
 	}
 	return out
+}
+
+// ownsGame says whether id is the id of one of the plugin's games.
+func ownsGame(m plugins.Manifest, id string) bool {
+	return strings.HasPrefix(id, "p."+m.ID+".") || m.GameIDPrefix != "" && strings.HasPrefix(id, m.GameIDPrefix)
 }
 
 // scanLibrary lists every source and assembles the library, without the
@@ -249,10 +252,10 @@ func (a *App) scanLibrary(force bool) (types.Library, error) {
 	finished := make(chan int, len(stale))
 	for _, i := range stale {
 		go func() {
-			ctx, cancel := context.WithTimeout(a.ctx, libraryTimeout)
-			defer cancel()
-			games, err := all[i].Library(ctx)
-			a.library.set(all[i].ID(), games, err)
+			games, due, err := a.listSource(all[i])
+			if due {
+				go a.autoRefresh(all[i].ID())
+			}
 			results[i], errs[i] = a.orLastGood(all[i].ID(), games, err), err
 			finished <- i
 		}()
@@ -298,9 +301,9 @@ func (a *App) sourceLibrary(source string) ([]types.Game, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown source %q", source)
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, libraryTimeout)
-	defer cancel()
-	games, err := s.Library(ctx)
-	a.library.set(source, games, err)
+	games, due, err := a.listSource(s)
+	if due {
+		go a.autoRefresh(source)
+	}
 	return games, err
 }

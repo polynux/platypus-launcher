@@ -175,6 +175,9 @@ export namespace types {
     running: boolean;
     setupJob: types.Job | null;
     clientRunBusy: boolean;
+    canRefresh: boolean;
+    refreshing: boolean;
+    refresh: types.Notice | null;
   }
 
   export interface ClientStatus {
@@ -913,6 +916,8 @@ export namespace types {
     needs_auth?: boolean;
     unavailable?: boolean;
     stale?: boolean;
+    refreshing?: boolean;
+    notice?: types.Notice | null;
   }
 
   export interface StorePlugin {

@@ -4,11 +4,11 @@
 import { useTranslation } from 'react-i18next';
 import React, { useEffect, useState } from 'react';
 import { Download, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react';
-import type { Game, Job } from '../types';
+import type { Game, Job, SourceWarning } from '../types';
 import { ATLAS_PAGE, Cover, EmptyState, cx, relTime } from './ui';
 import { Button } from './ds/button';
 import { formatBytes, heroImages } from '../lib/games';
-import { leavesDownload } from '../lib/jobs';
+import { jobWaitReason, leavesDownload } from '../lib/jobs';
 import { plainError, saveSkippedNote } from '../lib/plainError';
 import { useThemeLayout } from '../lib/theme';
 import { BUILTIN_LAYOUTS } from '../gen/builtinLayouts';
@@ -56,6 +56,7 @@ const FINISHED_KEY: Record<Job['kind'], string> = {
 export type AtlasDownloadsProps = {
   jobs: Job[];
   games: Game[];
+  warnings?: SourceWarning[];
   onAction: (action: 'cancel' | 'retry' | 'pause' | 'resume' | 'discard', id: string) => void;
   onPauseAll: () => void;
   onResumeAll: () => void;
@@ -67,7 +68,7 @@ export type AtlasDownloadsProps = {
  *  art and progress, then the finished jobs as a recent table. Same jobs and
  *  actions; only the markup is /22. There is no separate background-work
  *  feed in the app: every job is a queue job, so that lab row has no card. */
-export function AtlasDownloads({ jobs, games, onAction, onPauseAll, onResumeAll, onClear, onOpenGame }: AtlasDownloadsProps) {
+export function AtlasDownloads({ jobs, games, warnings = [], onAction, onPauseAll, onResumeAll, onClear, onOpenGame }: AtlasDownloadsProps) {
   const { t } = useTranslation(['downloads', 'nav', 'common']);
   const active = jobs.filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused');
   const finished = jobs.filter((j) => !active.includes(j)).sort((a, b) => b.updated_at - a.updated_at);
@@ -147,7 +148,7 @@ export function AtlasDownloads({ jobs, games, onAction, onPauseAll, onResumeAll,
                   const stateNote = paused
                     ? t('downloads:atlas.state.paused')
                     : j.state === 'queued'
-                      ? t('downloads:atlas.state.queued')
+                      ? [t('downloads:atlas.state.queued'), jobWaitReason(j, warnings)].filter(Boolean).join(' · ')
                       : j.speed > 0
                         ? t('downloads:job.speedPerSec', { speed: formatBytes(j.speed) })
                         : null;

@@ -148,6 +148,7 @@ func wineClientEnvWith(t *testing.T, env map[string]string, manifest string) *fi
 	}
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
+	a.jobs.SetWaits(a.jobWaits)
 	runCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); a.jobs.Run(runCtx) }()

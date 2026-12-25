@@ -16,7 +16,7 @@ import { readFileSync, existsSync } from 'node:fs';
 async function invoke(driver, method, args = []) {
   return driver.evaluate(async (m, a) => {
     // @ts-ignore: page global from the desktop preload
-    return await window.platypus.invoke(m, a);
+    return await window.platypus.invoke(m, a).catch((e) => { throw new Error(e.message); });
   }, [method, args]);
 }
 
@@ -125,6 +125,15 @@ export const SCENARIOS = [
               throw new Error(`fixture ${fx} missing from library (${games.length} games)`);
             }
           }
+        },
+      },
+      {
+        // Only the real shell loses it: the page translates a refusal by its code.
+        name: 'refusal-keeps-its-code',
+        run: async ({ driver }) => {
+          const code = await driver.evaluate(() =>
+            window.platypus.invoke('StopGame', ['p.echo.sandbox-run']).then(() => 'no refusal', (e) => e.data?.code ?? null));
+          if (code !== 'game.notRunning') throw new Error(`stopping a game that isn't running: ${code}, want game.notRunning`);
         },
       },
       {

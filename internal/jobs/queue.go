@@ -154,10 +154,9 @@ type Queue struct {
 	// (done, failed or canceled): automatic updates remember the outcome
 	// (issue #209). A canceled job is reported too; a pause is not final.
 	onEnded func(job types.Job)
-	// gameRunning says whether a game has a session open. A queued automatic
-	// update waits for it to end instead of running under the game (issue
-	// #209); anything the user asked for ignores it. nil means never running.
-	gameRunning func(gameID string) bool
+	// waits says whether a queued job has to wait for now (SetWaits). It is
+	// asked under mu; nil means none has to.
+	waits func(job types.Job) bool
 
 	mu  sync.Mutex
 	now func() time.Time // injected by tests
@@ -333,9 +332,8 @@ func (q *Queue) next(ctx context.Context) {
 			}
 			continue
 		}
-		// An automatic update waits while its game runs (issue #209): the
-		// session may end later, and Wake asks for another pass then.
-		if j.Auto && q.gameRunning != nil && q.gameRunning(j.GameID) {
+		// What it waits for ends later, and Wake asks for another pass then.
+		if q.waits != nil && q.waits(*j) {
 			continue
 		}
 		job = j
@@ -540,12 +538,14 @@ func (q *Queue) SetOnEnded(f func(job types.Job)) {
 	q.mu.Unlock()
 }
 
-// SetGameRunning installs the running-game check for automatic updates
-// (issue #209). It wakes the queue: a job that waited on the old answer may
+// SetWaits installs the check that keeps a queued job waiting while the ones
+// after it may start: an automatic update whose game runs (issue #209), a job
+// whose store client is taken. It runs under the queue's lock, so it must not
+// call the queue. It wakes the queue: a job that waited on the old answer may
 // start now.
-func (q *Queue) SetGameRunning(f func(gameID string) bool) {
+func (q *Queue) SetWaits(f func(job types.Job) bool) {
 	q.mu.Lock()
-	q.gameRunning = f
+	q.waits = f
 	q.mu.Unlock()
 	q.signal()
 }
@@ -554,6 +554,22 @@ func (q *Queue) SetGameRunning(f func(gameID string) bool) {
 // automatic update may start (issue #209).
 func (q *Queue) Wake() {
 	q.signal()
+}
+
+// WhileIdle runs claim if source has no job running, and says whether it did.
+// None starts before claim returns, so a job either stops the claim or meets
+// what it took (SetWaits); a queued one waits behind it. claim must not call
+// the queue.
+func (q *Queue) WhileIdle(source string, claim func()) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.jobs {
+		if j.Source == source && j.State == StateRunning {
+			return false
+		}
+	}
+	claim()
+	return true
 }
 
 // Add queues a job. A game has at most one active job.
