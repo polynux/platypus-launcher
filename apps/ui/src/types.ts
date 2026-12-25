@@ -197,7 +197,6 @@ export type AutoBackupState = gen.AutoBackupState;
 
 export type VersionTarget = gen.VersionTarget;
 export type VersionChannel = gen.VersionChannel;
-export type VersionBuildSource = 'store' | 'archive' | 'manual';
 export type VersionBuild = gen.VersionBuild;
 export type VersionPin = gen.VersionPin;
 export type LedgerEntry = gen.LedgerEntry;
