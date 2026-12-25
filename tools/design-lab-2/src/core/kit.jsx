@@ -4,7 +4,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Check, ChevronDown, CornerDownLeft, HardDrive, Plus, X, Cloud, Monitor, ArrowRight, Package, SlidersHorizontal, Cpu, Gauge, MonitorPlay, Layers, Wrench, Braces, TerminalSquare, AlertTriangle, ArrowDownToLine, Search, Sparkles, FolderOpen, RotateCcw, Play as PlayIcon } from 'lucide-react';
 import { STORE_PATHS } from './storePaths.js';
 import { STORES, GRAPHICS, SYNC_PRIMITIVES, GAMES, RECOMMEND } from './data.js';
-import { runnerOf, ago, clock, dayLabel, dur, score, activeCopy, isInstalled, artOf, STATE_FILTERS, stateMatch, VIEWS, isDownloading } from './launcher.js';
+import { runnerOf, ago, clock, dayLabel, dur, score, activeCopy, isInstalled, artOf, stateMatch, VIEWS, isDownloading } from './launcher.js';
 
 export function StoreGlyph({ store, size = 12, title }) {
   const label = title || STORES[store]?.name;
@@ -27,10 +27,6 @@ export const SYNC_LABEL = {
 };
 
 export const TIER_LABEL = { platinum: 'Platinum', gold: 'Gold', silver: 'Silver', bronze: 'Bronze', borked: 'Borked', native: 'Native' };
-
-export function SyncDot({ state }) {
-  return <span className={`sync-dot sync-${state}`} role="img" aria-label={SYNC_LABEL[state]} title={SYNC_LABEL[state]} />;
-}
 
 // A listbox select, keyboard complete (arrows, Home/End, type-ahead, Esc).
 export function Select({ value, options, onChange, label, disabled, className = '' }) {
@@ -79,35 +75,6 @@ export function Select({ value, options, onChange, label, disabled, className = 
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-export function Toggle({ checked, onChange, label, hint, disabled }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} disabled={disabled} className={`tgl ${checked ? 'is-on' : ''}`} onClick={onChange}>
-      <span className="tgl-track" aria-hidden><span className="tgl-thumb" /></span>
-      <span className="tgl-label">{label}</span>
-      {hint && <span className="tgl-hint">{hint}</span>}
-    </button>
-  );
-}
-
-export function RecipeToggles({ L }) {
-  const g = L.game;
-  const native = g.runner === 'native';
-  return (
-    <div className="recipes" role="group" aria-label="Fix recipes">
-      {L.recipes.map((r) => {
-        const on = g.recipes.includes(r.id);
-        return (
-          <button key={r.id} type="button" className={`recipe ${on ? 'is-on' : ''}`} aria-pressed={on} disabled={native} title={r.desc} onClick={() => L.actions.toggleRecipe(g.id, r.id)}>
-            <span className="recipe-led" aria-hidden />
-            <span className="recipe-name">{r.label}</span>
-            <span className="recipe-kind">{r.kind}</span>
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -161,77 +128,12 @@ export const runnerOptions = (runners, native) => [
   ...runners.map((r) => ({ value: r.id, label: r.name, hint: r.family })),
 ];
 
-// The common property sheet. Designs decide headings via `Section`.
-export function InspectorFields({ L, Section = DefaultSection, level = 'all' }) {
-  const g = L.game;
-  const hasNative = g.tier === 'native' || g.runner === 'native';
-  const native = g.runner === 'native';
-  const basic = level !== 'advanced';
-  const adv = level !== 'basic';
-  return (
-    <>
-      {basic && (
-      <Section id="runner" title="Runner">
-        <Row label="Compatibility">
-          <Select label="Runner" value={g.runner} options={runnerOptions(L.runners, hasNative)} onChange={(v) => L.actions.setRunner(g.id, v)} />
-        </Row>
-        {level === 'basic' && native && <p className="field-note">This game runs its Linux build directly.</p>}
-      </Section>
-      )}
-      {adv && (
-      <Section id="layers" title="Translation layers">
-        <Row label="Graphics layer">
-          <Select label="Graphics layer" value={native ? '—' : g.graphics} disabled={native} options={native ? ['—'] : GRAPHICS} onChange={(v) => L.actions.setOpt(g.id, 'graphics', v)} />
-        </Row>
-        <Row label="Sync primitive">
-          <Select label="Sync primitive" value={native ? '—' : g.syncPrim} disabled={native} options={native ? ['—'] : SYNC_PRIMITIVES} onChange={(v) => L.actions.setOpt(g.id, 'syncPrim', v)} />
-        </Row>
-        {native && <p className="field-note">This game runs its Linux build directly. Runner settings don’t apply.</p>}
-      </Section>
-      )}
-      {basic && (
-      <Section id="wrappers" title="Wrappers">
-        <div className="toggles">
-          <Toggle label="GameMode" hint="gamemoderun" checked={g.gamemode} onChange={() => L.actions.toggleOpt(g.id, 'gamemode')} />
-          <Toggle label="MangoHud" hint="overlay" checked={g.mangohud} onChange={() => L.actions.toggleOpt(g.id, 'mangohud')} />
-          <Toggle label="Gamescope" hint="2560×1440 · 165 Hz" checked={g.gamescope} onChange={() => L.actions.toggleOpt(g.id, 'gamescope')} />
-          <Toggle label="FSR upscaling" hint="needs Gamescope" disabled={!g.gamescope} checked={g.fsr && g.gamescope} onChange={() => L.actions.toggleOpt(g.id, 'fsr')} />
-        </div>
-      </Section>
-      )}
-      {adv && <>
-      <Section id="recipes" title="Fix recipes" aside={native ? 'n/a' : `${g.recipes.length} on`}>
-        <RecipeToggles L={L} />
-      </Section>
-      <Section id="env" title="Environment" aside={`${g.env.length}`}>
-        <EnvTable L={L} />
-      </Section>
-      <Section id="args" title="Launch arguments">
-        <input className="args-input" value={g.args} spellCheck={false} placeholder="none" aria-label="Launch arguments" onChange={(e) => L.actions.setOpt(g.id, 'args', e.target.value)} />
-      </Section>
-      <Section id="cmd" title="Command preview">
-        <LaunchLine L={L} />
-      </Section>
-      </>}
-    </>
-  );
-}
-
 function DefaultSection({ title, aside, children }) {
   return (
     <section className="isec">
       <h3 className="isec-h"><span>{title}</span>{aside && <span className="isec-aside">{aside}</span>}</h3>
       <div className="isec-body">{children}</div>
     </section>
-  );
-}
-
-export function Row({ label, children }) {
-  return (
-    <div className="prow">
-      <span className="prow-k">{label}</span>
-      <div className="prow-v">{children}</div>
-    </div>
   );
 }
 
@@ -509,18 +411,6 @@ export function Tabs({ tabs, value, onChange, className = '', label }) {
   );
 }
 
-export const readoutTabs = (L) => [
-  { id: 'sessions', label: 'Sessions', count: L.sessions.length },
-  { id: 'saves', label: 'Saves', count: L.game.saves.length },
-  { id: 'compat', label: 'Compatibility', count: L.game.notes.length },
-];
-
-export function ReadoutBody({ L, tab, compact }) {
-  if (tab === 'saves') return <SavesTable L={L} />;
-  if (tab === 'compat') return <NotesList L={L} />;
-  return <SessionsTable L={L} compact={compact} />;
-}
-
 export function elapsed(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
@@ -530,157 +420,6 @@ export function storeCounts(games) {
   const c = { all: games.length };
   for (const g of games) for (const s of g.stores) c[s.store] = (c[s.store] || 0) + 1;
   return c;
-}
-
-// ---------- Library filters that scale to any number of stores ----------
-export const SORTS = [
-  { id: 'recent', label: 'Recently played' },
-  { id: 'title', label: 'Title' },
-  { id: 'hours', label: 'Most played' },
-];
-
-export function filterCount(L) {
-  return L.stores.length + (L.stateFilter !== 'all' ? 1 : 0);
-}
-
-export function FilterMenu({ L, label = 'Filter', icon = true, align = 'left', sorts = SORTS }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef();
-  const panel = useRef();
-  useEffect(() => {
-    if (!open) return;
-    panel.current?.querySelector('button, input')?.focus();
-    const close = (e) => { if (!root.current?.contains(e.target)) setOpen(false); };
-    window.addEventListener('pointerdown', close);
-    return () => window.removeEventListener('pointerdown', close);
-  }, [open]);
-  const counts = {};
-  for (const g of L.games) for (const s of g.stores) counts[s.store] = (counts[s.store] || 0) + 1;
-  const n = filterCount(L);
-  const onKey = (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); root.current?.querySelector('.fm-btn')?.focus(); }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const items = [...panel.current.querySelectorAll('button')];
-      const i = items.indexOf(document.activeElement);
-      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
-      e.preventDefault();
-    }
-  };
-  return (
-    <div className={`fm fm-${align}`} ref={root}>
-      <button type="button" className={`fm-btn ${n ? 'is-active' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {icon && <SlidersHorizontal size={14} strokeWidth={1.8} />}
-        {label && <span>{label}</span>}
-        {n > 0 && <span className="fm-n">{n}</span>}
-      </button>
-      {open && (
-        <div className="fm-panel" ref={panel} role="dialog" aria-label="Filter and sort the library" onKeyDown={onKey}>
-          <div className="fm-sec">
-            <div className="fm-h">Stores</div>
-            {Object.keys(STORES).filter((s) => counts[s]).map((s) => {
-              const on = L.stores.includes(s);
-              return (
-                <button key={s} type="button" aria-pressed={on} className={`fm-item ${on ? 'is-on' : ''}`} onClick={() => L.actions.toggleStore(s)}>
-                  <span className="fm-check" aria-hidden>{on && <Check size={11} strokeWidth={3} />}</span>
-                  <StoreGlyph store={s} size={13} />
-                  <span className="fm-label">{STORES[s].name}</span>
-                  <span className="fm-count">{counts[s]}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="fm-sec">
-            <div className="fm-h">Show</div>
-            {STATE_FILTERS.map((f) => (
-              <button key={f.id} type="button" aria-pressed={L.stateFilter === f.id} className={`fm-item ${L.stateFilter === f.id ? 'is-on' : ''}`} onClick={() => L.actions.setStateFilter(f.id)}>
-                <span className="fm-radio" aria-hidden />
-                <span className="fm-label">{f.label}</span>
-                <span className="fm-count">{L.games.filter((g) => stateMatch(g, f.id)).length}</span>
-              </button>
-            ))}
-          </div>
-          {sorts && (
-            <div className="fm-sec">
-              <div className="fm-h">Sort by</div>
-              {sorts.map((o) => (
-                <button key={o.id} type="button" aria-pressed={L.sort === o.id} className={`fm-item ${L.sort === o.id ? 'is-on' : ''}`} onClick={() => L.actions.setSort(o.id)}>
-                  <span className="fm-radio" aria-hidden />
-                  <span className="fm-label">{o.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="fm-foot">
-            <span>{L.visible.length} of {L.games.length} games</span>
-            <button type="button" className="fm-reset" disabled={!n} onClick={() => { L.actions.setStores([]); L.actions.setStateFilter('all'); }}>Reset</button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function FilterChips({ L }) {
-  if (!filterCount(L)) return null;
-  return (
-    <div className="chips" aria-label="Active filters">
-      {L.stores.map((s) => (
-        <button key={s} type="button" className="chip" onClick={() => L.actions.toggleStore(s)} aria-label={`Remove ${STORES[s].name} filter`}>
-          <StoreGlyph store={s} size={11} />{STORES[s].name}<X size={11} />
-        </button>
-      ))}
-      {L.stateFilter !== 'all' && (
-        <button type="button" className="chip" onClick={() => L.actions.setStateFilter('all')} aria-label="Remove state filter">
-          {STATE_FILTERS.find((f) => f.id === L.stateFilter).label}<X size={11} />
-        </button>
-      )}
-    </div>
-  );
-}
-
-// Plain-language settings for people who don't want to know what a prefix is.
-export function SimpleSettings({ L, onAdvanced }) {
-  const g = L.game;
-  const native = g.runner === 'native';
-  const hasNative = g.tier === 'native' || native;
-  const opts = runnerOptions(L.runners, hasNative).map((o, i) => (i === 0 ? { ...o, hint: 'recommended' } : o));
-  const items = [
-    { key: 'gamemode', label: 'Performance mode', desc: 'Keeps the CPU and GPU at full speed while you play.' },
-    { key: 'mangohud', label: 'Show FPS and temperatures', desc: 'A small overlay in the corner of the game.' },
-    { key: 'gamescope', label: 'Lock resolution and refresh rate', desc: 'Runs the game in its own display session. Helps with games that pick the wrong screen mode.' },
-    { key: 'fsr', label: 'Sharper upscaling', desc: 'Renders at a lower resolution and sharpens it. Needs the option above.', needs: 'gamescope' },
-  ];
-  return (
-    <div className="simple">
-      <div className="simple-row">
-        <div className="simple-text">
-          <span className="simple-label">Compatibility</span>
-          <span className="simple-desc">{native ? 'Runs natively on Linux. Nothing to translate.' : 'Translates the Windows game for Linux.'}</span>
-        </div>
-        <Select label="Compatibility" value={g.runner} options={opts} onChange={(v) => L.actions.setRunner(g.id, v)} />
-      </div>
-      {items.map((it) => {
-        const disabled = it.needs && !g[it.needs];
-        const on = !!g[it.key] && !disabled;
-        return (
-          <button key={it.key} type="button" role="switch" aria-checked={on} disabled={disabled} className={`simple-row simple-switch ${on ? 'is-on' : ''}`} onClick={() => L.actions.toggleOpt(g.id, it.key)}>
-            <span className="simple-text">
-              <span className="simple-label">{it.label}</span>
-              <span className="simple-desc">{it.desc}</span>
-            </span>
-            <span className="tgl-track" aria-hidden><span className="tgl-thumb" /></span>
-          </button>
-        );
-      })}
-      <div className="simple-row">
-        <div className="simple-text">
-          <span className="simple-label">Fixes</span>
-          <span className="simple-desc">{native ? 'Not needed for native games.' : g.recipes.length ? `${g.recipes.length} community fix${g.recipes.length > 1 ? 'es' : ''} applied: ${g.recipes.map((r) => L.recipes.find((x) => x.id === r)?.label).join(', ')}.` : 'No fixes needed so far.'}</span>
-        </div>
-        {onAdvanced && <button type="button" className="btn btn-quiet simple-more" onClick={onAdvanced}>Advanced</button>}
-      </div>
-    </div>
-  );
 }
 
 // ---------- Attention: a mark only when something needs the user ----------

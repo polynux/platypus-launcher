@@ -5,7 +5,7 @@ import '@fontsource-variable/geist-mono';
 import './d18.css';
 import { Play, Square, Search, AlertTriangle, Loader, Download, Settings2, X, ChevronDown, Check } from 'lucide-react';
 import { useLauncher, runnerOf, activeCopy, isInstalled, artOf, ago, useTick, useArtTone, toneAt } from '../../core/launcher.js';
-import { StoreGlyph, SyncDot, SYNC_LABEL, TIER_LABEL, Palette, ConflictDialog, Toast, Img, Tabs, SessionsTable, SavesTable, NotesList, elapsed, AttnMark, viewCount, SETTINGS_CATS, SettingsCategory, catSummary } from '../../core/kit.jsx';
+import { StoreGlyph, SYNC_LABEL, TIER_LABEL, Palette, ConflictDialog, Toast, Img, Tabs, SessionsTable, SavesTable, NotesList, elapsed, AttnMark, viewCount, SETTINGS_CATS, SettingsCategory, catSummary } from '../../core/kit.jsx';
 import { StoreAbout, Gallery, AchSummary, AchList, GameFacts, achievementsOf, pageOf } from '../../core/page.jsx';
 import { STORES } from '../../core/data.js';
 

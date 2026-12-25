@@ -14,10 +14,7 @@ Linux game launcher (Go core, React UI in a desktop shell) with store plugins ov
 - `tools/design-lab-2`: the reference UI design (dev server, port 5176). `/22`
   (`src/designs/d22`) is the main design to implement: every launcher feature in
   the `/21` look, with game colour (off, accent, whole app) in Settings. `/16`
-  and `/18` may be built only as secondary designs (for example test themes);
-  the other routes are decision history.
-- `tools/design-lab`: an older design (port 5175), kept for history. Don't use it
-  as a reference; `DESIGN.md` still describes the app as built from it.
+  and `/18` may be built only as secondary designs (for example test themes).
 - `docs/`: user and contributor docs (`docs/electron.md` describes the shell).
 - Folders: `internal/paths` resolves data/config/cache/plugins from
   `PLATYPUS_*` / XDG variables (defaults are today's `~/.local/share/platypus`

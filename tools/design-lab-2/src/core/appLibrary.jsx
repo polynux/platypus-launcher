@@ -6,7 +6,7 @@ import { STORES, RECOMMEND, RECIPES } from './data.js';
 import { runnerOf, activeCopy, isInstalled, artOf, ago, dayLabel, clock, dur } from './launcher.js';
 import { StoreGlyph, Img, AttnMark, TIER_LABEL, SYNC_LABEL, Select, SRow, SSwitch, SETTINGS_CATS, SettingsCategory, catSummary, SavesTable, Tabs } from './kit.jsx';
 import { achievementsOf, pageOf } from './page.jsx';
-import { BUILTIN_COLLECTIONS, GHOSTS, LENT, OWN_STATUS, ISSUES, CAPS, can, collectionIds, FRIENDS } from './app.js';
+import { BUILTIN_COLLECTIONS, LENT, OWN_STATUS, ISSUES, CAPS, can, collectionIds, FRIENDS } from './app.js';
 
 // ---------- small primitives ----------
 export function Popover({ open, onClose, className = '', label, children, align = 'left' }) {
