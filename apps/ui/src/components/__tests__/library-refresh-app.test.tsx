@@ -11,6 +11,7 @@ const core = vi.hoisted(() => ({
   slow: null as null | Promise<void>,
   /** The same for getGameSettings. */
   slowSettings: null as null | Promise<void>,
+  jobs: [] as unknown[],
   runnersRead: 0,
   partial: null as null | ((lib: unknown) => void),
 }));
@@ -30,7 +31,7 @@ vi.mock('../../effect/runtime', () => {
     getLibrary: async () => { const lib = core.library; await core.slow; return lib; },
     getProtonVersions: () => { core.runnersRead++; return []; },
     listPlugins: () => [], getSessions: () => [], getTweaks: () => [], listCollections: () => [],
-    socialViews: () => [], chatUnread: () => [], listJobs: () => [], getGameSettings: async () => { await core.slowSettings; return {}; }, getLauncherSettings: () => ({}),
+    socialViews: () => [], chatUnread: () => [], listJobs: () => core.jobs, getGameSettings: async () => { await core.slowSettings; return {}; }, getLauncherSettings: () => ({}),
   };
   return {
     LauncherApi: new Proxy({}, {
@@ -62,7 +63,7 @@ const game = {
 
 const clientEvent = () => act(async () => { for (const cb of events.get('client') ?? []) cb('ubisoft-connect'); });
 
-afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; core.slowSettings = null; core.runnersRead = 0; window.localStorage.clear(); window.location.hash = ''; });
+afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; core.slowSettings = null; core.jobs = []; core.runnersRead = 0; window.localStorage.clear(); window.location.hash = ''; });
 
 describe('a library read by its client', () => {
   it('shows it being read, then its games', async () => {
@@ -134,6 +135,23 @@ describe('a library read by its client', () => {
     await act(async () => { core.partial?.(older); await new Promise((r) => setTimeout(r, 50)); });
     expect(tab(/GOG/)).toBeNull();
     expect(tab(/^(U )?Ubisoft/)).toBeInTheDocument();
+  }, 20_000);
+
+  it('says in Downloads what its queued jobs wait for', async () => {
+    const job = {
+      id: 'j1', kind: 'install', source: 'ubisoft-connect', game_id: game.id, store_game_id: '1', title: 'Beyond Good',
+      state: 'queued', bytes: 0, total: 0, speed: 0, percent: -1, attempts: 0, created_at: 0, updated_at: 0,
+    };
+    core.jobs = [job, { ...job, id: 'j2', source: 'gog', game_id: 'p.gog.1', title: 'Other' }];
+    core.library = { games: [], warnings: [reading] };
+    window.location.hash = '#/downloads';
+    render(<App />);
+    // Its own job only, and only while the library is being read.
+    expect(await screen.findAllByText(/Reading the Ubisoft Connect library…/)).toHaveLength(1);
+    core.library = { games: [game], warnings: [] };
+    await clientEvent();
+    await waitFor(() => expect(screen.queryByText(/Reading the Ubisoft Connect library…/)).toBeNull());
+    expect(screen.getAllByText(/Beyond Good/).length).toBeGreaterThan(0);
   }, 20_000);
 
   it("logs a store's warning in the user's language", async () => {
