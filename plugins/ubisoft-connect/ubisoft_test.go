@@ -1121,19 +1121,32 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 	env := pinEnv(srv, data)
 	env["PLATYPUS_UBISOFT_SIGNIN_GRACE"] = "0"
 	sess := suite(env).Start(t)
-	prefix := filepath.Join(t.TempDir(), "client")
-	setupPrefix(t, sess, prefix)
-
 	var status struct {
 		State string `json:"state"`
 		Label string `json:"label"`
 	}
+	// The labels are on the Play button, in the user's language.
+	call(t, sess, "initialize",
+		map[string]any{"api": 1, "protocols": []string{"1.23"}, "locale": "fr-FR"}, nil)
+	wantLabel := func(want string) {
+		t.Helper()
+		if status.Label != want {
+			t.Errorf("%s label = %q, want %q", status.State, status.Label, want)
+		}
+	}
+	call(t, sess, "game.clientStatus",
+		map[string]any{"id": "635", "since": 0}, &status)
+	wantLabel("Ubisoft Connect n'est pas encore configuré")
+	prefix := filepath.Join(t.TempDir(), "client")
+	setupPrefix(t, sess, prefix)
+
 	// No install entry: not launchable (updating), even with no grace.
 	call(t, sess, "game.clientStatus",
 		map[string]any{"id": "635", "since": 0}, &status)
 	if status.State != "updating" {
 		t.Fatalf("clientStatus = %+v, want updating with no record", status)
 	}
+	wantLabel("En attente d'Ubisoft Connect (connectez-vous s'il le demande)")
 	plantCaches(t, prefix, [][]byte{
 		configRecord(635, 0, gameYAML("Game", "Game.exe")),
 	}, 635)
@@ -1144,6 +1157,7 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 	if status.State != "launching" {
 		t.Fatalf("clientStatus = %+v, want launching with nothing running", status)
 	}
+	wantLabel("Lancement de 635 dans Ubisoft Connect")
 	// A client process in this prefix without the game: waiting for the
 	// user in the client. (bash's exec -a sets argv[0], which the /proc
 	// scan reads; dash's exec has no -a. WINEPREFIX scopes the match to
@@ -1174,9 +1188,7 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 		}
 	}
 	waitStatus("signin")
-	if status.Label == "" {
-		t.Error("signin has no label for the UI")
-	}
+	wantLabel("Ubisoft Connect attend une action de votre part")
 	// The game itself running reads as launching, as before.
 	spawn("Game.exe")
 	waitStatus("launching")

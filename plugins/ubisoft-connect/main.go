@@ -107,6 +107,9 @@ var locales = map[string]map[string]string{
 		"status_starting":   "Starting Ubisoft Connect in the background",
 		"status_signing_in": "Signing in to Ubisoft Connect",
 		"status_launching":  "Starting %s in Ubisoft Connect",
+		"status_not_set_up": "Ubisoft Connect isn't set up yet",
+		"status_waiting":    "Waiting for Ubisoft Connect (sign in if it asks)",
+		"status_your_turn":  "Waiting for you in Ubisoft Connect",
 	},
 	"fr": {
 		"needs_client": "Lancez Ubisoft Connect une fois et connectez-vous " +
@@ -137,6 +140,9 @@ var locales = map[string]map[string]string{
 		"status_starting":   "Démarrage d'Ubisoft Connect en arrière-plan",
 		"status_signing_in": "Connexion à Ubisoft Connect",
 		"status_launching":  "Lancement de %s dans Ubisoft Connect",
+		"status_not_set_up": "Ubisoft Connect n'est pas encore configuré",
+		"status_waiting":    "En attente d'Ubisoft Connect (connectez-vous s'il le demande)",
+		"status_your_turn":  "Ubisoft Connect attend une action de votre part",
 	},
 }
 

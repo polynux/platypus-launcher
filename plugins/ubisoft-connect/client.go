@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -228,10 +229,10 @@ func clientStatus(p params) (any, error) {
 	}
 	prefix := rememberedPrefix()
 	if prefix == "" || findClientExe(prefix) == "" {
-		return status{"idle", "Ubisoft Connect isn't set up yet"}, nil
+		return status{"idle", tr("status_not_set_up")}, nil
 	}
-	waitingClient := status{"updating", "Waiting for Ubisoft Connect (sign in if it asks)"}
-	launching := status{"launching", "Starting " + app + " in Ubisoft Connect"}
+	waitingClient := status{"updating", tr("status_waiting")}
+	launching := status{"launching", fmt.Sprintf(tr("status_launching"), app)}
 	exe := gameExeName(prefix, app)
 	if exe == "" {
 		forgetClientSeen(prefix, app)
@@ -252,7 +253,7 @@ func clientStatus(p params) (any, error) {
 		}
 		stateMu.Unlock()
 		if now.Sub(seen).Seconds() >= envSeconds(hookSigninGrace, signinGraceSeconds) {
-			return status{"signin", "Waiting for you in Ubisoft Connect"}, nil
+			return status{"signin", tr("status_your_turn")}, nil
 		}
 		return waitingClient, nil
 	}
