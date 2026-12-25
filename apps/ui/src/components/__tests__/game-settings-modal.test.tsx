@@ -1,7 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { Effect } from 'effect';
 import type { Game, GameSettings, StorePlugin, Tweak } from '../../types';
 
 const api = vi.hoisted(() => ({
@@ -19,12 +18,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../../effect/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../effect/runtime')>()),
-  LauncherApi: new Proxy(api, {
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+  LauncherApi: (await import('../../test/effectApi')).effectApi(api),
 }));
 
 import { GamePage } from '../GamePage';
@@ -50,6 +44,8 @@ function page(over: Partial<React.ComponentProps<typeof GamePage>> = {}, g: Game
   return { ...props, ...mocks };
 }
 const gear = () => screen.getByRole('button', { name: 'Game settings' });
+const generalTab = () => screen.getByRole('tab', { name: 'General' });
+const tweaksTab = () => screen.getByRole('tab', { name: 'Suggested tweaks' });
 const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
 
 beforeEach(() => {
@@ -232,5 +228,78 @@ describe('the game settings dialog', () => {
     page({}, game({ id: 'p.echo.tiny' }));
     fireEvent.click(gear());
     expect(await screen.findByText(/prefix: \/mnt\/big\/prefixes\/p\.echo\.tiny \(default\)/)).toBeInTheDocument();
+  });
+});
+
+describe('the shared settings draft (issue #59)', () => {
+  it('keeps a tweak toggle when General saves', async () => {
+    const props = page({ tweaks: [tweak] });
+    fireEvent.click(gear());
+    fireEvent.click(tweaksTab());
+    fireEvent.click(screen.getByRole('switch', { name: /Use fsync/ }));
+    expect(props.onChangeSettings).toHaveBeenCalledOnce();
+    expect(props.onChangeSettings.mock.calls[0][0].env_vars.DXVK_ASYNC).toBe('1');
+    fireEvent.click(generalTab());
+    fireEvent.click(screen.getByRole('button', { name: 'Save config' }));
+    expect(props.onSaveSettings).toHaveBeenCalledOnce();
+    expect(props.onSaveSettings.mock.calls[0][0].env_vars.DXVK_ASYNC).toBe('1');
+  });
+
+  it('keeps a General edit when a tweak toggles', async () => {
+    const props = page({ tweaks: [tweak] });
+    fireEvent.click(gear());
+    const args = await screen.findByPlaceholderText('-novid -fullscreen');
+    fireEvent.change(args, { target: { value: '-windowed' } });
+    fireEvent.click(tweaksTab());
+    fireEvent.click(screen.getByRole('switch', { name: /Use fsync/ }));
+    expect(props.onChangeSettings).toHaveBeenCalledOnce();
+    const saved = props.onChangeSettings.mock.calls[0][0];
+    expect(saved.launch_arguments).toBe('-windowed');
+    expect(saved.env_vars.DXVK_ASYNC).toBe('1');
+  });
+
+  it('keeps both in the reverse order: toggle, then a General edit, then save', async () => {
+    const props = page({ tweaks: [tweak] });
+    fireEvent.click(gear());
+    fireEvent.click(tweaksTab());
+    fireEvent.click(screen.getByRole('switch', { name: /Use fsync/ }));
+    fireEvent.click(generalTab());
+    const args = await screen.findByPlaceholderText('-novid -fullscreen');
+    fireEvent.change(args, { target: { value: '-windowed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save config' }));
+    expect(props.onSaveSettings).toHaveBeenCalledOnce();
+    const saved = props.onSaveSettings.mock.calls[0][0];
+    expect(saved.env_vars.DXVK_ASYNC).toBe('1');
+    expect(saved.launch_arguments).toBe('-windowed');
+  });
+
+  it('shows the saved values in both tabs after a save', async () => {
+    const props = page({ tweaks: [tweak] });
+    fireEvent.click(gear());
+    fireEvent.click(tweaksTab());
+    fireEvent.click(screen.getByRole('switch', { name: /Use fsync/ }));
+    fireEvent.click(generalTab());
+    const args = await screen.findByPlaceholderText('-novid -fullscreen');
+    fireEvent.change(args, { target: { value: '-windowed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save config' }));
+    expect(props.onSaveSettings).toHaveBeenCalledOnce();
+    // The tweak still reads on…
+    fireEvent.click(tweaksTab());
+    expect(screen.getByRole('switch', { name: /Use fsync/ })).toHaveAttribute('aria-checked', 'true');
+    // …and General still shows both the edit and the tweak's env var.
+    fireEvent.click(generalTab());
+    expect((screen.getByPlaceholderText('-novid -fullscreen') as HTMLInputElement).value).toBe('-windowed');
+    expect(screen.getByDisplayValue('DXVK_ASYNC')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/Unsaved changes/)).toBeNull());
+  });
+
+  it('keeps the one scroll container while switching tabs', () => {
+    page({ tweaks: [tweak] });
+    fireEvent.click(gear());
+    const scroll = screen.getByTestId('gs-tab-scroll');
+    fireEvent.click(tweaksTab());
+    expect(screen.getByTestId('gs-tab-scroll')).toBe(scroll);
+    fireEvent.click(generalTab());
+    expect(screen.getByTestId('gs-tab-scroll')).toBe(scroll);
   });
 });

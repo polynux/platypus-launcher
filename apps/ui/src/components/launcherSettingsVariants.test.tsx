@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import * as matchers from 'vitest-axe/matchers';
 import 'vitest-axe/extend-expect';
@@ -47,4 +47,16 @@ describe('Launcher Settings catalog variants', () => {
       (expect(await axe(container)) as any).toHaveNoViolations();
     });
   }
+
+  it('moves between the sections with the arrow keys, around the ends', () => {
+    state.variants = { 'settings.presentation': 'page', 'settings.navigation': 'tabs', 'section.chrome': 'plain' };
+    render(<SettingsFixture presentation="page" />);
+    const tabs = screen.getAllByRole('tab');
+    fireEvent.keyDown(tabs[0], { key: 'ArrowDown' });
+    expect(tabs[1]).toHaveFocus();
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tabs[1].id);
+    fireEvent.keyDown(tabs[1], { key: 'ArrowUp' });
+    fireEvent.keyDown(tabs[0], { key: 'ArrowUp' });
+    expect(tabs[tabs.length - 1]).toHaveFocus();
+  });
 });

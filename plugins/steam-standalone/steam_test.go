@@ -23,7 +23,7 @@ import (
 
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
-	"platypus/internal/settings"
+	"platypus/internal/plugtest"
 	"platypus/internal/stores"
 	"platypus/internal/testenv"
 	"platypus/internal/types"
@@ -33,47 +33,6 @@ import (
 const id = "steam-standalone"
 
 var outMu sync.Mutex
-
-type backend struct{ m *plugins.Manager }
-
-func (b backend) Size(ctx context.Context, j types.Job) (plugins.InstallSize, error) {
-	var s plugins.InstallSize
-	err := b.m.Call(ctx, j.Source, "game.installSize", map[string]any{"id": j.StoreGameID}, &s)
-	return s, err
-}
-
-func (b backend) Start(ctx context.Context, j types.Job) error {
-	p := map[string]any{"id": j.StoreGameID, "jobId": j.ID}
-	if j.Kind != jobs.KindUninstall {
-		p["installDir"] = j.InstallDir
-		if j.Title != "" {
-			p["title"] = j.Title
-		}
-		if j.Repair {
-			p["repair"] = true
-		}
-	}
-	if j.Kind == jobs.KindWorkshop {
-		return b.m.Call(ctx, j.Source, "workshop.sync", p, nil)
-	}
-	return b.m.Call(ctx, j.Source, "game."+j.Kind, p, nil)
-}
-
-func (b backend) Cancel(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
-}
-
-func copyFile(t *testing.T, src, dst string, mode os.FileMode) {
-	t.Helper()
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.MkdirAll(filepath.Dir(dst), 0o755)
-	if err := os.WriteFile(dst, data, mode); err != nil {
-		t.Fatal(err)
-	}
-}
 
 type env struct {
 	t           *testing.T
@@ -154,7 +113,7 @@ func setup(t *testing.T) *env {
 		t.Logf("test root: %s", root)
 	}
 	plug := filepath.Join(root, "plugins", id)
-	copyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
+	plugtest.CopyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
 	// The plugin's `#!/usr/bin/env python3` must keep resolving when a test
 	// empties HOME: point it at the real interpreter instead of a shim.
 	if prebuiltPython != "" {
@@ -176,7 +135,7 @@ func setup(t *testing.T) *env {
 	}
 	for _, f := range binSrc {
 		if !f.IsDir() && (strings.HasSuffix(f.Name(), ".py") || f.Name() == "platypus-steam") {
-			copyFile(t, filepath.Join("bin", f.Name()), filepath.Join(binDir, f.Name()), 0o755)
+			plugtest.CopyFile(t, filepath.Join("bin", f.Name()), filepath.Join(binDir, f.Name()), 0o755)
 		}
 	}
 	// Fixture variants (bare_elf/windows_only plus FAKE_DD_STEAMWORKS) ride
@@ -240,44 +199,17 @@ func setup(t *testing.T) *env {
 	}
 	t.Setenv("PLATYPUS_STEAM_CM_SERVER", endpoint)
 
-	sets, _ := settings.Open(filepath.Join(root, "settings.json"))
 	notes := &notifyLog{}
-	e := &env{t: t, root: root, folder: filepath.Join(root, "Games", "steam"), gamesFolder: filepath.Join(root, "Games"), cmState: cmState, notes: notes}
+	e := &env{t: t, root: root, cmState: cmState, notes: notes}
 	// platypus-steam-dl is built once per run and copied here, the way
 	// install.sh ships it into the plugin's bin/.
 	// Logins and downloads both go through it, against the fake CM.
-	copyFile(t, testenv.Build(t, dlPkg), filepath.Join(binDir, "platypus-steam-dl"), 0o755)
+	plugtest.CopyFile(t, testenv.Build(t, dlPkg), filepath.Join(binDir, "platypus-steam-dl"), 0o755)
 	// The fake CDN serves the fixture depot; the fake CM points the
 	// downloader at it (see fakesteam).
 	e.refreshCDN()
-	var q *jobs.Queue
-	m := plugins.NewManager(plugins.Options{
-		Dir: filepath.Join(root, "plugins"), LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: sets,
-		OnNotify: func(pid, method string, params json.RawMessage) {
-			notes.add(method, params)
-			var u plugins.JobUpdate
-			if json.Unmarshal(params, &u) == nil {
-				q.Notify(pid, method, u)
-			}
-		},
-		OnExit: func(pid string, err error) { q.PluginExited(pid, err) },
-	})
-	q, _ = jobs.Open(filepath.Join(root, "jobs.json"), backend{m}, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	go q.Run(ctx)
-	t.Cleanup(func() { cancel(); m.Shutdown() })
-
-	if _, err := m.Discover(); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Approve(id); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := m.Plugin(id)
-	if p.Status != plugins.StatusReady {
-		t.Fatalf("not ready: %+v", p)
-	}
-	e.m, e.q, e.store = m, q, stores.NewPlugin(m, p, func() []string { return m.Folders(id, e.gamesFolder) })
+	h := plugtest.NewHost(t, root, id, notes.add)
+	e.m, e.q, e.store, e.folder, e.gamesFolder = h.Manager, h.Queue, h.Store, h.Folder, h.Games
 	return e
 }
 
@@ -415,17 +347,7 @@ func TestSaveContextWithNoSteamClientIsEmpty(t *testing.T) {
 
 func (e *env) waitJob(jobID string) types.Job {
 	e.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range e.q.List() {
-			if x.ID == jobID && (x.State == jobs.StateDone || x.State == jobs.StateFailed) {
-				return x
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	e.t.Fatalf("job never finished: %+v", e.q.List())
-	return types.Job{}
+	return plugtest.WaitFor(e.t, e.q, jobID, "its end", plugtest.Ended)
 }
 
 // libraryDisk mirrors the plugin's private data folder, for flipping launch

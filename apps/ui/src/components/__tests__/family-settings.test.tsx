@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, screen, waitFor, act } from '@testing-library/react';
-import { Effect } from 'effect';
 import type { FamilyWarning, Game, SettingsSaved, SettingsView, StorePlugin } from '../../types';
 
 const api = vi.hoisted(() => ({
@@ -14,13 +13,7 @@ const family = vi.hoisted(() => ({ onWarning: null as null | ((w: unknown) => vo
 
 vi.mock('../../effect/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../effect/runtime')>()),
-  LauncherApi: new Proxy(api, {
-    // Each call is an Effect of whatever the test's mock resolves to.
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+  LauncherApi: (await import('../../test/effectApi')).effectApi(api),
   onFamily: (cb: (w: unknown) => void) => {
     family.onWarning = cb;
     return () => { family.onWarning = null; };

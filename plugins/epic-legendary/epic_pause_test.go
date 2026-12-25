@@ -8,13 +8,9 @@ import (
 	"time"
 
 	"platypus/internal/jobs"
+	"platypus/internal/plugtest"
 	"platypus/internal/types"
 )
-
-func (b backend) Discard(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.discard", map[string]any{
-		"jobId": j.ID, "id": j.StoreGameID, "kind": j.Kind, "installDir": j.InstallDir}, nil)
-}
 
 func (e *env) login(t *testing.T) {
 	t.Helper()
@@ -24,34 +20,6 @@ func (e *env) login(t *testing.T) {
 		t.Fatalf("login: %+v, %v", st, err)
 	}
 }
-
-func waitFor(t *testing.T, q *jobs.Queue, jobID string, ok func(types.Job) bool, what string) types.Job {
-	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range q.List() {
-			if x.ID == jobID {
-				if ok(x) {
-					return x
-				}
-				if x.State == jobs.StateFailed {
-					t.Fatalf("job failed while waiting for %s: %+v", what, x)
-				}
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("job never reached %s: %+v", what, q.List())
-	return types.Job{}
-}
-
-func inState(state string) func(types.Job) bool {
-	return func(j types.Job) bool { return j.State == state }
-}
-
-func started(j types.Job) bool { return j.State == jobs.StateRunning && j.Bytes > 0 }
-
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 // A slow legendary and a private config folder (where its resume file goes).
 func slowLegendary(t *testing.T) string {
@@ -71,15 +39,15 @@ func TestEpicPauseResumeFinishesTheInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, e.q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, e.q, j.ID, "first progress", plugtest.Downloading)
 	if err := e.q.Pause(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, e.q, j.ID, inState(jobs.StatePaused), "paused")
+	plugtest.WaitState(t, e.q, j.ID, jobs.StatePaused)
 	if err := e.q.Resume(j.ID); err != nil {
 		t.Fatal(err)
 	}
-	if done := waitFor(t, e.q, j.ID, inState(jobs.StateDone), "done"); done.ID != j.ID {
+	if done := plugtest.WaitState(t, e.q, j.ID, jobs.StateDone); done.ID != j.ID {
 		t.Fatalf("resumed under another id: %+v", done)
 	}
 	if !e.library(t)["Goose"].IsInstalled {
@@ -97,22 +65,22 @@ func TestEpicDiscardRemovesPartialFolderAndResumeFile(t *testing.T) {
 	resume := filepath.Join(cfg, "tmp", "Goose.resume")
 
 	j, _ := e.q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, e.folder)
-	waitFor(t, e.q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, e.q, j.ID, "first progress", plugtest.Downloading)
 	if err := e.q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, e.q, j.ID, inState(jobs.StateCanceled), "canceled")
+	plugtest.WaitState(t, e.q, j.ID, jobs.StateCanceled)
 	partial := filepath.Join(e.folder, "UntitledGooseGame")
-	if !exists(filepath.Join(partial, ".cache")) || !exists(resume) {
-		t.Fatalf("cancel must keep legendary's partial data (folder %v, resume %v)", exists(partial), exists(resume))
+	if !plugtest.Exists(filepath.Join(partial, ".cache")) || !plugtest.Exists(resume) {
+		t.Fatalf("cancel must keep legendary's partial data (folder %v, resume %v)", plugtest.Exists(partial), plugtest.Exists(resume))
 	}
 	if err := e.q.Discard(context.Background(), j.ID); err != nil {
 		t.Fatalf("discard: %v", err)
 	}
-	if exists(partial) || exists(resume) {
-		t.Fatalf("leftovers remain (folder %v, resume %v)", exists(partial), exists(resume))
+	if plugtest.Exists(partial) || plugtest.Exists(resume) {
+		t.Fatalf("leftovers remain (folder %v, resume %v)", plugtest.Exists(partial), plugtest.Exists(resume))
 	}
-	if !exists(filepath.Join(e.folder, "Other", "keep.txt")) || !exists(e.folder) {
+	if !plugtest.Exists(filepath.Join(e.folder, "Other", "keep.txt")) || !plugtest.Exists(e.folder) {
 		t.Fatal("discard deleted something that wasn't the job's")
 	}
 	// The other, preinstalled game outside Platypus's folder is untouched.
@@ -121,7 +89,7 @@ func TestEpicDiscardRemovesPartialFolderAndResumeFile(t *testing.T) {
 	}
 	// Installing afterwards works.
 	j2, _ := e.q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, e.folder)
-	waitFor(t, e.q, j2.ID, inState(jobs.StateDone), "done")
+	plugtest.WaitState(t, e.q, j2.ID, jobs.StateDone)
 }
 
 // Canceling an update and discarding it leaves the installed game alone.
@@ -131,7 +99,7 @@ func TestEpicDiscardOfAnUpdateKeepsTheGame(t *testing.T) {
 	e.login(t)
 	game := e.library(t)["Goose"]
 	j, _ := e.q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, e.folder)
-	waitFor(t, e.q, j.ID, inState(jobs.StateDone), "done")
+	plugtest.WaitState(t, e.q, j.ID, jobs.StateDone)
 	gameDir := filepath.Join(e.folder, "UntitledGooseGame")
 	os.WriteFile(filepath.Join(cfg, "dummy"), nil, 0o644)
 
@@ -145,7 +113,7 @@ func TestEpicDiscardOfAnUpdateKeepsTheGame(t *testing.T) {
 		if err := e.call(t, "job.discard", map[string]any{"jobId": "upd", "id": "Goose", "kind": kind, "installDir": e.folder}, nil); err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
-		if !exists(filepath.Join(gameDir, "Binaries", "Game.exe")) {
+		if !plugtest.Exists(filepath.Join(gameDir, "Binaries", "Game.exe")) {
 			t.Fatalf("a %s discard deleted the installed game", kind)
 		}
 	}
@@ -174,32 +142,32 @@ func TestEpicDiscardKeepsAGameInstalledAfterTheCancel(t *testing.T) {
 		return p
 	}
 	j, _ := e.q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, e.folder)
-	waitFor(t, e.q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, e.q, j.ID, "first progress", plugtest.Downloading)
 	// Copied in by the user while the download runs.
 	during := other("Copied During The Download")
 	if err := e.q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, e.q, j.ID, inState(jobs.StateCanceled), "canceled")
+	plugtest.WaitState(t, e.q, j.ID, jobs.StateCanceled)
 	time.Sleep(time.Second) // legendary stops
 	first := other("Installed After Cancel")
 	if err := e.q.Resume(j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, e.q, j.ID, started, "progress after resume")
+	plugtest.WaitFor(t, e.q, j.ID, "progress after resume", plugtest.Downloading)
 	if err := e.q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, e.q, j.ID, inState(jobs.StateCanceled), "canceled again")
+	plugtest.WaitState(t, e.q, j.ID, jobs.StateCanceled)
 	time.Sleep(time.Second)
 	second := other("Installed Before Discard")
 	if err := e.q.Discard(context.Background(), j.ID); err != nil {
 		t.Fatalf("discard: %v", err)
 	}
-	if !exists(during) || !exists(first) || !exists(second) {
-		t.Fatalf("the discard deleted another game (during the run: kept %v, before the resume: kept %v, before the discard: kept %v)", exists(during), exists(first), exists(second))
+	if !plugtest.Exists(during) || !plugtest.Exists(first) || !plugtest.Exists(second) {
+		t.Fatalf("the discard deleted another game (during the run: kept %v, before the resume: kept %v, before the discard: kept %v)", plugtest.Exists(during), plugtest.Exists(first), plugtest.Exists(second))
 	}
-	if exists(filepath.Join(e.folder, "UntitledGooseGame")) {
+	if plugtest.Exists(filepath.Join(e.folder, "UntitledGooseGame")) {
 		t.Fatal("the partial folder is still there")
 	}
 }

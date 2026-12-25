@@ -17,6 +17,7 @@ import (
 
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
+	"platypus/internal/plugtest"
 	"platypus/internal/types"
 )
 
@@ -144,26 +145,6 @@ except hg.RPCError as e:
 	}
 }
 
-func waitState(t *testing.T, q *jobs.Queue, jobID string, states ...string) types.Job {
-	t.Helper()
-	deadline := time.Now().Add(90 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range q.List() {
-			if x.ID != jobID {
-				continue
-			}
-			for _, s := range states {
-				if x.State == s {
-					return x
-				}
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("job %s never reached %v: %+v", jobID, states, q.List())
-	return types.Job{}
-}
-
 // installTargeted queues an install carrying a Versions target, which the
 // test backend forwards to the plugin like production does (installParams).
 func installTargeted(t *testing.T, q *jobs.Queue, game types.Game, folder string, target *types.VersionTarget) types.Job {
@@ -172,7 +153,7 @@ func installTargeted(t *testing.T, q *jobs.Queue, game types.Game, folder string
 	if err != nil {
 		t.Fatal(err)
 	}
-	return waitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed)
+	return plugtest.WaitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed)
 }
 
 func TestGogInstallTargetBuild(t *testing.T) {
@@ -275,10 +256,11 @@ func TestGogFrozenProgressFails(t *testing.T) {
 	}
 }
 
-// An unlisted build id silently installs the default (real gogdl keeps the
-// default on an unmatched --build). The plugin must fail loudly instead of
-// recording the requested build.
-func TestGogInstallUnknownBuildFails(t *testing.T) {
+// A build GOG stops serving between the size check and the download silently
+// installs the default (real gogdl keeps the default on an unmatched --build).
+// The plugin must fail loudly instead of recording the requested build.
+func TestGogInstallOfABuildThatIsGoneFails(t *testing.T) {
+	t.Setenv("FAKE_GOGDL_GONE", "7777")
 	m, q, store, folder := setup(t)
 	login(t, m)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -287,12 +269,9 @@ func TestGogInstallUnknownBuildFails(t *testing.T) {
 	if err != nil || len(lib) != 1 {
 		t.Fatalf("library: %+v, %v", lib, err)
 	}
-	j := installTargeted(t, q, lib[0], folder, &types.VersionTarget{Build: "9999"})
-	if j.State != jobs.StateFailed {
-		t.Fatalf("unlisted build install: %+v", j)
-	}
-	if !strings.Contains(j.Error, "not the requested build") {
-		t.Fatalf("unlisted build error should name the mismatch: %q", j.Error)
+	j := installTargeted(t, q, lib[0], folder, &types.VersionTarget{Build: "7777"})
+	if j.State != jobs.StateFailed || !strings.Contains(j.Error, "installed build 8888, not the requested build 7777") {
+		t.Fatalf("install of a build that is gone: %+v", j)
 	}
 }
 
@@ -377,7 +356,7 @@ func TestGogUpdateTargetBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u = waitState(t, q, u.ID, jobs.StateDone, jobs.StateFailed)
+	u = plugtest.WaitState(t, q, u.ID, jobs.StateDone, jobs.StateFailed)
 	if u.State != jobs.StateDone {
 		t.Fatalf("targeted update: %+v", u)
 	}
@@ -487,16 +466,16 @@ func TestGogCancelResumeFinishesTheInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, started, "first progress")
+	plugtest.WaitFor(t, q, j.ID, "first progress", plugtest.Downloading)
 	if err := q.Cancel(ctx, j.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, q, j.ID, inState(jobs.StateCanceled), "canceled")
+	plugtest.WaitState(t, q, j.ID, jobs.StateCanceled)
 	r, err := q.Add(jobs.KindInstall, id, game.ID, game.StoreAppID, game.Title, folder)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done := waitFor(t, q, r.ID, inState(jobs.StateDone), "resumed done"); done.ID != r.ID {
+	if done := plugtest.WaitState(t, q, r.ID, jobs.StateDone); done.ID != r.ID {
 		t.Fatalf("resumed under another id: %+v", done)
 	}
 	if !firstGame(t, store).IsInstalled {

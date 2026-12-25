@@ -22,7 +22,6 @@ import (
 	"platypus/internal/jobs"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/plugins"
-	"platypus/internal/settings"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -117,32 +116,6 @@ func (s *Session) record(method string, u plugins.JobUpdate) {
 	s.evMu.Unlock()
 }
 
-type backend struct{ m *plugins.Manager }
-
-func (b backend) Size(ctx context.Context, j types.Job) (plugins.InstallSize, error) {
-	var s plugins.InstallSize
-	err := b.m.Call(ctx, j.Source, "game.installSize", map[string]any{"id": j.StoreGameID}, &s)
-	return s, err
-}
-
-func (b backend) Start(ctx context.Context, j types.Job) error {
-	p := map[string]any{"id": j.StoreGameID, "jobId": j.ID}
-	if j.Kind != jobs.KindUninstall {
-		p["installDir"] = j.InstallDir
-		if j.Title != "" {
-			p["title"] = j.Title
-		}
-		if j.Target != nil {
-			p["target"] = j.Target
-		}
-	}
-	return b.m.Call(ctx, j.Source, "game."+j.Kind, p, nil)
-}
-
-func (b backend) Cancel(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
-}
-
 // Start copies the plugin, wires the manager/queue/store and approves it.
 func (s Suite) Start(t *testing.T) *Session {
 	t.Helper()
@@ -226,71 +199,21 @@ func (s Suite) Start(t *testing.T) *Session {
 		t.Setenv(k, v)
 	}
 
-	st, err := settings.Open(filepath.Join(root, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sess := &Session{t: t, id: s.ID, Games: filepath.Join(root, "Games"),
-		Log: filepath.Join(root, "logs", "plugin-"+s.ID+".log")}
-	var q *jobs.Queue
-	var qMu sync.Mutex
-	sess.m = plugins.NewManager(plugins.Options{
-		Dir: filepath.Join(root, "plugins"), LogDir: filepath.Join(root, "logs"),
-		DataDir: filepath.Join(root, "data"), Settings: st,
-		OnNotify: func(id, method string, params json.RawMessage) {
-			if s.OnNotify != nil {
-				s.OnNotify(method, params)
-			}
-			if method == "cloud.progress" {
-				sess.recordCloudProgress(params)
-				return
-			}
-			qMu.Lock()
-			qq := q
-			qMu.Unlock()
-			if qq == nil {
-				return // queue not open yet; early notifications carry no job state
-			}
-			var u plugins.JobUpdate
-			if json.Unmarshal(params, &u) == nil {
-				sess.record(method, u)
-				qq.Notify(id, method, u)
-			}
-		},
-		OnExit: func(id string, err error) {
-			qMu.Lock()
-			qq := q
-			qMu.Unlock()
-			if qq != nil {
-				qq.PluginExited(id, err)
-			}
-		},
+	sess := &Session{t: t, id: s.ID, Log: filepath.Join(root, "logs", "plugin-"+s.ID+".log")}
+	h := NewHost(t, root, s.ID, func(method string, params json.RawMessage) {
+		if s.OnNotify != nil {
+			s.OnNotify(method, params)
+		}
+		if method == "cloud.progress" {
+			sess.recordCloudProgress(params)
+			return
+		}
+		var u plugins.JobUpdate
+		if json.Unmarshal(params, &u) == nil {
+			sess.record(method, u)
+		}
 	})
-	sess.q, err = jobs.Open(filepath.Join(root, "jobs.json"), backend{sess.m}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	qMu.Lock()
-	q = sess.q
-	qMu.Unlock()
-	ctx, cancel := context.WithCancel(context.Background())
-	go sess.q.Run(ctx)
-	t.Cleanup(cancel)
-
-	if _, err := sess.m.Discover(); err != nil {
-		t.Fatal(err)
-	}
-	if err := sess.m.Approve(s.ID); err != nil {
-		t.Fatal(err)
-	}
-	p, ok := sess.m.Plugin(s.ID)
-	if !ok || p.Status != plugins.StatusReady {
-		t.Fatalf("plugin %s not ready: %+v", s.ID, p)
-	}
-	sess.Folder, _ = sess.m.InstallFolder(s.ID, sess.Games)
-	sess.Store = stores.NewPlugin(sess.m, p, func() []string {
-		return sess.m.Folders(s.ID, sess.Games)
-	})
+	sess.m, sess.q, sess.Store, sess.Games, sess.Folder = h.Manager, h.Queue, h.Store, h.Games, h.Folder
 	return sess
 }
 

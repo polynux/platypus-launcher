@@ -59,6 +59,8 @@ describe('friends modal chat view', () => {
     modal({ chat: chatNode(vi.fn(), vi.fn()) });
     expect(screen.getByText('Conversation with Ana')).toBeTruthy();
     expect(screen.queryByPlaceholderText('Search friends…')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Friends' })).toBeNull(); // the chat has its own
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Close']); // and its own buttons only
   });
 
   it('Back returns to the list through the chat\'s own button', () => {

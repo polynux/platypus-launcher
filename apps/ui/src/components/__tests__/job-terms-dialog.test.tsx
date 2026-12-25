@@ -1,18 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, fireEvent, screen, waitFor } from '@testing-library/react';
-import { Effect } from 'effect';
 import type { Job } from '../../types';
 import i18n from '../../lib/i18n';
 
 const api = vi.hoisted(() => ({ answerJobTerms: vi.fn() }));
 
-vi.mock('../../effect/runtime', () => ({
-  LauncherApi: new Proxy(api, {
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+vi.mock('../../effect/runtime', async () => ({
+  LauncherApi: (await import('../../test/effectApi')).effectApi(api),
 }));
 
 import { JobTermsDialog, JobTermsHost } from '../JobTermsDialog';

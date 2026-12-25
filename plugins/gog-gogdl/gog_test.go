@@ -15,41 +15,12 @@ import (
 
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
-	"platypus/internal/settings"
+	"platypus/internal/plugtest"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
 
 const id = "gog-gogdl"
-
-type backend struct{ m *plugins.Manager }
-
-func (b backend) Size(ctx context.Context, j types.Job) (plugins.InstallSize, error) {
-	var s plugins.InstallSize
-	err := b.m.Call(ctx, j.Source, "game.installSize", map[string]any{"id": j.StoreGameID}, &s)
-	return s, err
-}
-
-func (b backend) Start(ctx context.Context, j types.Job) error {
-	p := map[string]any{"id": j.StoreGameID, "jobId": j.ID}
-	if j.Kind != jobs.KindUninstall {
-		p["installDir"] = j.InstallDir
-		if j.Target != nil {
-			p["target"] = j.Target
-		}
-		if len(j.Options) > 0 {
-			p["options"] = j.Options
-		}
-	}
-	if j.Kind == jobs.KindVerify {
-		p["repair"] = j.Repair
-	}
-	return b.m.Call(ctx, j.Source, "game."+j.Kind, p, nil)
-}
-
-func (b backend) Cancel(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
-}
 
 func setup(t *testing.T, extra ...map[string]string) (*plugins.Manager, *jobs.Queue, *stores.Plugin, string) {
 	t.Helper()
@@ -58,10 +29,10 @@ func setup(t *testing.T, extra ...map[string]string) (*plugins.Manager, *jobs.Qu
 	}
 	root := t.TempDir()
 	plug := filepath.Join(root, "plugins", id)
-	copyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
-	copyFile(t, "bin/platypus-gog", filepath.Join(plug, "bin/platypus-gog"), 0o755)
+	plugtest.CopyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
+	plugtest.CopyFile(t, "bin/platypus-gog", filepath.Join(plug, "bin/platypus-gog"), 0o755)
 	bin := filepath.Join(root, "fakebin")
-	copyFile(t, "testdata/gogdl", filepath.Join(bin, "gogdl"), 0o755)
+	plugtest.CopyFile(t, "testdata/gogdl", filepath.Join(bin, "gogdl"), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	state := filepath.Join(root, "gogdl-state.json")
@@ -77,47 +48,8 @@ func setup(t *testing.T, extra ...map[string]string) (*plugins.Manager, *jobs.Qu
 		}
 	}
 
-	sets, _ := settings.Open(filepath.Join(root, "settings.json"))
-	var q *jobs.Queue
-	m := plugins.NewManager(plugins.Options{
-		Dir: filepath.Join(root, "plugins"), LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: sets,
-		OnNotify: func(pid, method string, params json.RawMessage) {
-			var u plugins.JobUpdate
-			if json.Unmarshal(params, &u) == nil {
-				q.Notify(pid, method, u)
-			}
-		},
-		OnExit: func(pid string, err error) { q.PluginExited(pid, err) },
-	})
-	q, _ = jobs.Open(filepath.Join(root, "jobs.json"), backend{m}, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	go q.Run(ctx)
-	t.Cleanup(func() { cancel(); m.Shutdown() })
-
-	if _, err := m.Discover(); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Approve(id); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := m.Plugin(id)
-	if p.Status != plugins.StatusReady {
-		t.Fatalf("not ready: %+v", p)
-	}
-	folder, _ := m.InstallFolder(id, filepath.Join(root, "Games"))
-	return m, q, stores.NewPlugin(m, p, func() []string { return m.Folders(id, filepath.Join(root, "Games")) }), folder
-}
-
-func copyFile(t *testing.T, src, dst string, mode os.FileMode) {
-	t.Helper()
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.MkdirAll(filepath.Dir(dst), 0o755)
-	if err := os.WriteFile(dst, data, mode); err != nil {
-		t.Fatal(err)
-	}
+	h := plugtest.NewHost(t, root, id, nil)
+	return h.Manager, h.Queue, h.Store, h.Folder
 }
 
 func call(t *testing.T, m *plugins.Manager, method string, params, result any) error {
@@ -196,7 +128,7 @@ func installWith(t *testing.T, q *jobs.Queue, store *stores.Plugin, folder strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done := waitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed); done.State != jobs.StateDone {
+	if done := plugtest.WaitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed); done.State != jobs.StateDone {
 		t.Fatalf("install: %+v", done)
 	}
 	lib, err = store.Library(ctx)
@@ -222,7 +154,7 @@ func runVerify(t *testing.T, q *jobs.Queue, game types.Game, dir string, repair 
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := waitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed)
+	done := plugtest.WaitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed)
 	if done.State != jobs.StateDone || done.Verify == nil {
 		t.Fatalf("verify (repair %v): %+v", repair, done)
 	}
@@ -399,7 +331,7 @@ func TestGogInstallSendsOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done := waitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed); done.State != jobs.StateDone {
+	if done := plugtest.WaitState(t, q, j.ID, jobs.StateDone, jobs.StateFailed); done.State != jobs.StateDone {
 		t.Fatalf("install: %+v", done)
 	}
 	readCalls(t).check(t, "--lang de-DE --with-dlcs --dlcs 111,222")

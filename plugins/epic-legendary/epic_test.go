@@ -23,7 +23,7 @@ import (
 	"platypus/internal/jobs"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/plugins"
-	"platypus/internal/settings"
+	"platypus/internal/plugtest"
 	"platypus/internal/stats"
 	"platypus/internal/stores"
 	"platypus/internal/types"
@@ -75,48 +75,6 @@ type env struct {
 	pt     *playtimeStub
 }
 
-type backend struct{ m *plugins.Manager }
-
-func (b backend) Size(ctx context.Context, j types.Job) (plugins.InstallSize, error) {
-	var s plugins.InstallSize
-	params := map[string]any{"id": j.StoreGameID}
-	if j.Target != nil {
-		params["target"] = j.Target
-	}
-	err := b.m.Call(ctx, j.Source, "game.installSize", params, &s)
-	return s, err
-}
-
-func (b backend) Start(ctx context.Context, j types.Job) error {
-	p := map[string]any{"id": j.StoreGameID, "jobId": j.ID}
-	if j.Kind != jobs.KindUninstall {
-		p["installDir"] = j.InstallDir
-	}
-	if j.Target != nil {
-		p["target"] = j.Target
-	}
-	if j.Kind == jobs.KindVerify {
-		p["repair"] = j.Repair
-	}
-	return b.m.Call(ctx, j.Source, "game."+j.Kind, p, nil)
-}
-
-func (b backend) Cancel(ctx context.Context, j types.Job) error {
-	return b.m.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
-}
-
-func copyFile(t *testing.T, src, dst string, mode os.FileMode) {
-	t.Helper()
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.MkdirAll(filepath.Dir(dst), 0o755)
-	if err := os.WriteFile(dst, data, mode); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func setup(t *testing.T) *env {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
@@ -124,13 +82,13 @@ func setup(t *testing.T) *env {
 	}
 	root := t.TempDir()
 	plug := filepath.Join(root, "plugins", id)
-	copyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
-	copyFile(t, "bin/platypus-epic", filepath.Join(plug, "bin/platypus-epic"), 0o755)
+	plugtest.CopyFile(t, "plugin.json", filepath.Join(plug, "plugin.json"), 0o644)
+	plugtest.CopyFile(t, "bin/platypus-epic", filepath.Join(plug, "bin/platypus-epic"), 0o755)
 	bin := filepath.Join(root, "fakebin")
-	copyFile(t, "testdata/legendary", filepath.Join(bin, "legendary"), 0o755)
+	plugtest.CopyFile(t, "testdata/legendary", filepath.Join(bin, "legendary"), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	e := &env{state: filepath.Join(root, "legendary-state.json"), games: filepath.Join(root, "Games")}
+	e := &env{state: filepath.Join(root, "legendary-state.json")}
 	t.Setenv("FAKE_LEGENDARY_STATE", e.state)
 	// legendary's config folder holds the manifests this plugin archives.
 	if os.Getenv("LEGENDARY_CONFIG_PATH") == "" {
@@ -148,37 +106,8 @@ func setup(t *testing.T) *env {
 	}}})
 	os.WriteFile(e.state, st, 0o644)
 
-	sets, _ := settings.Open(filepath.Join(root, "settings.json"))
-	var q *jobs.Queue
-	e.m = plugins.NewManager(plugins.Options{
-		Dir: filepath.Join(root, "plugins"), LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: sets,
-		OnNotify: func(pid, method string, params json.RawMessage) {
-			var u plugins.JobUpdate
-			if json.Unmarshal(params, &u) == nil {
-				q.Notify(pid, method, u)
-			}
-		},
-		OnExit: func(pid string, err error) { q.PluginExited(pid, err) },
-	})
-	q, _ = jobs.Open(filepath.Join(root, "jobs.json"), backend{e.m}, nil)
-	e.q = q
-	ctx, cancel := context.WithCancel(context.Background())
-	go q.Run(ctx)
-	t.Cleanup(func() { cancel(); e.m.Shutdown() })
-
-	list, _ := e.m.Discover()
-	if len(list) != 1 || list[0].Status != plugins.StatusUnapproved {
-		t.Fatalf("discovery: %+v", list)
-	}
-	if err := e.m.Approve(id); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := e.m.Plugin(id)
-	if p.Status != plugins.StatusReady {
-		t.Fatalf("not ready: %+v", p)
-	}
-	e.folder, _ = e.m.InstallFolder(id, e.games)
-	e.store = stores.NewPlugin(e.m, p, func() []string { return e.m.Folders(id, e.games) })
+	h := plugtest.NewHost(t, root, id, nil)
+	e.m, e.q, e.store, e.games, e.folder = h.Manager, h.Queue, h.Store, h.Games, h.Folder
 	return e
 }
 
@@ -211,17 +140,7 @@ func (e *env) calls(t *testing.T) string {
 
 func (e *env) wait(t *testing.T, jobID string) types.Job {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, x := range e.q.List() {
-			if x.ID == jobID && (x.State == jobs.StateDone || x.State == jobs.StateFailed) {
-				return x
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("job never finished: %+v", e.q.List())
-	return types.Job{}
+	return plugtest.WaitFor(t, e.q, jobID, "its end", plugtest.Ended)
 }
 
 func (e *env) run(t *testing.T, kind string, g types.Game) types.Job {

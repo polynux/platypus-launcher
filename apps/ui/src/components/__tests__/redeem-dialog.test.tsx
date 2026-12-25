@@ -40,13 +40,16 @@ beforeEach(() => {
 
 describe('redeem a code', () => {
   it('stays disabled until something is typed, and caps the length at the core limit', () => {
-    render(<RedeemDialog stores={[echo]} onClose={() => {}} />);
+    const onClose = vi.fn();
+    render(<RedeemDialog stores={[echo]} onClose={onClose} />);
     const submit = screen.getByRole('button', { name: 'Redeem' }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     const input = screen.getByLabelText(/Code/) as HTMLInputElement;
     expect(input.maxLength).toBe(128);
     fireEvent.change(input, { target: { value: '   ' } });
     expect(submit.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('sends the trimmed code to that store only and lists what it granted', async () => {

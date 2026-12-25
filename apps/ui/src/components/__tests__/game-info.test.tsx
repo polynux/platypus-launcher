@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { Effect } from 'effect';
 import type { ArtCandidate, Game } from '../../types';
 
 const api = vi.hoisted(() => ({
@@ -12,12 +11,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../effect/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../effect/runtime')>()),
-  LauncherApi: new Proxy(api, {
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+  LauncherApi: (await import('../../test/effectApi')).effectApi(api),
 }));
 
 import { GamePage, invalidateGameDetailsCache } from '../GamePage';

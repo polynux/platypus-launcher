@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { Effect } from 'effect';
 import type { Game, StorePlugin, VersionInfo } from '../../types';
 
 const api = vi.hoisted(() => ({
@@ -17,13 +16,7 @@ const openUrl = vi.hoisted(() => vi.fn());
 
 vi.mock('../../effect/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../effect/runtime')>()),
-  LauncherApi: new Proxy(api, {
-    // Each call returns an Effect of whatever the test's mock resolves to.
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+  LauncherApi: (await import('../../test/effectApi')).effectApi(api),
 }));
 
 import { VersionsDialog } from '../VersionsDialog';
