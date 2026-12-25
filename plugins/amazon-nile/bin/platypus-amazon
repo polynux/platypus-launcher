@@ -460,7 +460,7 @@ def follow_install(job_id, app, cmds):
             state.update(percent=min(float(m.group(1)), 100), bytes=int(m.group(2)), total=int(m.group(3)))
             notify("job.progress", dict(state))
 
-    failure, ig, repaired = None, {}, False
+    failure, ig, repaired = None, {}, len(cmds) > 1
     try:
         while cmds:
             started = time.time()
@@ -477,8 +477,8 @@ def follow_install(job_id, app, cmds):
             # nile says nothing about files it couldn't download and marks the
             # game installed: look, remember it whatever happens next, and
             # repair it once.
-            failure = missing_files(ig, started, bad)
-            remember_incomplete(app, bool(failure))
+            failure, partial = missing_files(ig, started, bad)
+            remember_incomplete(app, partial if failure else None)
             if failure and not repaired:
                 repaired = True
                 state.update(phase="repairing", percent=0)
@@ -501,23 +501,25 @@ def canceled(job_id):
 
 
 def missing_files(ig, started, bad):
-    """Why the files of a game nile says it installed aren't all there, or None.
-    A download that fails leaves its "<file>.patch" behind."""
-    found, failed = 0, len(bad)
+    """Why the files of a game nile says it installed aren't all there, or
+    None, and the partial files that are: a download that fails leaves its
+    "<file>.patch" behind."""
+    found, partial = 0, []
     for root, _dirs, files in os.walk(ig["path"]):
         for name in files:
+            path = os.path.join(root, name)
             try:
-                st = os.stat(os.path.join(root, name))
+                st = os.stat(path)
             except OSError:
                 continue
             found += st.st_size
             if name.endswith(".patch") and st.st_mtime >= started - 1:
-                failed += 1
-    if failed:
-        return f"some files couldn't be downloaded ({failed}); retry the job"
+                partial.append(os.path.relpath(path, ig["path"]))
+    if bad or partial:
+        return f"some files couldn't be downloaded ({len(bad) + len(partial)}); retry the job", partial
     if found < int(ig.get("size") or 0):
-        return "some files of the game are missing; retry the job"
-    return None
+        return "some files of the game are missing; retry the job", partial
+    return None, partial
 
 
 def incomplete_path():
@@ -525,33 +527,46 @@ def incomplete_path():
 
 
 def incomplete_games():
-    """The games nile calls installed though files are missing."""
+    """The games nile calls installed though files are missing, with the partial
+    files failed downloads left in their folder."""
     try:
         with open(incomplete_path()) as f:
-            return set(json.load(f))
+            return dict(json.load(f))
     except (OSError, ValueError, TypeError):
-        return set()
+        return {}
 
 
-def remember_incomplete(app, missing):
+def remember_incomplete(app, partial):
+    """Notes the partial files of an incomplete game, or with None that it is
+    complete or gone."""
     with incomplete_lock:
         games = incomplete_games()
-        if (app in games) == missing:
-            return
-        games ^= {app}
+        if partial is None:
+            if games.pop(app, None) is None:
+                return
+        else:
+            games[app] = sorted(set(games.get(app, [])) | set(partial))
         tmp = incomplete_path() + ".new"
         with open(tmp, "w") as f:
-            json.dump(sorted(games), f)
+            json.dump(games, f)
         os.replace(tmp, incomplete_path())
 
 
-def remove_partial_files(path):
-    """Deletes what failed downloads left in a game that is being uninstalled:
-    nile only deletes the game's own files."""
-    for root, _dirs, files in os.walk(path):
-        for name in files:
-            if name.endswith(".patch"):
-                os.remove(os.path.join(root, name))
+def remove_partial_files(path, partial):
+    """Deletes the partial files left in a game nile just uninstalled, and the
+    folders that leaves empty: nile only deletes the game's own files."""
+    for rel in partial:
+        file = os.path.normpath(os.path.join(path, rel))
+        if not file.startswith(os.path.join(path, "")):
+            continue
+        try:
+            os.remove(file)
+            folder = os.path.dirname(file)
+            while folder.startswith(path) and not os.listdir(folder):
+                os.rmdir(folder)
+                folder = os.path.dirname(folder)
+        except OSError:
+            pass  # gone with the game
 
 
 def follow_uninstall(job_id, app):
@@ -559,12 +574,11 @@ def follow_uninstall(job_id, app):
     try:
         ig = installed_games().get(app)
         if ig:
-            if app in incomplete_games():
-                remove_partial_files(ig["path"])
             failure = run_nile(job_id, ["uninstall", app])
             if app not in installed_games():
                 failure = None
-                remember_incomplete(app, False)
+                remove_partial_files(ig["path"], incomplete_games().get(app, []))
+                remember_incomplete(app, None)
             elif not failure:
                 failure = "nile didn't remove the game"
     except Exception as e:  # a job always ends

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,8 +134,15 @@ func TestAmazonMissingFilesAreRepaired(t *testing.T) {
 			if j.State != jobs.StateFailed || !strings.Contains(j.Error, "couldn't be downloaded") {
 				t.Fatalf("install: %+v", j)
 			}
-			if got := calls(t); strings.Count(got, "verify amzn1.tt.1") != 1 || strings.Index(got, "update amzn1.tt.1") > strings.Index(got, "verify amzn1.tt.1") {
-				t.Fatalf("calls, want one repair:\n%s", got)
+			if got := repairs(t); got != "update verify" {
+				t.Fatalf("nile ran %q after the install, want one repair", got)
+			}
+			// A retry is a repair already: it isn't repeated when it fails.
+			if err := q.Retry(j.ID); err != nil {
+				t.Fatal(err)
+			}
+			if j = waitJob(t, q, j.ID); j.State != jobs.StateFailed || repairs(t) != "update verify update verify" {
+				t.Fatalf("a retry that fails too: %+v, nile ran %q", j, repairs(t))
 			}
 			amazonStore(t, map[string]any{})
 			if err := q.Retry(j.ID); err != nil {
@@ -148,7 +156,19 @@ func TestAmazonMissingFilesAreRepaired(t *testing.T) {
 	}
 }
 
-// The files of the version the store has now, and nothing else.
+// repairs lists the update and verify runs so far.
+func repairs(t *testing.T) string {
+	t.Helper()
+	var ran []string
+	for _, line := range strings.Split(calls(t), "\n") {
+		if cmd, _, ok := strings.Cut(line, " amzn1.tt.1 --path"); ok {
+			ran = append(ran, cmd)
+		}
+	}
+	return strings.Join(ran, " ")
+}
+
+// checkFiles wants the files of that version, and nothing else.
 func checkFiles(t *testing.T, dir, version string) {
 	t.Helper()
 	if raw, _ := os.ReadFile(filepath.Join(dir, "bin", "game.exe")); string(raw) != "MZ"+version {
@@ -157,9 +177,29 @@ func checkFiles(t *testing.T, dir, version string) {
 	if st, err := os.Stat(filepath.Join(dir, "data.pak")); err != nil || st.Size() != 3*MIB {
 		t.Errorf("data.pak: %v, %v", st, err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, "*", "*.patch")); len(left) != 0 {
-		t.Errorf("left behind: %v", left)
+	want := []string{"bin/game.exe", "data.pak", "fuel.json", "unins000.exe"}
+	if version == "v1" {
+		want = []string{"bin/game.exe", "data.pak", "fuel.json", "old.txt", "unins000.exe"}
 	}
+	if got := filesIn(t, dir); !slices.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+}
+
+func filesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 // A game with missing files ends complete and at the store's version, however
@@ -209,7 +249,7 @@ func TestAmazonIncompleteGamesBecomeCurrent(t *testing.T) {
 }
 
 // nile only deletes the game's own files: what a failed download left, maybe
-// gigabytes, goes too.
+// gigabytes, goes too. The user's own files stay, whatever their name.
 func TestAmazonUninstallOfAnIncompleteGame(t *testing.T) {
 	m, q, store, folder := setup(t)
 	login(t, m)
@@ -218,11 +258,25 @@ func TestAmazonUninstallOfAnIncompleteGame(t *testing.T) {
 	if j := run(t, q, jobs.KindInstall, game, folder); j.State != jobs.StateFailed {
 		t.Fatalf("install: %+v", j)
 	}
+	dir := filepath.Join(folder, "Amazon Game")
+	if got := filesIn(t, dir); !slices.Contains(got, "data.pak.patch") || !slices.Contains(got, "bin/game.exe.patch") {
+		t.Fatalf("files = %v, want two partial ones", got)
+	}
+	mod := filepath.Join(dir, "mods", "fix.patch")
+	if err := os.MkdirAll(filepath.Dir(mod), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mod, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if j := run(t, q, jobs.KindUninstall, game, folder); j.State != jobs.StateDone {
 		t.Fatalf("uninstall: %+v", j)
 	}
-	if left, _ := filepath.Glob(filepath.Join(folder, "Amazon Game", "*")); len(left) != 0 {
-		t.Fatalf("left behind: %v", left)
+	if got := filesIn(t, dir); !slices.Equal(got, []string{"mods/fix.patch"}) {
+		t.Fatalf("left behind: %v, want the user's file alone", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "bin")); !os.IsNotExist(err) {
+		t.Fatalf("an empty folder was left: %v", err)
 	}
 }
 
