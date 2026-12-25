@@ -147,7 +147,8 @@ func TestPausedMidStartKeepsItsFolder(t *testing.T) {
 // A pause racing a failure: whichever wins, a job that ends up paused still
 // has its folder. The deep path makes the clean-up long enough to race.
 func TestPauseRacingAFailureKeepsItsFolder(t *testing.T) {
-	q, _ := newQueue(t, &fakeBackend{})
+	b := &fakeBackend{}
+	q, _ := newQueue(t, b)
 	paused := 0
 	for i := range 50 {
 		id := strconv.Itoa(i)
@@ -156,7 +157,7 @@ func TestPauseRacingAFailureKeepsItsFolder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitState(t, q, j.ID, StateRunning)
+		b.waitStarts(i+1, 3*time.Second) // the folder is made by then
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
