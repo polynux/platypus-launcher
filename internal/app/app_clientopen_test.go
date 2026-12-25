@@ -145,8 +145,8 @@ func TestClientOpenFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenClient: %v", err)
 	}
-	if !strings.Contains(msg, "Opened Echo") {
-		t.Fatalf("open message = %q, want the client named", msg)
+	if msg.Code != "client.opened" || msg.Params["client"] != "Echo" || !strings.Contains(msg.Message, "Opened Echo") {
+		t.Fatalf("open notice = %+v, want the client named", msg)
 	}
 	pollClientRunning(t, e, true)
 	// The client ran under the runner in the pinned client prefix, with no
@@ -177,7 +177,7 @@ func TestClientOpenDouble(t *testing.T) {
 	t.Cleanup(func() { e.a.stopOpenClient("echo") })
 	var wg sync.WaitGroup
 	type result struct {
-		msg string
+		msg types.Notice
 		err error
 	}
 	res := make([]result, 2)
@@ -192,12 +192,12 @@ func TestClientOpenDouble(t *testing.T) {
 	var opened, refused int
 	for _, r := range res {
 		switch {
-		case r.err == nil && strings.Contains(r.msg, "Opened Echo"):
+		case r.err == nil && r.msg.Code == "client.opened":
 			opened++
 		case apperr.CodeOf(r.err) == "client.running":
 			refused++
 		default:
-			t.Fatalf("OpenClient: msg %q err %v, want one open and one refusal", r.msg, r.err)
+			t.Fatalf("OpenClient: msg %+v err %v, want one open and one refusal", r.msg, r.err)
 		}
 	}
 	if opened != 1 || refused != 1 {

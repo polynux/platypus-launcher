@@ -1043,13 +1043,18 @@ func freshMarkerTime(prefix string) (time.Time, bool) {
 
 // sourceWarning describes a source that failed to list. The plugin's message
 // is shown as is; its error code only tells a login problem (-32001) from a
-// temporary "unavailable right now" (-32002).
+// temporary "unavailable right now" (-32002). What the core itself refused
+// (a plugin to approve again) is translatable.
 func sourceWarning(source string, err error) types.SourceWarning {
-	return types.SourceWarning{
+	w := types.SourceWarning{
 		Source: source, Message: err.Error(),
 		NeedsAuth:   plugins.IsAuthRequired(err),
 		Unavailable: plugins.IsUnavailable(err),
 	}
+	if apperr.CodeOf(err) != "" {
+		w.Notice = &types.Notice{Message: err.Error(), Code: apperr.CodeOf(err), Params: apperr.ParamsOf(err)}
+	}
+	return w
 }
 
 // GetGameDetails returns summary, screenshots and achievements for the game
@@ -1483,7 +1488,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (type
 func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (types.Notice, error) {
 	var sessLog io.WriteCloser
 	if cl.Wine != nil {
-		extra = append(extra, session.WithOnExit(func(session.ExitInfo) { a.clearWineSession(game.ID) }))
+		extra = append(extra, session.WithOnEnd(func() { a.clearWineSession(game.ID) }))
 		if lw, err := a.sessions.OpenSessionLog(game.ID, redactedCommand(cmd, cl.Wine.Redact), cl.Wine.Redact); err == nil {
 			sessLog = lw
 			cmd.Stdout, cmd.Stderr = lw, lw
@@ -1521,7 +1526,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	asked := time.Now()
 	started, run, err := a.startClientCommand(cmd, iso, game.Source, cl.Client, "")
 	if err != nil {
-		return failed(fmt.Errorf("%s client: %w", strings.ToLower(cl.Client), err))
+		return failed(clientFailed(strings.ToLower(cl.Client)+" client", cl.Client, err))
 	}
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
 	status := cl.ClientStatus

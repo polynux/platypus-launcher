@@ -91,7 +91,7 @@ export function ClientCardActions({ plugin: p, gameCount, onNotify }: {
   const open = () => {
     setBusy(true);
     Effect.runPromise(LauncherApi.openClient(p.id))
-      .then((msg) => onNotify?.(msg))
+      .then((n) => onNotify?.(noticeText(n)))
       .catch((err) => onNotify?.(coreErrMsg(err), 'err'))
       .finally(() => {
         setBusy(false);

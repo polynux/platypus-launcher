@@ -108,7 +108,7 @@ export interface CoreApi {
   MakeGameExecutable(gameID: string): Promise<types.Game>;
   MoveGame(game: types.Game, parent: string): Promise<types.Job>;
   MoveJobToFront(id: string): Promise<void>;
-  OpenClient(source: string): Promise<string>;
+  OpenClient(source: string): Promise<types.Notice>;
   OpenCrashLog(game: types.Game): Promise<void>;
   OpenGameFolder(game: types.Game): Promise<void>;
   OpenPluginsFolder(): Promise<void>;

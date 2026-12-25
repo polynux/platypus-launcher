@@ -25,10 +25,10 @@ const clientSetupFetchTimeout = 30 * time.Minute
 // queue only tracks it.
 func (a *App) startClientSetup(j types.Job) error {
 	if !a.plugins.Has(j.Source, "launch") {
-		return fmt.Errorf("%s doesn't offer launches", j.Source)
+		return apperr.New("plugin.noLaunch", fmt.Sprintf("%s doesn't offer launches", j.Source), map[string]string{"name": a.clientName(j.Source)})
 	}
 	if !a.plugins.Runtime(j.Source).Speaks(plugins.WineClientVersion) {
-		return fmt.Errorf("%s speaks an older protocol and can't set up its client", j.Source)
+		return apperr.New("plugin.tooOld", fmt.Sprintf("%s speaks an older protocol and can't set up its client", j.Source), map[string]string{"name": a.clientName(j.Source)})
 	}
 	if kind := a.clientRunKind(j.Source); kind != "" {
 		return a.clientBusy(j.Source, kind)
@@ -235,10 +235,10 @@ func (a *App) SetupClient(source string, confirmed bool) (types.Job, error) {
 		name = p.Manifest.Name
 	}
 	if !a.plugins.Has(source, "launch") {
-		return types.Job{}, fmt.Errorf("%s doesn't offer launches", name)
+		return types.Job{}, apperr.New("plugin.noLaunch", fmt.Sprintf("%s doesn't offer launches", name), map[string]string{"name": name})
 	}
 	if !a.plugins.Runtime(source).Speaks(plugins.WineClientVersion) {
-		return types.Job{}, fmt.Errorf("%s speaks an older protocol and can't set up its client", name)
+		return types.Job{}, apperr.New("plugin.tooOld", fmt.Sprintf("%s speaks an older protocol and can't set up its client", name), map[string]string{"name": name})
 	}
 	if a.wineClientRunning(source) {
 		return types.Job{}, apperr.New("client.inUse",
