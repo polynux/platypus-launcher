@@ -30,8 +30,16 @@ func New(code, msg string, params map[string]string) *Error {
 }
 
 // Wrap makes a user-facing error out of a cause: the message stays the
-// cause's text, so logs and older shells see exactly what they did before.
+// cause's text, so logs and older shells see exactly what they did before. The
+// text is also the "error" param, for a sentence that ends with the reason.
 func Wrap(code string, err error, params map[string]string) *Error {
+	params = maps.Clone(params)
+	if params == nil {
+		params = map[string]string{}
+	}
+	if _, ok := params["error"]; !ok {
+		params["error"] = err.Error()
+	}
 	return &Error{Code: code, Params: params, Msg: err.Error(), Err: err}
 }
 

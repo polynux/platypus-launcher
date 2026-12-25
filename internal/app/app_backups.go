@@ -53,7 +53,7 @@ func (m *coreBackups) begin(id string, cancel context.CancelFunc) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, busy := m.runs[id]; busy {
-		return fmt.Errorf("the earlier backup of this job is still stopping; try again in a moment")
+		return apperr.New("savebackup.stopping", "the earlier backup of this job is still stopping; try again in a moment", nil)
 	}
 	if m.runs == nil {
 		m.runs = map[string]*coreBackupRun{}
@@ -236,6 +236,9 @@ func (a *App) backupGate(ctx context.Context, game types.Game, trigger string, a
 	if err != nil {
 		if ctx.Err() != nil {
 			return types.SaveGate{}, ctx.Err()
+		}
+		if apperr.CodeOf(err) != "" {
+			return types.SaveGate{}, err // it says why in words of its own
 		}
 		return types.SaveGate{}, apperr.Wrap("savebackup.failed", err, map[string]string{"title": game.Title})
 	}
@@ -472,7 +475,7 @@ func (a *App) PreviewRestoreSaveBackup(game types.Game, backupID string) (types.
 	}
 	pv, err := a.saveService().RestorePreview(game.ID, backupID, a.backupCtx(game, steamID, gogID, prefix))
 	if err != nil {
-		return types.RestorePreview{}, apperr.Wrap("savebackup.unknown", err, nil)
+		return types.RestorePreview{}, err
 	}
 	return pv, nil
 }
@@ -554,7 +557,10 @@ func (a *App) GetGameSaveBackup(gameID string) (string, error) {
 // RefreshSaveManifest refreshes the save list now (the Settings "Update save
 // list" button).
 func (a *App) RefreshSaveManifest() error {
-	return a.saveService().Refresh(a.ctx)
+	if err := a.saveService().Refresh(a.ctx); err != nil {
+		return apperr.Wrap("savebackup.listFailed", err, nil)
+	}
+	return nil
 }
 
 // UninstallGameWithoutBackup queues an uninstall that skips the save backup:
@@ -650,7 +656,8 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 		})
 	}
 	if errors.Is(err, savebackup.ErrNothingFound) {
-		err = fmt.Errorf("no save files of %s were found on disk; nothing was backed up", game.Title)
+		err = apperr.New("savebackup.noneFound", fmt.Sprintf("no save files of %s were found on disk; nothing was backed up", game.Title),
+			map[string]string{"title": game.Title})
 		if skipped > 0 {
 			err = allSkippedError(skipped)
 		}
@@ -658,6 +665,9 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 	if err != nil {
 		if ctx.Err() != nil {
 			return
+		}
+		if apperr.CodeOf(err) == "" {
+			err = apperr.Wrap("savebackup.failed", err, nil)
 		}
 		a.jobs.Fail(j.Source, j.ID, err)
 		return
@@ -758,6 +768,9 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 	if err != nil {
 		if ctx.Err() != nil {
 			return
+		}
+		if apperr.CodeOf(err) == "" {
+			err = apperr.Wrap("savebackup.restoreFailed", err, nil)
 		}
 		a.jobs.Fail(j.Source, j.ID, err)
 		return

@@ -58,3 +58,16 @@ func TestPlainErrorsHaveNoCode(t *testing.T) {
 		t.Error("plain error reports params")
 	}
 }
+
+func TestWrapPassesTheCauseOnAsAParam(t *testing.T) {
+	params := map[string]string{"title": "X"}
+	if got := ParamsOf(Wrap("a.b", errors.New("boom"), params)); got["error"] != "boom" || got["title"] != "X" {
+		t.Errorf("params = %v", got)
+	}
+	if len(params) != 1 {
+		t.Errorf("the caller's map changed: %v", params)
+	}
+	if got := ParamsOf(Wrap("a.b", errors.New("boom"), map[string]string{"error": "own words"})); got["error"] != "own words" {
+		t.Errorf("params = %v", got)
+	}
+}

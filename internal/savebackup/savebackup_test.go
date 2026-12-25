@@ -10,9 +10,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/testenv"
 	"platypus/internal/types"
 )
@@ -747,5 +750,66 @@ func TestOldIndexIsRebuiltFromTheCachedManifest(t *testing.T) {
 	}
 	if again := LoadIndex(cache); again == nil || again.Version != IndexVersion {
 		t.Fatalf("rebuilt index not written: %+v", again)
+	}
+}
+
+// Every refusal reaches the user in their language: it carries a code.
+func TestRefusalsAreCoded(t *testing.T) {
+	root := t.TempDir()
+	game := types.Game{ID: "g", Title: "Game"}
+	_, _, big := WriteBackup(root, game, "manual", []Enumerated{{Size: RefuseBytes + 1}}, nil, "", 0, 0, time.Now())
+	if apperr.CodeOf(big) != "savebackup.tooBig" {
+		t.Errorf("too big: %v", big)
+	}
+	svc := New(Options{DataDir: root, CacheDir: root, Home: root})
+	restore := func(safety error) error {
+		_, _, _, err := svc.Restore(game, "nope", Context{}, func() error { return safety })
+		return err
+	}
+	disk := errors.New("disk full")
+	for _, c := range []struct {
+		name  string
+		err   error
+		code  string
+		param string
+		want  string
+	}{
+		{"unknown", restore(nil), "savebackup.unknown", "", ""},
+		{"blocked", restore(disk), "savebackup.restoreBlocked", "error", "disk full"},
+		{"blocked, too big", restore(big), "savebackup.restoreBlockedTooBig", "", ""},
+	} {
+		if apperr.CodeOf(c.err) != c.code || apperr.ParamsOf(c.err)[c.param] != c.want {
+			t.Errorf("%s: %v (%s %v)", c.name, c.err, apperr.CodeOf(c.err), apperr.ParamsOf(c.err))
+		}
+	}
+	if !errors.Is(restore(disk), disk) {
+		t.Error("the cause is lost")
+	}
+}
+
+// A backup in a folder that can't be written to stays, and says why.
+func TestAFailedDeleteIsCoded(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs folder permissions that apply")
+	}
+	root := t.TempDir()
+	game := types.Game{ID: "g", Title: "Game"}
+	svc := New(Options{DataDir: root, CacheDir: root, Home: root})
+	src := filepath.Join(root, "a.sav")
+	if err := os.WriteFile(src, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _, _, err := svc.Backup(game, "manual", BackupOptions{UserPaths: []string{src}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := gameBackupDir(svc.backupsRoot(), game.ID)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	err = svc.Delete(game.ID, b.ID)
+	if apperr.CodeOf(err) != "savebackup.deleteFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], "permission denied") {
+		t.Errorf("delete: %v (%s)", err, apperr.CodeOf(err))
 	}
 }

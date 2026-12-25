@@ -263,6 +263,9 @@ func (c *Orchestrator) remember(gameID string, st types.CloudStatus) {
 
 // status asks the plugin for the game's cloud state (read-only).
 func (c *Orchestrator) status(ctx context.Context, g Game, cc types.CloudContext) (types.CloudStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return types.CloudStatus{}, err // too late to ask: a fast answer must not win over the limit
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.o.StatusTimeout)
 	defer cancel()
 	var st types.CloudStatus

@@ -153,4 +153,31 @@ describe('i18n:check', () => {
       expect(runGo(dir, `package x\nvar n = ${line}\nfunc NewNotice(code string) Notice {\n\treturn Notice{Code: code}\n}\n`).exit, line).toBe(0);
     }
   });
+
+  it('fails on a placeholder the Go call gives no value for', () => {
+    const text = { x: { failed: '{{title}}: {{error}}', plain: 'No' } };
+    const dir = fixture({ locales: { 'en/errors.json': text, 'fr/errors.json': text }, src: { 'f.ts': 'const a = 1;\n' } });
+    const go = (call) => runGo(dir, `package x\nvar e = ${call}\n`);
+    for (const call of ['apperr.New("x.failed", "a, nil", nil)', 'apperr.New("x.failed", f("(", b), map[string]string{"title": g("}")})',
+      'types.NewNotice("x.failed", "m", map[string]string{\n\t"error": e,\n})']) {
+      const r = go(call);
+      expect(r.exit, call).toBe(1);
+      expect(r.stderr).toMatch(/x\.failed passes no "(title|error)"/);
+    }
+    // Params it can't read may lack a value too, and so may a hand-made error's.
+    for (const call of ['apperr.New("x.failed", "m", params)', 'apperr.New("x.failed", "m", paramsFor(t))']) expect(go(call).stderr, call).toMatch(/can't be read here/);
+    expect(go('&apperr.Error{Code: "x.plain"}').stderr).toMatch(/make coded errors with apperr\.New/);
+    const known = (call) => go(`1\nfunc f() {\n\tabout := map[string]string{"title": t, "error": e}\n\t_ = ${call}\n}`);
+    expect(known('apperr.New("x.failed", "m", about)').exit).toBe(0);
+    expect(known('apperr.New("x.failed", "m", other)').exit).toBe(1);
+    const body = (code) => go(`1\nfunc a() {\n\tp := map[string]string{"title": t}\n${code}`);
+    expect(body('\tp["error"] = e\n\t_ = apperr.New("x.failed", "m", p)\n}').exit).toBe(0);
+    expect(body('}\nfunc b(p map[string]string) {\n\t_ = apperr.New("x.plain", "m", p)\n\t_ = apperr.New("x.failed", "m", p)\n}').stderr).toMatch(/can't be read here/);
+    expect(go('apperr.New("x.failed", "m", map[string]string{"title": `"error": `, /* "error": */})').stderr).toMatch(/passes no "error"/);
+    // Wrap adds the cause itself.
+    for (const call of ['apperr.Wrap("x.failed", err, map[string]string{"title": t})', 'apperr.New("x.failed", "m", map[string]string{"title": t, "error": e.Error()})',
+      'apperr.New("x.plain", "m", params)', 'apperr.New("x.plain", "m", nil)']) {
+      expect(go(call).exit, call).toBe(0);
+    }
+  });
 });

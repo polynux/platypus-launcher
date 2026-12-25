@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/types"
 )
 
@@ -404,7 +406,7 @@ func WriteBackup(backupsRoot string, game types.Game, trigger string, files []En
 		total += f.Size
 	}
 	if total > RefuseBytes {
-		return nil, total, fmt.Errorf("saves are %.1f GiB, above the 10 GiB limit: narrow the save paths", float64(total)/(1<<30))
+		return nil, total, tooBig(total)
 	}
 	dir := gameBackupDir(backupsRoot, game.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -633,6 +635,12 @@ func PruneOldest(backupsRoot, gameID string, keep int, spare string) int {
 	return pruned
 }
 
+const tooBigCode = "savebackup.tooBig"
+
+func tooBig(total int64) error {
+	return apperr.New("savebackup.tooBig", fmt.Sprintf("saves are %.1f GiB, above the 10 GiB limit: narrow the save paths", float64(total)/(1<<30)), nil)
+}
+
 // PreviewRestore compares a backup against disk: overwritten (exists with
 // different bytes), added (missing) and kept (identical) counts. Only files
 // in the backup are considered; extra files on disk are never deleted.
@@ -640,7 +648,7 @@ func PreviewRestore(backupsRoot, gameID, backupID string, ctx Context) (types.Re
 	var pv types.RestorePreview
 	meta, ok := ReadBackupMeta(backupsRoot, gameID, backupID)
 	if !ok {
-		return pv, meta, fmt.Errorf("unknown backup %q", backupID)
+		return pv, meta, unknownBackup(backupID)
 	}
 	for _, f := range meta.Files {
 		// Zip-slip check on the stored relative path.
@@ -676,9 +684,12 @@ func PreviewRestore(backupsRoot, gameID, backupID string, ctx Context) (types.Re
 func Restore(backupsRoot, gameID, backupID string, ctx Context) (overwritten, added, skipped int, err error) {
 	zipPath, ok := backupZip(backupsRoot, gameID, backupID)
 	if !ok {
-		return 0, 0, 0, fmt.Errorf("unknown backup %q", backupID)
+		return 0, 0, 0, unknownBackup(backupID)
 	}
 	zr, err := zip.OpenReader(zipPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, 0, 0, unknownBackup(backupID)
+	}
 	if err != nil {
 		return 0, 0, 0, err
 	}
@@ -702,7 +713,7 @@ func Restore(backupsRoot, gameID, backupID string, ctx Context) (overwritten, ad
 	}
 	for _, mf := range meta.Files {
 		if !safeRel(mf.Path) {
-			return overwritten, added, skipped, fmt.Errorf("backup holds an unsafe path; restore refused")
+			return overwritten, added, skipped, apperr.New("savebackup.unsafe", "backup holds an unsafe path; restore refused", nil)
 		}
 		abs, ok := restoreTarget(mf, meta, ctx)
 		if !ok {
