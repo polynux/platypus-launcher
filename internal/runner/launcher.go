@@ -21,17 +21,6 @@ type Target struct {
 	Native bool              // a Linux binary: no runner, no prefix
 }
 
-// BuildLaunchCommand runs the game's configured executable through the
-// pipeline (see BuildCommand).
-func BuildLaunchCommand(game types.Game, runner types.ProtonVersion, preview bool, prefixesFolder string) ([]string, map[string]string, error) {
-	return BuildCommand(game, runner, Target{Exe: game.Executable}, preview, prefixesFolder)
-}
-
-// BuildLaunchCommandFor is BuildLaunchCommand with an explicit home (issue #41).
-func BuildLaunchCommandFor(game types.Game, runner types.ProtonVersion, preview bool, prefixesFolder, home string) ([]string, map[string]string, error) {
-	return BuildCommandFor(game, runner, Target{Exe: game.Executable}, preview, prefixesFolder, home)
-}
-
 // PrefixPath is the game's Wine prefix (Proton's compat data folder): the one
 // the user set for it, else a folder of its own under the prefixes folder
 // (the user's choice, or Platypus's data when unset).
@@ -69,20 +58,12 @@ func PrefixDamaged(prefixPath string) bool {
 	return true
 }
 
-// BuildCommand constructs, for games Platypus starts itself (see
-// steam.IsClientLaunch for the other case), the full Linux gaming command pipeline (gamescope, mangohud, gamemode, proton/wine).
-// When preview is true, no on-disk state is created: the Proton prefix is
-// resolved (so the preview is honest) but not created (CORE-8).
-func BuildCommand(game types.Game, runner types.ProtonVersion, target Target, preview bool, prefixesFolder string) ([]string, map[string]string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot determine home directory: %w", err)
-	}
-	return BuildCommandFor(game, runner, target, preview, prefixesFolder, home)
-}
-
-// BuildCommandFor is BuildCommand with an explicit home (issue #41: the App
-// passes its configured Home so tests need no process environment).
+// BuildCommandFor constructs, for games Platypus starts itself (see
+// steam.IsClientLaunch for the other case), the full Linux gaming command
+// pipeline (gamescope, mangohud, gamemode, proton/wine). When preview is true,
+// no on-disk state is created: the Proton prefix is resolved (so the preview is
+// honest) but not created (CORE-8). The App passes its configured home so tests
+// need no process environment (issue #41).
 func BuildCommandFor(game types.Game, runner types.ProtonVersion, target Target, preview bool, prefixesFolder, home string) ([]string, map[string]string, error) {
 	var cmdArgs []string
 	env := make(map[string]string)

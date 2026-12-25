@@ -29,15 +29,10 @@ const (
 	UmuLatest = "UMU-Latest"
 )
 
-// FindUmu locates the umu-run binary: on PATH first, then the known install
-// locations. The Lutris runtime copy is only read, never written.
-func FindUmu() (string, bool) {
-	home, _ := os.UserHomeDir()
-	return FindUmuFor(home)
-}
-
-// FindUmuFor is FindUmu with an explicit home (tests pass a temp dir so the
-// Lutris runtime check never sees the user's copy; fakes go on a temp PATH).
+// FindUmuFor locates the umu-run binary: on PATH first, then the known install
+// locations. The Lutris runtime copy is only read, never written. Tests pass a
+// temp home so the Lutris runtime check never sees the user's copy; fakes go on
+// a temp PATH.
 func FindUmuFor(home string) (string, bool) {
 	if p, err := exec.LookPath("umu-run"); err == nil {
 		return p, true
