@@ -83,8 +83,9 @@ func WithOnExit(fn func(ExitInfo)) StartOption {
 }
 
 // WithOnEnd registers what must be undone before anyone hears that the session
-// ended, however it ended: who acts on the last event finds it done.
-func WithOnEnd(fn func()) StartOption {
+// ended, however it ended: who acts on the last event finds it done. ran is
+// false when a store client never started the game; that client may still run.
+func WithOnEnd(fn func(ran bool)) StartOption {
 	return func(e *entry) { e.onEnd = fn }
 }
 
@@ -206,14 +207,15 @@ func (t *Tracker) emitStopped(gameID string, e *entry) {
 	if t.userStopped(e) {
 		ev.Message = stoppedByUserMsg
 	}
-	t.emitEnd(e, ev)
+	t.emitEnd(e, true, ev)
 }
 
 // emitEnd sends a session's last event, "stopped" or "failed", once WithOnEnd
-// has undone what the session held.
-func (t *Tracker) emitEnd(e *entry, ev types.SessionEvent) {
+// has undone what the session held. ran is false for a client launch whose
+// game never appeared.
+func (t *Tracker) emitEnd(e *entry, ran bool, ev types.SessionEvent) {
 	if e.onEnd != nil {
-		e.onEnd()
+		e.onEnd(ran)
 	}
 	t.emit(ev)
 }

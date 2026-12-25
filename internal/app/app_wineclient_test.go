@@ -552,6 +552,43 @@ func TestWineClientIsFreeWhenTheGameStops(t *testing.T) {
 	}
 }
 
+// A client that never starts its game is still there when the launch is given
+// up, or takes seconds to stop: it is free once it has ended, not before.
+func TestWineClientThatNeverStartsItsGame(t *testing.T) {
+	e := wineClientEnv(t, nil)
+	held := make(chan bool, 4)
+	e.a.sessions = session.NewTracker(func(ev types.SessionEvent) {
+		if ev.State == "stopped" || ev.State == "failed" {
+			held <- e.a.wineClientRunning("echo")
+		}
+	})
+	e.a.sessions.SetLogDir(t.TempDir())
+	quit := filepath.Join(t.TempDir(), "quit")
+	cmd := exec.Command("sh", "-c", `while [ ! -e "$0" ]; do sleep 0.05; done`, quit)
+	if _, err := e.a.startClient(wineGame(), cmd, &stores.ClientLaunch{
+		Client: "Echo", Find: func() int { return 0 }, StartTimeout: 50 * time.Millisecond, Wine: &stores.WineClientLaunch{},
+	}); err != nil {
+		t.Fatalf("startClient: %v", err)
+	}
+	t.Cleanup(func() { _ = os.WriteFile(quit, nil, 0o644) })
+	select {
+	case still := <-held:
+		if !still {
+			t.Fatal("the client counts as free while it still runs")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the launch was never given up")
+	}
+	if err := os.WriteFile(quit, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); e.a.wineClientRunning("echo"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the client still counts as running after it ended")
+		}
+	}
+}
+
 // Setting up while a session from the client runs is refused (S4).
 func TestWineClientSetupRefusedWhileRunning(t *testing.T) {
 	e := wineClientEnv(t, nil)

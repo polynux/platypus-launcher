@@ -1488,7 +1488,6 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (type
 func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (types.Notice, error) {
 	var sessLog io.WriteCloser
 	if cl.Wine != nil {
-		extra = append(extra, session.WithOnEnd(func() { a.clearWineSession(game.ID) }))
 		if lw, err := a.sessions.OpenSessionLog(game.ID, redactedCommand(cmd, cl.Wine.Redact), cl.Wine.Redact); err == nil {
 			sessLog = lw
 			cmd.Stdout, cmd.Stderr = lw, lw
@@ -1529,6 +1528,18 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		return failed(clientFailed(strings.ToLower(cl.Client)+" client", cl.Client, err))
 	}
 	opts := append([]session.StartOption{a.afterSessionHook(game)}, extra...)
+	if cl.Wine != nil {
+		opts = append(opts, session.WithOnEnd(func(ran bool) {
+			if ran {
+				a.clearWineSession(game.ID)
+				return
+			}
+			go func() { // the client is still there, or takes seconds to stop
+				<-started.exited
+				a.clearWineSession(game.ID)
+			}()
+		}))
+	}
 	status := cl.ClientStatus
 	giveUp := func() {}
 	if find == nil {

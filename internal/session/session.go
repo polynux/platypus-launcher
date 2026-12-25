@@ -88,7 +88,7 @@ type entry struct {
 	token    string // PLATYPUS_SESSION value in the game's environment (direct launches)
 	hook     func(force bool)
 	onExits  []func(ExitInfo)
-	onEnd    func()
+	onEnd    func(ran bool)
 	stopping bool // the user asked to stop it
 	forceReq bool // ... and asked for SIGKILL before a pid was known
 	// sessLog is an output log the launch writes to besides its own
@@ -350,7 +350,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 		// says why better than message. A stop already ended the run.
 		giveUp := func(message types.Notice) {
 			if t.userStopped(e) {
-				t.emitEnd(e, types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
+				t.emitEnd(e, false, types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
 				return
 			}
 			if e.runGiveUp != nil {
@@ -361,7 +361,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 				}
 				go e.runGiveUp()
 			}
-			t.emitEnd(e, noticeEvent(gameID, "failed", 0, message))
+			t.emitEnd(e, false, noticeEvent(gameID, "failed", 0, message))
 		}
 		for pid == 0 {
 			if pid = find(); pid != 0 {
@@ -617,7 +617,7 @@ func (t *Tracker) StartDirect(gameID string, cmd *exec.Cmd, shown string, redact
 		}
 		if stoppedByUser {
 			// A stop by the user is never a failed launch, however fast the exit.
-			t.emitEnd(e, types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
+			t.emitEnd(e, true, types.SessionEvent{GameID: gameID, State: "stopped", Message: stoppedByUserMsg})
 			return
 		}
 		if failed {
@@ -628,10 +628,10 @@ func (t *Tracker) StartDirect(gameID string, cmd *exec.Cmd, shown string, redact
 			if logPath != "" {
 				msg += " (log: " + logPath + ")"
 			}
-			t.emitEnd(e, types.SessionEvent{GameID: gameID, State: "failed", Message: msg})
+			t.emitEnd(e, true, types.SessionEvent{GameID: gameID, State: "failed", Message: msg})
 			return
 		}
-		t.emitEnd(e, types.SessionEvent{GameID: gameID, State: "stopped"})
+		t.emitEnd(e, true, types.SessionEvent{GameID: gameID, State: "stopped"})
 	}()
 	return pid, nil
 }

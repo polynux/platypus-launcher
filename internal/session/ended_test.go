@@ -38,7 +38,11 @@ func TestOnEndRunsBeforeTheLastEvent(t *testing.T) {
 				}
 			})
 			tr.SetLogDir(t.TempDir())
-			start(t, tr, WithOnEnd(func() { mu.Lock(); undone = true; mu.Unlock() }))
+			start(t, tr, WithOnEnd(func(ran bool) {
+				mu.Lock()
+				undone = ran == (name != "a client that never starts its game")
+				mu.Unlock()
+			}))
 			select {
 			case ok := <-last:
 				if !ok {
