@@ -182,6 +182,7 @@ func runUpdate(ctx context.Context, req request) error {
 	}
 	uflusher := newJobFlusher(ss.dataDir, jobID, ustate, 2*time.Second)
 	defer uflusher.stop()
+	installed := installedManifests(depots)
 	var base uint64
 	for _, d := range depots {
 		oldManifests := loadInstalledAll(ss.dataDir, req.AppID, d.ref.DepotID)
@@ -195,20 +196,7 @@ func runUpdate(ctx context.Context, req request) error {
 				}
 			}
 		}
-		// Gone files: delete after collecting across all saved branch
-		// manifests (disk may match any of them).
-		var gone []string
-		seenGone := map[string]bool{}
-		for _, old := range oldManifests {
-			_, g := depot.Diff(old, d.man)
-			for _, name := range g {
-				if !seenGone[name] {
-					seenGone[name] = true
-					gone = append(gone, name)
-				}
-			}
-		}
-		if err := removeGone(req.InstallDir, gone); err != nil {
+		if err := removeObsolete(req.InstallDir, oldManifests, installed); err != nil {
 			return err
 		}
 		// Streaming update (STEAM-1): preallocate, copy reusable chunks
@@ -252,7 +240,7 @@ func runUpdate(ctx context.Context, req request) error {
 	for _, d := range depots {
 		kept[d.ref.DepotID] = true
 	}
-	if err := removeRetiredDepots(ss, req.AppID, kept, installedManifests(depots), req.InstallDir); err != nil {
+	if err := removeRetiredDepots(ss, req.AppID, kept, installed, req.InstallDir); err != nil {
 		return err
 	}
 	// Same success-path order as runInstall: the flusher's checkpoint
@@ -712,22 +700,6 @@ func clearStaging(dataDir, jobID string) {
 	os.RemoveAll(stagingDir(dataDir, jobID))
 }
 
-// removeGone deletes files/dirs the new manifest no longer carries
-// (STEAM-17): RemoveAll handles directory-typed entries, and errors are
-// collected instead of swallowed.
-func removeGone(installDir string, gone []string) error {
-	var errs []string
-	for _, name := range gone {
-		if err := os.RemoveAll(filepath.Join(installDir, filepath.FromSlash(name))); err != nil {
-			errs = append(errs, name+": "+err.Error())
-		}
-	}
-	if len(errs) > 0 {
-		return fmt.Errorf("removing obsolete files: %s", errs)
-	}
-	return nil
-}
-
 // removeRetiredDepots deletes the files of depots that have saved manifests
 // but are no longer in the download set (a deselected DLC, protocol 1.5).
 // Every saved manifest of a retired depot is diffed against the new
@@ -843,13 +815,20 @@ func retireDepot(dataDir, installDir string, appID, depotID uint32, olds []*depo
 			}
 		}
 	}
+	return removeObsolete(installDir, olds, combined)
+}
+
+// removeObsolete deletes the files of a depot's saved manifests (one per
+// branch: the disk may match any of them) that no depot of the installed set
+// carries anymore. A file that moved to another depot is still carried.
+func removeObsolete(installDir string, olds []*depot.Manifest, installed *depot.Manifest) error {
 	var gone []string
-	seenGone := map[string]bool{}
+	seen := map[string]bool{}
 	for _, old := range olds {
-		_, g := depot.Diff(old, combined)
+		_, g := depot.Diff(old, installed)
 		for _, name := range g {
-			if !seenGone[name] {
-				seenGone[name] = true
+			if !seen[name] {
+				seen[name] = true
 				gone = append(gone, name)
 			}
 		}
@@ -868,8 +847,8 @@ func forgetManifests(dir string, entries []os.DirEntry, depotID uint32) {
 	}
 }
 
-// removeRetiredFiles deletes a retired depot's files but only directories
-// left empty: a user file inside a DLC folder (screenshots, saves) keeps
+// removeRetiredFiles deletes a depot's obsolete files but only directories
+// left empty: a user file inside such a folder (screenshots, saves) keeps
 // the folder, and a folder a kept depot still lists is never named here.
 func removeRetiredFiles(installDir string, olds []*depot.Manifest, gone []string) error {
 	dirs := map[string]bool{}
