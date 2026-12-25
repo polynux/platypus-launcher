@@ -42,13 +42,16 @@ const translated = new Set<string>();
 export function codedText(message: string, code?: string, params?: Record<string, string>): string {
   if (!code || !i18n.exists(`errors:${code}`)) return message;
   const text = i18n.t(`errors:${code}`, params ?? {});
-  translated.add(text);
+  translated.add(text.trim());
   return text;
 }
 
-/** What is left of a text without the sentences the catalog wrote. */
+/** What is left of a text without the sentences the catalog wrote. Longest
+ *  first: a shorter sentence can be the start of a longer one. */
 export function withoutCodedText(text: string): string {
-  for (const sentence of translated) text = text.replaceAll(sentence, '');
+  for (const sentence of [...translated].sort((a, b) => b.length - a.length)) {
+    if (sentence) text = text.replaceAll(sentence, '');
+  }
   return text;
 }
 

@@ -44,6 +44,15 @@ describe('plainError', () => {
     }
   });
 
+  it('keeps a translated sentence when a shorter one was translated first, or the cause ends in a newline', () => {
+    const short = codedText('x', 'jobs.sizeCheck', { error: 'read x' });
+    const long = codedText('x', 'jobs.sizeCheck', { error: 'read x: unexpected EOF' });
+    expect(short).not.toBe(long);
+    expect(plainError(long, FALLBACK)).toBe(long);
+    const newline = codedText('x', 'jobs.sizeCheck', { error: 'read y: unexpected EOF\n' });
+    expect(plainError(newline, FALLBACK)).toBe(newline.trim());
+  });
+
   it('uses the fallback for an empty message', () => {
     expect(plainError('   ', FALLBACK)).toBe(FALLBACK);
     expect(plainError(undefined, FALLBACK)).toBe(FALLBACK);
