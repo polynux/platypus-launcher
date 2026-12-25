@@ -1,5 +1,4 @@
 {
-  "ago": { "now": "just now", "minutes": "{{n}}m ago", "hours": "{{n}}h ago", "days": "{{n}}d ago" },
   "save": "Save",
   "cancel": "Cancel",
   "close": "Close",

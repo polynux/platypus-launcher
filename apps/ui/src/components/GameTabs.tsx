@@ -467,7 +467,14 @@ function SaveState({ d }: { d: GameTabsData }) {
   const progress = useCloudProgress(d.game.id);
   const [resolving, setResolving] = useState(false);
   const st = info?.status ?? null;
-  if (st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0) {
+  const conflicted = st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0;
+  const syncing = !!info?.busy || !!progress;
+  // A launch downloads what it can even with a conflict, so a running sync
+  // comes first; an open conflict dialog stays while it settles its files.
+  if (syncing && !(conflicted && resolving)) {
+    return <CloudSyncProgress gameId={d.game.id} progress={progress} onRefresh={refresh} onError={(m) => d.onNotify?.(m, 'err')} className="h-10 px-2.5" />;
+  }
+  if (conflicted) {
     return (
       <span className="inline-flex items-center">
         <button
@@ -489,15 +496,8 @@ function SaveState({ d }: { d: GameTabsData }) {
       </span>
     );
   }
-  // Only a real sync spins. No status yet is either still loading (nothing)
-  // or not checked (a static cloud): a spinner here showed "Uploading save"
-  // on every game, including ones that never sync.
-  const syncing = !!info?.busy || !!progress;
-  if (st?.state === 'synced' && !syncing) {
+  if (st?.state === 'synced') {
     return <span className="inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-text-muted"><Cloud className="h-3.5 w-3.5" aria-hidden />{t('game:strip.saveSynced')}</span>;
-  }
-  if (syncing) {
-    return <CloudSyncProgress gameId={d.game.id} progress={progress} onRefresh={refresh} onError={(m) => d.onNotify(m, 'err')} className="h-10 px-2.5" />;
   }
   if (!info) return null;
   if (info.mode === 'off') return <span className="inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-text-muted"><CloudOff className="h-3.5 w-3.5" aria-hidden />{t('game:strip.saveOff')}</span>;
@@ -1149,7 +1149,7 @@ function ActivityTab({ game, sessions }: { game: Game; sessions: PlaySession[] }
               </span>
               <span className="truncate text-right text-[12.5px] tabular-nums text-text-muted">{s.minutes > 0 ? durLabel(s.minutes) : '—'}</span>
               <span className={`truncate text-right text-[12.5px] ${s.crashed ? 'text-danger' : 'text-text-faint'}`}>
-                {s.crashed ? t('game:sessions.crashed') : t('game:sessions.quitNormally')}
+                {s.crashed ? t('game:sessions.crashed') : t('game:sessions.ended')}
               </span>
             </li>
           );
@@ -1329,14 +1329,14 @@ export function CloudSlimRow({ game, plain, action, syncControl = 'select' }: { 
     <div className="flex items-center gap-[18px] border-t border-hairline px-6 py-3.5">
       <div className="grid min-w-0 flex-1 gap-0.5 text-[13px]">
         {syncControl === 'segmented' && <span className="font-semibold text-text">{t('cloud:panel.syncLabel')}</span>}
-        {conflicted ? (
+        {syncing && !(conflicted && resolving) ? (
+          <CloudSyncProgress gameId={game.id} progress={progress} onRefresh={refresh} onError={setError} />
+        ) : conflicted ? (
           <span>
             <button type="button" onClick={() => setResolving(true)} className="font-sans font-semibold text-accent hover:underline">
               {t('cloud:panel.choose')}
             </button>
           </span>
-        ) : syncing ? (
-          <CloudSyncProgress gameId={game.id} progress={progress} onRefresh={refresh} onError={setError} />
         ) : checking ? (
           <span className="text-text-muted">{t('cloud:state.checking')}…</span>
         ) : st && chip ? (

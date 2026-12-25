@@ -478,7 +478,7 @@
     "emptyBody": "Jouez à {{title}} une fois pour commencer un historique.",
     "lead_one": "{{count}} session ces deux dernières semaines, {{total}} en tout.",
     "lead_other": "{{count}} sessions ces deux dernières semaines, {{total}} en tout.",
-    "quitNormally": "Quitté normalement",
+    "ended": "Terminée",
     "crashed": "Planté"
   },
   "compatTab": {

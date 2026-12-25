@@ -69,6 +69,7 @@ vi.mock('../../effect/runtime', () => ({
     checkCloudSaves: () => Effect.succeed({ mode: 'auto', plugin_mode: 'auto', game_mode: '', status: cloudState.status, running: false } as never),
     cancelCloudSync: (id: string) => { cloudState.cancel(id); return Effect.succeed(true as never); },
     listSaveBackups: () => Effect.succeed([] as never),
+    getSavePaths: () => Effect.succeed([] as never),
     setGameStatus: () => Effect.succeed({ status: 'backlog', user_notes: '' } as never),
     setGameNotes: () => Effect.succeed(undefined as never),
     setPreferredCopy: () => Effect.succeed(undefined as never),
@@ -91,6 +92,7 @@ vi.mock('../../lib/compat', async (importOriginal) => {
 import { GamePage, invalidateGameDetailsCache } from '../GamePage';
 import { atlasCategoryForTab, atlasGroups } from '../AtlasSettings';
 import { TooltipProvider } from '../ds/tooltip';
+import { useCloudProgress } from '../CloudSyncProgress';
 import type { Game, StorePlugin } from '../../types';
 
 afterEach(() => { cleanup(); cloudState.status = null; cloudState.busy = ''; });
@@ -301,17 +303,47 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     expect(screen.queryByRole('button', { name: 'Library' })).toBeNull();
   });
 
+  const emitCloud = (id: string, e: object) => act(() => cloudState.handlers.forEach((cb) => cb({ game_id: id, ...e })));
+
   it('shows a running save download beside Play, and cancels it', async () => {
     const g = game();
     page(g);
-    const emit = (e: object) => act(() => cloudState.handlers.forEach((cb) => cb({ game_id: g.id, ...e })));
     await screen.findByText('Saves not checked');
-    emit({ kind: 'progress', phase: 'download', done: 3, total: 12 });
+    emitCloud(g.id, { kind: 'progress', job_id: 'j1', phase: 'download', done: 3, total: 12 });
     expect(screen.getByRole('status')).toHaveTextContent('Downloading saves3/12');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel cloud sync' }));
     expect(cloudState.cancel).toHaveBeenCalledWith(g.id);
-    emit({ kind: 'canceled' });
+    emitCloud(g.id, { kind: 'canceled' });
     expect(await screen.findByText('Saves not checked')).toBeInTheDocument();
+    // A plugin slow to stop still reports on the canceled job.
+    emitCloud(g.id, { kind: 'progress', job_id: 'j1', phase: 'download', done: 4, total: 12 });
+    expect(screen.queryByText(/Downloading saves/)).toBeNull();
+    emitCloud(g.id, { kind: 'progress', job_id: 'j2', phase: 'upload', done: 0, total: 1 });
+    expect(screen.getByRole('status')).toHaveTextContent(/^Uploading saves$/);
+  });
+
+  it('shows the running sync in the strip and the Saves tab even with a known conflict', async () => {
+    cloudState.status = { state: 'conflict', conflicts: [{ path: 'a.sav', local: { size: 1, mtime: 1 }, remote: { size: 1, mtime: 2 } }], checkedAt: 1 };
+    const g = game({ features: ['install', 'cloud-saves'] });
+    page(g, { plugin: { ...plugin(), capabilities: ['install', 'cloud-saves'], declared: ['install', 'cloud-saves'] } });
+    expect(await screen.findByRole('button', { name: 'Save conflict, resolve' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Saves/ }));
+    await screen.findByRole('button', { name: 'Choose which saves to keep…' });
+    emitCloud(g.id, { kind: 'progress', job_id: 'j1', phase: 'download', done: 1, total: 2 });
+    expect(screen.getAllByText('Downloading saves')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Cancel cloud sync' })).toHaveLength(2);
+    emitCloud(g.id, { kind: 'status' });
+    expect(await screen.findByRole('button', { name: 'Save conflict, resolve' })).toBeInTheDocument();
+  });
+
+  it("never shows another game's sync", async () => {
+    const seen: (string | undefined)[] = [];
+    const Probe = ({ id }: { id: string }) => { const p = useCloudProgress(id); seen.push(p && `${id}:${p.done}`); return null; };
+    const { rerender } = render(<Probe id="a" />);
+    emitCloud('a', { kind: 'progress', phase: 'download', done: 3, total: 12 });
+    rerender(<Probe id="b" />);
+    expect(seen).toContain('a:3');
+    expect(seen).not.toContain('b:3');
   });
 
   it('drops the sync line when the core frees the game after its last event', async () => {
@@ -328,15 +360,16 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     }
   });
 
-  it('lists finished runs only, and calls a short one normal', async () => {
+  it('lists finished runs only, and calls a short one ended', async () => {
     const g = game();
     const row = (id: number, phase: 'started' | 'ended' | 'failed', minutes: number, ageDays = 0) =>
       ({ id, ts: Date.now() - ageDays * 86_400_000, type: 'session' as const, game: g.id, detail: '', session: { phase, minutes } });
     // Six newer rows used to push older runs out of the tab.
     const installs = Array.from({ length: 6 }, (_, i) => ({ id: 100 + i, ts: Date.now(), type: 'download' as const, game: g.id, detail: '' }));
-    page(g, { activity: [...installs, row(1, 'ended', 0), row(2, 'started', 0), row(3, 'failed', 90), row(4, 'ended', 30, 20)] });
+    const neverStarted = { id: 5, ts: Date.now(), type: 'session' as const, game: g.id, detail: 'failed to launch' };
+    page(g, { activity: [neverStarted, ...installs, row(1, 'ended', 0), row(2, 'started', 0), row(3, 'failed', 90), row(4, 'ended', 30, 20)] });
     fireEvent.click(await screen.findByRole('tab', { name: /Activity.*2/ }));
-    expect(screen.getAllByText('Quit normally')).toHaveLength(1);
+    expect(screen.getAllByText('Ended')).toHaveLength(1);
     expect(screen.getAllByText('Crashed')).toHaveLength(1);
     expect(screen.getByText('2 sessions in the last two weeks, 1 h 30 min in all.')).toBeInTheDocument();
   });

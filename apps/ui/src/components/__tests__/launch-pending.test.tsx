@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 
-const h = vi.hoisted(() => ({ launches: [] as { id: string; answer: (msg: string) => void }[] }));
+const h = vi.hoisted(() => ({
+  launches: [] as { id: string; answer: (msg: string) => void }[],
+  sessions: new Set<(e: object) => void>(),
+}));
 
 vi.mock('../../effect/runtime', () => {
   const mk = (id: string, title: string) => ({
@@ -24,9 +27,15 @@ vi.mock('../../effect/runtime', () => {
     LauncherApi: new Proxy({}, {
       get: (_t, k: string) => (k === 'launchGame' ? launchGame : () => Effect.succeed(answers[k])),
     }),
-    onJobs: none, onLibrary: none, onLibraryPartial: none, onPlaytime: none, onActivity: none, onSession: none,
+    onJobs: none, onLibrary: none, onLibraryPartial: none, onPlaytime: none, onActivity: none,
+    onSession: (cb: (e: object) => void) => { h.sessions.add(cb); return () => h.sessions.delete(cb); },
     onSocial: none, onChat: none, onCloud: none, onFamily: none, onAuth: none,
   };
+});
+
+vi.mock('../../lib/theme', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../lib/theme')>();
+  return { ...mod, useVariant: (axis: string) => (axis === 'game.structure' ? 'tabs' : mod.useVariant(axis as never)) };
 });
 
 import { App } from '../../App';
@@ -43,4 +52,17 @@ it('shows a launch as pending until the core answers, and ignores a second press
   await waitFor(() => expect(h.launches.map((l) => l.id)).toEqual(['alpha']));
   await act(async () => h.launches[0].answer('Started'));
   expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
+});
+
+it('counts a crash as a session, but not a launch that never started the game', async () => {
+  window.location.hash = '#/game/alpha';
+  render(<App />);
+  await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+  const session = (state: string) => act(() => h.sessions.forEach((cb) => cb({ game_id: 'alpha', state, message: 'x' })));
+  session('starting');
+  session('failed');
+  expect(screen.getByRole('tab', { name: /Activity.*0/ })).toBeInTheDocument();
+  session('running');
+  session('failed');
+  expect(await screen.findByRole('tab', { name: /Activity.*1/ })).toBeInTheDocument();
 });
