@@ -381,8 +381,7 @@ func TestClientRunCancelSkipsWineserverWhileSessionLive(t *testing.T) {
 		t.Fatalf("InstallGame: %v", err)
 	}
 	waitRunning(t, e, j.ID)
-	e.a.noteWineSession(wineGame().ID, "echo")
-	t.Cleanup(func() { e.a.clearWineSession(wineGame().ID) })
+	t.Cleanup(e.a.noteWineClient("echo"))
 	if err := e.a.CancelJob(j.ID); err != nil {
 		t.Fatalf("CancelJob: %v", err)
 	}

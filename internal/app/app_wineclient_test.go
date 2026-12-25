@@ -582,11 +582,30 @@ func TestWineClientThatNeverStartsItsGame(t *testing.T) {
 	if err := os.WriteFile(quit, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	waitClientFree(t, e)
+}
+
+func waitClientFree(t *testing.T, e *fixturesEnv) {
+	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); e.a.wineClientRunning("echo"); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the client still counts as running after it ended")
 		}
 	}
+}
+
+// A launch that was given up and whose client ends late doesn't free the
+// client of the next launch, though it is the same game.
+func TestWineClientOfARelaunchStaysNoted(t *testing.T) {
+	e := wineClientEnv(t, nil)
+	late, relaunched := e.a.noteWineClient("echo"), e.a.noteWineClient("echo")
+	late()
+	if !e.a.wineClientRunning("echo") {
+		t.Fatal("the first launch freed the second one's client")
+	}
+	relaunched()
+	relaunched()
+	waitClientFree(t, e)
 }
 
 // Setting up while a session from the client runs is refused (S4).

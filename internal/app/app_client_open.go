@@ -247,9 +247,9 @@ func (a *App) OpenClient(source string) (types.Notice, error) {
 	detachProcess(cmd)
 	// Note the wine session before the process can exit: an instant exit
 	// still clears it in the waiter, never leaving Running stuck.
-	a.noteWineSession(game.ID, source)
+	freeClient := a.noteWineClient(source)
 	failed := func(err error) (types.Notice, error) {
-		a.clearWineSession(game.ID)
+		freeClient()
 		_ = lw.Close()
 		return types.Notice{}, err
 	}
@@ -264,11 +264,11 @@ func (a *App) OpenClient(source string) (types.Notice, error) {
 	runCtx, cancel := context.WithCancel(a.ctx)
 	run := &openRun{cancel: cancel, done: make(chan struct{})}
 	a.clientOpens.add(source, run)
-	go a.waitOpenClient(runCtx, run, source, game.ID, started, lw, wrapped)
+	go a.waitOpenClient(runCtx, run, source, freeClient, started, lw, wrapped)
 	pid := strconv.Itoa(started.cmd.Process.Pid)
 	return types.NewNotice("client.opened", "Opened "+name+" (PID "+pid+")", map[string]string{"client": name, "pid": pid}), nil
 }
-func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID string, proc *clientProc, lw io.Closer, wrapped *prepared) {
+func (a *App) waitOpenClient(ctx context.Context, run *openRun, source string, freeClient func(), proc *clientProc, lw io.Closer, wrapped *prepared) {
 	// Liveness first: a stop (or the shutdown) waits on done, so it
 	// always closes, even if the lines below panic.
 	defer close(run.done)
@@ -282,7 +282,7 @@ func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID s
 	}
 	// Exit always clears the note (even an instant one), before asking
 	// whether anything else still runs in the prefix.
-	a.clearWineSession(gameID)
+	freeClient()
 	if !a.wineClientRunning(source) {
 		a.stopClientWineserver(wrapped)
 	}

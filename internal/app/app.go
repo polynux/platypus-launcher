@@ -101,12 +101,12 @@ type App struct {
 	isolatedStart func(*exec.Cmd, clientns.Options) (*clientns.Box, error)
 	// pluginEndWait overrides the pluginEndWait constant (tests).
 	pluginEndWait time.Duration
-	// wineMu guards wineSessions: game ids running through a wine client, by
-	// source, so SetupClient refuses while the client runs (issue #191).
-	wineMu       sync.Mutex
-	wineSessions map[string]string
-	custom       customStore // the user's titles and art (app_customize.go)
-	ledger       *ledger.Ledger
+	// wineMu guards wineNotes: the wine clients running now, so SetupClient
+	// refuses while one does (issue #191).
+	wineMu    sync.Mutex
+	wineNotes map[*wineNote]bool
+	custom    customStore // the user's titles and art (app_customize.go)
+	ledger    *ledger.Ledger
 	// artwork is the online art lookup for sideloaded games (issue #36).
 	// Nil means the live Steam endpoints; tests inject an httptest client.
 	artwork *onlineart.Client
@@ -1498,14 +1498,13 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	if cl.Wine != nil {
 		iso = cl.Wine.Isolation
 	}
+	freeClient := func() {}
 	// failed undoes what a start that didn't happen left behind.
 	failed := func(err error) (types.Notice, error) {
 		if sessLog != nil {
 			_ = sessLog.Close()
 		}
-		if cl.Wine != nil {
-			a.clearWineSession(game.ID)
-		}
+		freeClient()
 		return types.Notice{}, err
 	}
 	find := cl.Find
@@ -1514,7 +1513,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	}
 	if cl.Wine != nil {
 		// Noted before the client can exit, so its exit always clears it.
-		a.noteWineSession(game.ID, game.Source)
+		freeClient = a.noteWineClient(game.Source)
 		// Again now that the launch is noted: a library refresh starts by itself.
 		if err := a.launchHeldByClient(game); err != nil {
 			return failed(err)
@@ -1531,12 +1530,12 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	if cl.Wine != nil {
 		opts = append(opts, session.WithOnEnd(func(ran bool) {
 			if ran {
-				a.clearWineSession(game.ID)
+				freeClient()
 				return
 			}
 			go func() { // the client is still there, or takes seconds to stop
 				<-started.exited
-				a.clearWineSession(game.ID)
+				freeClient()
 			}()
 		}))
 	}
@@ -1554,7 +1553,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		opts = append(opts, session.WithClientRun(started.exited, started.stop, giveUp))
 		go func() {
 			<-started.exited
-			a.clearWineSession(game.ID)
+			freeClient()
 		}()
 	}
 	// The status is always polled: it is what keeps a client that updates or

@@ -617,7 +617,8 @@ func TestRefreshGivesWay(t *testing.T) {
 	// A launch, or an Open, notes itself and then looks at the holds. The
 	// lock keeps the refresh at its look for that note.
 	e.a.wineMu.Lock()
-	e.a.wineSessions = map[string]string{wineGame().ID: "echo"}
+	launch := &wineNote{"echo"}
+	e.a.wineNotes = map[*wineNote]bool{launch: true}
 	refreshed, held := make(chan error, 1), make(chan error, 1)
 	go func() { refreshed <- e.a.startRefresh("echo") }()
 	time.Sleep(200 * time.Millisecond)
@@ -630,7 +631,9 @@ func TestRefreshGivesWay(t *testing.T) {
 	if err := <-refreshed; apperr.CodeOf(err) != "client.gameRunning" {
 		t.Fatalf("refresh beside a launch: %v, want client.gameRunning", err)
 	}
-	e.a.clearWineSession(wineGame().ID)
+	e.a.wineMu.Lock()
+	delete(e.a.wineNotes, launch)
+	e.a.wineMu.Unlock()
 
 	// A job on its way to its client command, with refreshes asked for all along.
 	for range 5 {

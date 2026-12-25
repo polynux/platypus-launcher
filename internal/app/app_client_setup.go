@@ -265,28 +265,32 @@ func (a *App) SetupClient(source string, confirmed bool) (types.Job, error) {
 		name+" client", prefix, confirmed)
 }
 
-// noteWineSession records a running wine-client launch (gameID → source), so
-// SetupClient refuses while the client runs. Cleared when the session ends.
-func (a *App) noteWineSession(gameID, source string) {
-	a.wineMu.Lock()
-	defer a.wineMu.Unlock()
-	if a.wineSessions == nil {
-		a.wineSessions = map[string]string{}
-	}
-	a.wineSessions[gameID] = source
-}
+// wineNote is one launch or opened window of a store's wine client.
+type wineNote struct{ source string }
 
-func (a *App) clearWineSession(gameID string) {
+// noteWineClient records that source's wine client runs, so SetupClient and
+// client commands refuse meanwhile, until free is called. Every launch has its
+// own note: one that ends late can't free the client of the next.
+func (a *App) noteWineClient(source string) (free func()) {
+	note := &wineNote{source}
 	a.wineMu.Lock()
 	defer a.wineMu.Unlock()
-	delete(a.wineSessions, gameID)
+	if a.wineNotes == nil {
+		a.wineNotes = map[*wineNote]bool{}
+	}
+	a.wineNotes[note] = true
+	return func() {
+		a.wineMu.Lock()
+		defer a.wineMu.Unlock()
+		delete(a.wineNotes, note)
+	}
 }
 
 func (a *App) wineClientRunning(source string) bool {
 	a.wineMu.Lock()
 	defer a.wineMu.Unlock()
-	for _, s := range a.wineSessions {
-		if s == source {
+	for note := range a.wineNotes {
+		if note.source == source {
 			return true
 		}
 	}
