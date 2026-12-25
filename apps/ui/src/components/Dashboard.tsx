@@ -52,6 +52,7 @@ export interface DashboardProps {
   onPlay?: (id: string) => void;
   onInstall?: (game: Game) => void;
   onStop?: (id: string) => void;
+  onForceStop?: (id: string) => void;
   onJobAction?: (action: 'pause' | 'resume' | 'cancel', id: string) => void;
   /** Needs-attention fix actions: the Atlas Home card mirrors the Needs
    *  attention page (same sentence and action per issue), opening the game

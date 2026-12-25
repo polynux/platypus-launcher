@@ -196,7 +196,7 @@ export function InstallOptionsDialog({ game, plugin, mode, onClose, onChanged, o
         </p>
       )}
 
-        {!tabs && <div className="mt-6 flex justify-end gap-2.5">
+        {(!tabs || embedded) && <div className="mt-6 flex justify-end gap-2.5">
         <Button variant="neutral" size="sm" disabled={busy} onClick={onClose}>{t('common:cancel')}</Button>
         <Button variant="primary" size="sm" disabled={busy || !groups || short || unchanged} onClick={apply}>
           {installing ? t('gameOps:options.install') : t('gameOps:options.apply')}

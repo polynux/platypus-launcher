@@ -224,6 +224,8 @@ export function AppContent() {
     },
     [],
   );
+  // While a game has the focus, its pad presses are not for the launcher.
+  const gameRuns = useRef(false);
   useGamepad((action) => {
     if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
       dispatchPadArrow(action);
@@ -239,7 +241,7 @@ export function AppContent() {
     } else {
       stepSection(1);
     }
-  });
+  }, () => gameRuns.current && !document.hasFocus());
   const {
     ownership, setOwnership,
     source, setSource,
@@ -262,7 +264,8 @@ export function AppContent() {
   // and videos pause while the page is hidden, or while blurred with a game
   // running. Polling loops check document.hidden before scheduling (see
   // PluginsView's QR poll); backgroundThrottling stays on in the shell.
-  usePauseWhileGameRuns(Object.keys(sessions).length > 0);
+  gameRuns.current = Object.keys(sessions).length > 0;
+  usePauseWhileGameRuns(gameRuns.current);
   const [tweaks, setTweaks] = useState<Tweak[]>([]);
   const [dismissedHero, setDismissedHero] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -1187,6 +1190,7 @@ export function AppContent() {
             }}
             onInstall={(g) => { setInstallIntentId(g.id); openGame(g.id); }}
             onStop={(id) => stop(id, false)}
+            onForceStop={(id) => stop(id, true)}
             onJobAction={jobAction}
             onJob={(kind, game) => runJob(kind, game)}
             onRetryJob={(id) => jobAction('retry', id)}

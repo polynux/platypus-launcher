@@ -42,6 +42,7 @@ import {
   TabsNoteLink,
 } from './game/blocks';
 import { AboutSection, NewsLinks } from './game/sections';
+import { useCanForceStop } from './PlayButton';
 import type { useAchievementProgress } from './ProgressAchievements';
 import type { InstallSize } from '../lib/installSize';
 
@@ -275,13 +276,14 @@ export function StripJob({ job, onJobAction }: { job: Job; onJobAction: (action:
  *  the running Stop button while a session is live, else the caller's idle
  *  action (R4-15). The strip renders it with Play/Install; Home renders it
  *  with its own navigation buttons. */
-export function AtlasMainAction({ job, session, sessionStartedAt, launching, onJobAction = () => {}, onStop = () => {}, children }: {
+export function AtlasMainAction({ job, session, sessionStartedAt, launching, onJobAction = () => {}, onStop = () => {}, onForceStop = () => {}, children }: {
   job?: Job | null;
   session?: SessionEvent | null;
   sessionStartedAt?: number;
   launching?: boolean;
   onJobAction?: (action: 'pause' | 'resume' | 'cancel', id: string) => void;
   onStop?: () => void;
+  onForceStop?: () => void;
   /** The idle action (Play/Install): shown with no job and no live session. */
   children?: React.ReactNode;
 }) {
@@ -289,6 +291,8 @@ export function AtlasMainAction({ job, session, sessionStartedAt, launching, onJ
   const active = job && (job.state === 'queued' || job.state === 'running' || job.state === 'paused');
   const running = session?.state === 'running' || session?.state === 'starting';
   const starting = launching || session?.state === 'starting';
+  const stopping = session?.state === 'stopping';
+  const canForce = useCanForceStop(stopping);
   const now = useNow(!!running && sessionStartedAt != null);
   if (active && job) return <StripJob job={job} onJobAction={onJobAction} />;
   if (running && session) {
@@ -309,6 +313,21 @@ export function AtlasMainAction({ job, session, sessionStartedAt, launching, onJ
       </span>
     );
   }
+  if (stopping) {
+    return (
+      <span className="inline-flex items-center gap-2.5">
+        <Button variant="neutral" size="none" disabled className="inline-flex h-[42px] items-center gap-2 rounded-[9px] bg-black/30 px-5 text-[15px] font-extrabold text-text light:bg-white/60">
+          <Loader2 className="h-[15px] w-[15px] animate-spin" aria-hidden />
+          <span>{t('game:play.stopping')}</span>
+        </Button>
+        {canForce && (
+          <Button variant="danger" size="none" onClick={onForceStop} data-nav-primary className="inline-flex h-[42px] items-center rounded-[9px] px-5 text-[15px] font-extrabold">
+            {t('game:play.forceStop')}
+          </Button>
+        )}
+      </span>
+    );
+  }
   return <>{children}</>;
 }
 
@@ -317,7 +336,7 @@ export function StripPlay({ d }: { d: GameTabsData }) {
   const { game, launching } = d;
   if (d.clientSetup) {
     return (
-      <AtlasMainAction job={undefined} session={d.session} sessionStartedAt={d.sessionStartedAt} launching={launching} onJobAction={d.onJobAction} onStop={d.onStop}>
+      <AtlasMainAction job={undefined} session={d.session} sessionStartedAt={d.sessionStartedAt} launching={launching} onJobAction={d.onJobAction} onStop={d.onStop} onForceStop={d.onForceStop}>
         <ClientSetupAction
           client={d.clientSetup.client}
           source={d.clientSetup.source}
@@ -365,7 +384,7 @@ export function StripPlay({ d }: { d: GameTabsData }) {
     );
   }
   return (
-    <AtlasMainAction job={d.job} session={d.session} sessionStartedAt={d.sessionStartedAt} launching={launching} onJobAction={d.onJobAction} onStop={d.onStop}>
+    <AtlasMainAction job={d.job} session={d.session} sessionStartedAt={d.sessionStartedAt} launching={launching} onJobAction={d.onJobAction} onStop={d.onStop} onForceStop={d.onForceStop}>
       {idle}
     </AtlasMainAction>
   );

@@ -61,9 +61,9 @@ describe('readPadSnapshot', () => {
 });
 
 describe('useGamepad', () => {
-  function Harness({ onAction }: { onAction: (a: PadAction) => void }) {
+  function Harness({ onAction, paused }: { onAction: (a: PadAction) => void; paused?: () => boolean }) {
     const [tick] = useState(0);
-    useGamepad(onAction);
+    useGamepad(onAction, paused);
     return <div data-testid="harness">{tick}</div>;
   }
 
@@ -95,6 +95,18 @@ describe('useGamepad', () => {
     render(<Harness onAction={(a) => seen.push(a)} />);
     window.dispatchEvent(new Event('gamepadconnected'));
     await waitFor(() => expect(seen).toContain('down'));
+  });
+
+  it('sends nothing while paused, not even what is still held when it resumes', async () => {
+    const onAction = vi.fn();
+    let paused = true;
+    stubPads(pad({ buttons: [true] }));
+    render(<Harness onAction={onAction} paused={() => paused} />);
+    window.dispatchEvent(new Event('gamepadconnected'));
+    await new Promise((r) => setTimeout(r, 60));
+    paused = false;
+    await new Promise((r) => setTimeout(r, 60));
+    expect(onAction).not.toHaveBeenCalled();
   });
 
   it('stays quiet with no pad connected', async () => {

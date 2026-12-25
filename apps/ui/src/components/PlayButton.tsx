@@ -9,6 +9,18 @@ import { cx } from './ui';
 /** A graceful stop that takes longer than this offers a forced one. */
 export const FORCE_STOP_AFTER_MS = 3000;
 
+/** True once a stop has hung long enough to offer a forced one. */
+export function useCanForceStop(stopping: boolean): boolean {
+  const [canForce, setCanForce] = useState(false);
+  useEffect(() => {
+    setCanForce(false);
+    if (!stopping) return;
+    const id = setTimeout(() => setCanForce(true), FORCE_STOP_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [stopping]);
+  return canForce;
+}
+
 interface PlayButtonProps {
   session?: SessionEvent;
   launching: boolean;
@@ -41,13 +53,7 @@ export function PlayButton(p: PlayButtonProps) {
   const failedMessage = p.session?.message?.includes("finished its work but didn't start the game")
     ? t('game:play.clientFinished', { client: p.session.message.split(' finished its work')[0] })
     : p.session?.message;
-  const [canForce, setCanForce] = useState(false);
-  useEffect(() => {
-    setCanForce(false);
-    if (!stopping) return;
-    const id = setTimeout(() => setCanForce(true), FORCE_STOP_AFTER_MS);
-    return () => clearTimeout(id);
-  }, [stopping]);
+  const canForce = useCanForceStop(stopping);
 
   if (state === 'running' || state === 'starting') {
     const running = state === 'running';

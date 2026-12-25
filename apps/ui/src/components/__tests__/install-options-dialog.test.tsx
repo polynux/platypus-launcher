@@ -37,6 +37,8 @@ vi.mock('../../effect/runtime', () => ({
 
 import { InstallOptionsDialog } from '../InstallOptionsDialog';
 import { formatBytes } from '../../lib/games';
+import { applyTheme } from '../../lib/theme';
+import { DEFAULT_THEME } from '../../gen/defaultTheme';
 
 const MiB = 1024 * 1024;
 
@@ -293,5 +295,21 @@ describe('InstallOptionsDialog install location', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(api.getGameOptions).toHaveBeenCalledTimes(1);
     expect(api.getInstallSize).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The Atlas game settings show the add-ons inside their own page: no dialog
+// frame, so the dialog's footer isn't there to save them.
+describe('add-ons embedded in the Atlas game settings', () => {
+  it('can be applied', async () => {
+    applyTheme(DEFAULT_THEME);
+    api.getGameOptions.mockResolvedValue(options());
+    api.getInstallFreeSpace.mockResolvedValue(100 * MiB);
+    api.getInstallSize.mockResolvedValue(0);
+    api.updateGameWithOptions.mockResolvedValue({ id: 'j' });
+    render(<InstallOptionsDialog embedded game={game({ is_installed: true })} plugin={plugin} mode="update" onClose={() => {}} onChanged={() => {}} onNotify={() => {}} />);
+    fireEvent.click(await ready());
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(api.updateGameWithOptions).toHaveBeenCalled());
   });
 });
