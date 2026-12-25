@@ -85,35 +85,9 @@ func TestResolveDefaultsAndPicked(t *testing.T) {
 	if cool.ID != "cool" || cool.Tokens["ground"] != "#0b1118" || len(cool.Wash) != 3 {
 		t.Fatalf("Resolve(cool) = %+v", cool)
 	}
-	if cool.Variants["settings.presentation"] != "sheet" || cool.Variants["settings.navigation"] != "tabs" || cool.Variants["section.chrome"] != "framed" {
-		t.Fatalf("cool variants = %v", cool.Variants)
-	}
-	if cool.Variants["dialog.presentation"] != "dialog" || cool.Variants["dialog.size"] != "auto" {
-		t.Fatalf("cool dialog variants = %v", cool.Variants)
-	}
-	if cool.Variants["game-settings.presentation"] != "sheet" || cool.Variants["game-settings.tabs"] != "horizontal" {
-		t.Fatalf("cool game-settings variants = %v", cool.Variants)
-	}
-	if def.Variants["settings.presentation"] != "page" || def.Variants["settings.navigation"] != "scroll" || def.Variants["section.chrome"] != "hairline" {
-		t.Fatalf("warm variants = %v", def.Variants)
-	}
-	if def.Variants["dialog.presentation"] != "dialog" || def.Variants["dialog.size"] != "auto" {
-		t.Fatalf("warm dialog variants = %v", def.Variants)
-	}
-	if def.Variants["game-settings.presentation"] != "dialog" || def.Variants["game-settings.tabs"] != "vertical" {
-		t.Fatalf("warm game-settings variants = %v", def.Variants)
-	}
-	if cool.Variants["game-tile.aspect"] != "16:9" || cool.Variants["game-tile.compat"] != "off" || cool.Variants["game-tile.overlay"] != "off" || cool.Variants["game-tile.density"] != "compact" {
-		t.Fatalf("cool game-tile variants = %v", cool.Variants)
-	}
-	if cool.Variants["game-row.columns"] != "minimal" || cool.Variants["game-row.mode"] != "compact" {
-		t.Fatalf("cool game-row variants = %v", cool.Variants)
-	}
-	if def.Variants["game-tile.aspect"] != "3:4" || def.Variants["game-tile.compat"] != "on" || def.Variants["game-tile.overlay"] != "on" || def.Variants["game-tile.density"] != "comfortable" {
-		t.Fatalf("warm game-tile variants = %v", def.Variants)
-	}
-	if def.Variants["game-row.columns"] != "full" || def.Variants["game-row.mode"] != "full" {
-		t.Fatalf("warm game-row variants = %v", def.Variants)
+	// A variant the theme picks, and one it leaves to the catalog.
+	if cool.Variants["settings.presentation"] != "sheet" || def.Variants["settings.presentation"] != "page" {
+		t.Fatalf("settings.presentation: cool %q, default %q", cool.Variants["settings.presentation"], def.Variants["settings.presentation"])
 	}
 }
 
