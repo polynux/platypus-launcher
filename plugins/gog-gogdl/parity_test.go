@@ -442,6 +442,44 @@ print(json.dumps([hg.iso_unix("2024-11-05T10:27:37+0000"),
 	}
 }
 
+// A stalled run that is canceled, or that gogdl can't restart, is over: the
+// next start or discard of the same job must not wait for it.
+func TestGogStalledRunThatEndsLetsTheJobGo(t *testing.T) {
+	var out map[string]struct {
+		Claimed bool
+		Told    []string
+	}
+	pyJSON(t, `
+import json
+hg.stop_proc = lambda proc, grace=15: None
+hg.clear_download_cache = lambda job: None
+hg.log = lambda *a: None
+hg.watch_attempt = lambda *a: "stalled"
+told = []
+hg.notify = lambda method, params: told.append(method)
+def cancel_then_none(job):
+    hg.jobs[job]["canceled"] = True
+out = {}
+for name, respawn in (("canceled", cancel_then_none), ("failed", lambda job: None)):
+    told.clear()
+    hg.jobs = {name: {"canceled": False, "argv": ["x"]}}
+    hg.respawn_job = respawn
+    hg.follow_job(name, "install", None)
+    try:
+        claimed = hg.claim_job(name, {}, timeout=0)
+    except hg.RPCError:
+        claimed = False
+    out[name] = {"claimed": claimed, "told": list(told)}
+print(json.dumps(out))
+`, &out)
+	if c := out["canceled"]; !c.Claimed || len(c.Told) != 0 {
+		t.Errorf("canceled during the restart: %+v, want the job free and nothing said", c)
+	}
+	if f := out["failed"]; !f.Claimed || len(f.Told) != 1 || f.Told[0] != "job.failed" {
+		t.Errorf("not restarted: %+v, want the job free and one job.failed", f)
+	}
+}
+
 func TestGogVerifyCancelsMidHash(t *testing.T) {
 	dir := t.TempDir()
 	game := filepath.Join(dir, "data.bin")

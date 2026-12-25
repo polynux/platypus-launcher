@@ -50,7 +50,7 @@ import urllib.request
 import zlib
 
 API = 1
-PLUGIN_VERSION = "0.5.3"
+PLUGIN_VERSION = "0.5.4"
 CODE_AUTH_REQUIRED = -32001
 # GOG build ids are long digits (e.g. 57200821661238017).
 BUILD_ID_RE = re.compile(r"[0-9]{4,32}")
@@ -1171,8 +1171,8 @@ def follow_job(job_id, kind, proc):
                 reset_run_state(jobs.get(job_id, {}))
             proc = respawn_job(job_id)
             if proc is None:
-                with jobs_lock:
-                    gone = jobs.get(job_id, {}).get("canceled")
+                with jobs_lock:  # the run is over: a retry or discard must not wait for it
+                    gone = jobs.pop(job_id, {}).get("canceled")
                 if gone:
                     return
                 notify("job.failed", {"jobId": job_id,
