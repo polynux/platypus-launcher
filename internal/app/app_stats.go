@@ -17,7 +17,7 @@ import (
 )
 
 // Playtime, achievements and redeem: the `playtime`, `achievements` and
-// `redeem` capabilities (protocol 1.7, docs/plans/launcher-parity.md §2.4).
+// `redeem` capabilities (protocol 1.7, docs/plugins/protocol.md).
 // Playtime is read for the whole library at once and merged into the library
 // as max(local, store) for display only; it is never written back. Progress
 // is fetched when a game page opens. Redeem sends one typed code at a time.

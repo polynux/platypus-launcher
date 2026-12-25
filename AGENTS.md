@@ -28,7 +28,7 @@ Issues live in GitHub Issues of polynux/platypus-launcher, used through the `gh`
 
 ### Triage labels
 
-Default triage roles, label string = role name (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+Default triage roles, label string = role name (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
 
 ### Domain docs
 

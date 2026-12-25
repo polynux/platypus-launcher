@@ -20,7 +20,7 @@ import (
 
 // Game version selection: the `versions` capability. The plugin lists channels
 // and builds and installs the one named by a target; core owns the install
-// ledger, the pin and the picker UI (docs/plans/launcher-parity.md §2.2).
+// ledger, the pin and the picker UI (docs/plugins/protocol.md "Versions").
 
 const (
 	// A listing can go to the store; unlocking checks a password with it.

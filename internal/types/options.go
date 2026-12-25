@@ -7,8 +7,8 @@ import (
 	"slices"
 )
 
-// The `install-options` capability (protocol 1.5, docs/plans/launcher-parity.md
-// §2.1): what a store lets the user choose before an install (language, add-on
+// The `install-options` capability (protocol 1.5, docs/plugins/protocol.md
+// "Install options"): what a store lets the user choose before an install (language, add-on
 // content, optional packs, toggles). DLC is an option group with `dlc: true`.
 // Core only knows the three group kinds below; a group of any other kind is
 // ignored, so a newer plugin can add kinds without breaking this Platypus.

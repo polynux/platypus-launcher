@@ -10,7 +10,7 @@ describe('FE-14 design drift guards', () => {
     const gamePage = src('components/GamePage.tsx');
     const hero = src('components/Hero.tsx');
     expect(gamePage.includes('backdrop-blur')).toBe(false);
-    // Hero stat chips explicitly may keep one per DESIGN §1.1/§6.1. The frame
+    // Hero stat chips explicitly may keep one. The frame
     // serves the dashboard's glass chips (issue #101); the game page default
     // is solid, so GamePage stays blur-free.
     expect(hero.includes('backdrop-blur')).toBe(true);
@@ -36,7 +36,7 @@ describe('FE-14 design drift guards', () => {
     expect(modal).toContain('z-50');
   });
 
-  it('ach-grid matches DESIGN §6.3 tile sizing', () => {
+  it('ach-grid keeps its tile sizing', () => {
     const css = src('style.css');
     expect(css).toContain('minmax(190px,220px)');
   });

@@ -1,7 +1,7 @@
 // Social subcommand: the persistent CM session behind the plugin's
-// social.* and chat.* methods (protocol 1.6/1.9, docs/plans/steam-cloud-social.md
-// phases 5-6). It logs on with the social logon id (a persistent session must
-// not kick one-shot depot/auth jobs, plan D8), keeps the friends list and
+// social.* and chat.* methods (protocol 1.6/1.9, docs/plugins/protocol.md
+// "Social" and "Chat"). It logs on with the social logon id (a persistent session must
+// not kick one-shot depot/auth jobs, docs/plans/steam-cloud-social.md D8), keeps the friends list and
 // persona states, and answers chat over FriendMessages.
 //
 // Stdin starts with one request line:

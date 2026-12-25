@@ -10,7 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from './ds/toggle-group';
 import { TIER_MEANING } from '../lib/compat';
 
 /*
- * App-level primitives and legacy helpers. src/components/ds/ (shadcn/Radix, restyled to
+ * App-level primitives and legacy helpers. src/components/ds/ (shadcn/Radix, see
  * DESIGN.md) is the source of truth for controls: Button, Input, Select, NumberField, Switch,
  * ToggleGroup, ScrollArea, Dialog, Badge, Tooltip. Prefer those in new code; the btn* strings,
  * SegRow, TogglePill and TierBadge below are thin adapters kept so existing surfaces keep working.

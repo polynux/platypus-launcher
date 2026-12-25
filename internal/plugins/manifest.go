@@ -189,8 +189,8 @@ type Requirement struct {
 	Optional bool   `json:"optional,omitempty"`
 }
 
-// Permissions are declared now and enforced by the bubblewrap sandbox later
-// (plan milestone 8). Until then they are shown to the user before approval.
+// Permissions are declared now and enforced by the bubblewrap sandbox later.
+// Until then they are shown to the user before approval.
 type Permissions struct {
 	Network []string `json:"network"`
 	Read    []string `json:"read"`

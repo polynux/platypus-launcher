@@ -1,7 +1,7 @@
 // i18n: converted
 // The app shell as a view (issue #104, ADR 0002 answer 4). The shell has one
 // region per shell.navigation value (catalog shell.sidebar, shell.topbar,
-// shell.sourcebar for atlas in #125): the sidebar's parts (inventory §1.2)
+// shell.sourcebar for atlas in #125): the sidebar's parts
 // are blocks each region arranges. The sidebar region is the Sidebar itself,
 // unchanged; the topbar region lays the same blocks out in two rows, with the
 // Tools items in a menu; the sourcebar region is the /22 chrome (D22.jsx):

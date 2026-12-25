@@ -22,7 +22,7 @@ var Catalog = []types.ThemeCatalogEntry{
 		{Name: "game-tone", Values: []string{"off", "accent", "whole"}, Default: "off", Since: "1.0"},
 	}},
 	// Dashboard layout entries (issue #96): its regions, then its blocks in
-	// the built-in order (inventory §2.1). None of them is required: advice
+	// the built-in order. None of them is required: advice
 	// and decoration stay hideable, and the dashboard acts on nothing.
 	// The built-in arrangement (issue #108) also uses the top region (the
 	// hero or welcome banner, full width) and the bottom region (the
@@ -76,7 +76,7 @@ var Catalog = []types.ThemeCatalogEntry{
 	// Shell navigation entries (issue #104, ADR 0002 answer 4): the app shell
 	// is a view whose regions depend on shell.navigation (sidebar today,
 	// topbar as the alternate, sourcebar for atlas in #125). Each variant has
-	// its own region; the sidebar's parts (inventory §1.2) are blocks either
+	// its own region; the sidebar's parts are blocks either
 	// region can hold. None is required: the app keeps the Settings and
 	// Plugins entries reachable in both variants by construction.
 	{Entry: "shell", Since: "1.0", Axes: []types.ThemeCatalogAxis{
@@ -125,7 +125,7 @@ var Catalog = []types.ThemeCatalogEntry{
 		{Name: "presentation", Values: []string{"grid", "list-detail"}, Default: "grid", Since: "1.0"},
 	}},
 	// Library layout entries (issue #98): its regions, then its blocks in the
-	// built-in order (inventory §2.2). Only the plugin warnings are required:
+	// built-in order. Only the plugin warnings are required:
 	// they tell the truth about the stores, so a layout can't hide them.
 	// The built-in arrangement (issue #108) groups the header in top and the
 	// catalog in bottom, both full width; the header block stays because the
@@ -180,7 +180,7 @@ var Catalog = []types.ThemeCatalogEntry{
 	{Entry: "game.heading", Since: "1.0", Kind: "block", Region: "hero"},
 	{Entry: "game.actions", Since: "1.0", Kind: "block", Required: true, Region: "hero"},
 	// Storage layout entries (issue #102): its regions, then its blocks in
-	// the built-in order (inventory §2.7). None of them is required: the
+	// the built-in order. None of them is required: the
 	// drives and the game list act on nothing by themselves (remove/move
 	// flows stay inside the games block). The built-in arrangement (issue
 	// #108) keeps the header full width and stacks drives over games; themes
@@ -192,7 +192,7 @@ var Catalog = []types.ThemeCatalogEntry{
 	{Entry: "storage.drives", Since: "1.0", Kind: "block", Region: "main"},
 	{Entry: "storage.games", Since: "1.0", Kind: "block", Region: "main"},
 	// Plugins layout entries (issue #102): its regions, then its blocks in
-	// the built-in order (inventory §2.8). Only the store cards are required:
+	// the built-in order. Only the store cards are required:
 	// each card renders its own login row and approve/enable actions, so a
 	// layout can't hide them on their own. Data cards carry no actions and
 	// the built-in list stays hideable.
@@ -204,7 +204,7 @@ var Catalog = []types.ThemeCatalogEntry{
 	{Entry: "plugins.data", Since: "1.0", Kind: "block", Region: "main"},
 	{Entry: "plugins.builtin", Since: "1.0", Kind: "block", Region: "main"},
 	// Game page layout entries (issue #103): its regions, then its blocks in
-	// the built-in order (inventory §2.3). The hero region holds the top of
+	// the built-in order. The hero region holds the top of
 	// the page (back, hero content, alerts, install note); main and side
 	// are today's two columns; bottom holds the achievements and the session
 	// activity full width below both columns, as the pre-layout page did.
