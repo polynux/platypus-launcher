@@ -19,8 +19,10 @@ import { ClientSetupAction } from './ClientSetupAction';
 import { cx } from './ui';
 
 /** The plugin card's client row: Set up / Open for a wine-client store. */
-export function ClientCardActions({ plugin: p, onNotify }: {
+export function ClientCardActions({ plugin: p, gameCount, onNotify }: {
   plugin: StorePlugin;
+  /** The games the library lists for this store: with some, the user has signed in already. */
+  gameCount: number;
   onNotify?: (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
 }) {
   const { t } = useTranslation(['plugins', 'game', 'errors']);
@@ -135,7 +137,7 @@ export function ClientCardActions({ plugin: p, onNotify }: {
           </Button>
         )}
       </div>
-      <p className="text-[12px] leading-relaxed text-text-muted">{t('plugins:client.hint', { client: p.name })}</p>
+      {gameCount === 0 && <p className="text-[12px] leading-relaxed text-text-muted">{t('plugins:client.hint', { client: p.name })}</p>}
       {state.running && (
         <p role="status" className="text-[12px] text-text-muted">{t('errors:client.running', { client: p.name })}</p>
       )}

@@ -82,29 +82,36 @@ afterEach(async () => {
 describe('ClientCardActions', () => {
   it('shows Set up when the client prefix is missing', async () => {
     api.clientState.mockResolvedValue(state({ setUp: false }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     expect(await screen.findByRole('button', { name: 'Set up Ubisoft Connect' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Open Ubisoft Connect/ })).toBeNull();
   });
 
   it('shows Open with the sign-in hint once set up', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     expect(await screen.findByRole('button', { name: 'Open Ubisoft Connect' })).toBeTruthy();
     expect(screen.getByText('Sign in to Ubisoft Connect here; Platypus reads your games once you have.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Set up Ubisoft Connect/ })).toBeNull();
   });
 
+  it('drops the sign-in hint once the library lists games', async () => {
+    api.clientState.mockResolvedValue(state({ setUp: true }));
+    render(<ClientCardActions plugin={plugin()} gameCount={44} onNotify={notify} />);
+    expect(await screen.findByRole('button', { name: 'Open Ubisoft Connect' })).toBeTruthy();
+    expect(screen.queryByText(/reads your games once you have/)).toBeNull();
+  });
+
   it('says the client is already running instead of hiding it', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true, running: true }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     await screen.findByRole('button', { name: 'Open Ubisoft Connect' });
     expect(screen.getByText('Ubisoft Connect is already running.')).toBeTruthy();
   });
 
   it('opens the client on click and reports the result', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open Ubisoft Connect' }));
     await waitFor(() => expect(api.openClient).toHaveBeenCalledWith('ubisoft-connect'));
     await waitFor(() => expect(notify).toHaveBeenCalledWith('Opened Ubisoft Connect (PID 1)'));
@@ -113,7 +120,7 @@ describe('ClientCardActions', () => {
   it('reports a refused open as an error', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true }));
     api.openClient.mockRejectedValueOnce(codedError('client.running', { client: 'Ubisoft Connect' }, 'Ubisoft Connect is already running.'));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open Ubisoft Connect' }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith('Ubisoft Connect is already running.', 'err'));
   });
@@ -123,13 +130,13 @@ describe('ClientCardActions', () => {
       setUp: false,
       setupJob: { id: 'job-1', game_id: 'p.ubisoft-connect.client', kind: 'client-setup', state: 'running', title: 'Ubisoft Connect client' } as never,
     }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     expect(await screen.findByText('Setting up Ubisoft Connect…')).toBeTruthy();
   });
 
   it('disables Open and explains while a client command runs', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true, clientRunBusy: true }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     const button = await screen.findByRole('button', { name: 'Open Ubisoft Connect' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Ubisoft Connect is busy; try again in a moment.')).toBeTruthy();
@@ -137,13 +144,13 @@ describe('ClientCardActions', () => {
 
   it('refreshes the library of a store only its client can read', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true }));
-    const { unmount } = render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    const { unmount } = render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     await screen.findByRole('button', { name: 'Open Ubisoft Connect' });
     expect(screen.queryByRole('button', { name: 'Refresh library' })).toBeNull();
     unmount();
 
     api.clientState.mockResolvedValue(state({ setUp: true, canRefresh: true, refreshing: false, refresh: null }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh library' }));
     await waitFor(() => expect(api.refreshClientLibrary).toHaveBeenCalledWith('ubisoft-connect'));
     // The core says the run started: the status, and nothing to press.
@@ -161,7 +168,7 @@ describe('ClientCardActions', () => {
 
   it('holds its buttons during a refresh, whatever else the state says', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true, canRefresh: true, refreshing: true }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     expect((await screen.findByRole('button', { name: 'Refresh library' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Open Ubisoft Connect' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -173,7 +180,7 @@ describe('ClientCardActions', () => {
       refresh: { code: 'client.signIn', params: { client: 'Ubisoft Connect' }, message: 'raw' },
     }));
     api.refreshClientLibrary.mockRejectedValueOnce(codedError('client.jobPending', { client: 'Ubisoft Connect' }, 'raw'));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     expect(await screen.findByText(/vous demande de vous reconnecter/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Actualiser la bibliothèque' }));
     await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
@@ -182,7 +189,7 @@ describe('ClientCardActions', () => {
 
   it('drops the running note when the opened client ends', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true, running: true }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     expect(await screen.findByText('Ubisoft Connect is already running.')).toBeTruthy();
     api.clientState.mockResolvedValue(state({ setUp: true, running: false }));
     events.get('client')?.('another-plugin');
@@ -193,14 +200,14 @@ describe('ClientCardActions', () => {
 
   it('renders nothing for a store without a wine client', async () => {
     api.clientState.mockResolvedValue(state({ supported: false }));
-    const { container } = render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    const { container } = render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     await waitFor(() => expect(api.clientState).toHaveBeenCalled());
     expect(container.textContent).toBe('');
   });
 
   it('copies read in French', async () => {
     api.clientState.mockResolvedValue(state({ setUp: true }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     await screen.findByRole('button', { name: 'Open Ubisoft Connect' });
     await i18n.changeLanguage('fr');
     expect(await screen.findByRole('button', { name: 'Ouvrir Ubisoft Connect' })).toBeTruthy();
@@ -211,7 +218,7 @@ describe('ClientCardActions', () => {
 
   it('set-up button reads in French', async () => {
     api.clientState.mockResolvedValue(state({ setUp: false }));
-    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    render(<ClientCardActions plugin={plugin()} gameCount={0} onNotify={notify} />);
     await screen.findByRole('button', { name: 'Set up Ubisoft Connect' });
     await i18n.changeLanguage('fr');
     expect(await screen.findByRole('button', { name: 'Configurer Ubisoft Connect' })).toBeTruthy();
