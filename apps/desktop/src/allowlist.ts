@@ -55,7 +55,6 @@ export const APP_PAGE_METHODS: readonly string[] = [
   'GetGameAutoUpdate',
   'GetGameCompat',
   'GetGameDetails',
-  'GetGameFix',
   'GetGameFolders',
   'GetGameOptions',
   'GetGameSaveBackup',

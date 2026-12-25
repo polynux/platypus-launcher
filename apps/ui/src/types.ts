@@ -52,7 +52,6 @@ export type GameSettings = gen.GameSettings & RunnerChoiceValues & {
 };
 
 export type RunnerEnv = gen.RunnerEnv;
-export type GameFixInfo = gen.GameFixInfo;
 export type Achievement = gen.Achievement;
 export type Achievements = gen.Achievements;
 export type ProgressAchievement = gen.ProgressAchievement;

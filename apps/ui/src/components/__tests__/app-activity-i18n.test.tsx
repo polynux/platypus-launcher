@@ -41,7 +41,6 @@ function baseApi() {
     listPlugins: ok([]),
     getGameSettings: ok({}),
     getSessions: ok([]),
-    getGameFix: ok(null),
     getTweaks: ok([]),
     listJobs: ok([]),
   });
