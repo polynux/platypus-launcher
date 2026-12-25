@@ -162,10 +162,13 @@ func (a *App) clientRunJobs(source string) []types.Job {
 	return out
 }
 
+// clientStopWait bounds the wait for stopped client commands to unwind.
+const clientStopWait = 30 * time.Second
+
 // stopClientRuns stops every core-run client command of source (the jobs
 // themselves are failed by the caller).
 func (a *App) stopClientRuns(source string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), clientStopWait)
 	defer cancel()
 	for _, j := range a.clientRunJobs(source) {
 		a.clientRuns.stop(ctx, j.ID)
@@ -430,8 +433,8 @@ func clientFailed(what, client string, err error) error {
 	if apperr.CodeOf(err) != "" {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	return apperr.New("client.runFailed", fmt.Sprintf("%s: %v", what, err),
-		map[string]string{"client": client, "error": err.Error()})
+	return &apperr.Error{Code: "client.runFailed", Msg: fmt.Sprintf("%s: %v", what, err),
+		Params: map[string]string{"client": client, "error": err.Error()}, Err: err}
 }
 
 // runClientCommand runs the wrapped client command to exit, logging to the

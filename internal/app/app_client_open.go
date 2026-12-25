@@ -141,9 +141,10 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 		j := j
 		st.SetupJob = &j
 	}
-	st.ClientRunBusy = a.clientRunHolding(source)
 	st.CanRefresh = a.refreshesLibrary(source)
-	st.Refresh, st.Refreshing = a.refreshNotice(source), a.refreshes.of(source).job != ""
+	refresh := a.refreshes.of(source) // read once: a refresh may start or end meanwhile
+	st.Refresh, st.Refreshing = a.refreshNotice(source, refresh), refresh.job != ""
+	st.ClientRunBusy = st.Refreshing || a.clientRunHolding(source)
 	return st, nil
 }
 

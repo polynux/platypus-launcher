@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strconv"
 	"sync"
 	"time"
@@ -41,6 +42,7 @@ type sourceRefresh struct {
 	word   chan error // what the plugin ends that run with: nil when done
 	err    error      // why the last one failed, until one works
 	manual bool       // one failed or changed nothing: only the user starts the next
+	ended  time.Time  // when the last one did
 }
 
 // refreshTracker holds the refreshes by source. The zero value is ready.
@@ -63,6 +65,19 @@ func (t *refreshTracker) set(source string, r sourceRefresh) {
 		t.sources = map[string]sourceRefresh{}
 	}
 	t.sources[source] = r
+}
+
+// readAt says when the client last read the library. That settles an earlier
+// refresh that failed or changed nothing: any run of the client reads it, so
+// the user may have signed in and played since. It says whether there was one.
+func (t *refreshTracker) readAt(source string, at time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r := t.sources[source]; !r.manual || !at.After(r.ended) {
+		return false
+	}
+	delete(t.sources, source)
+	return true
 }
 
 // nextID names one run. It is never used again, so a late word on an earlier
@@ -104,8 +119,14 @@ func (a *App) listSource(s stores.Store) (games []types.Game, due bool, err erro
 	games, err = s.Library(ctx)
 	a.library.set(s.ID(), games, err)
 	if p, ok := s.(*stores.Plugin); ok && a.refreshesLibrary(s.ID()) {
-		at := p.RefreshedAt()
-		due = plugins.IsUnavailable(err) || err == nil && at != nil && time.Since(time.Unix(*at, 0)) > refreshMaxAge
+		due = plugins.IsUnavailable(err)
+		if at := p.RefreshedAt(); err == nil && at != nil {
+			read := time.Unix(*at, 0)
+			due = time.Since(read) > refreshMaxAge
+			if a.refreshes.readAt(s.ID(), read) {
+				a.clientChanged(s.ID())
+			}
+		}
 	}
 	return games, due, err
 }
@@ -162,15 +183,22 @@ func (a *App) startRefresh(source string) error {
 		a.clientRunEnd(j.ID, hold)
 		a.jobs.Wake() // what waited for the client (jobWaits)
 	}
+	// How it ended is written before the client is free: the next refresh may
+	// start right then, and this must not land on its state.
+	end := func(r sourceRefresh) {
+		r.ended = time.Now()
+		a.refreshes.set(source, r)
+		release()
+		a.clientChanged(source)
+	}
 	run, wrapped, err := a.prepareRefresh(ctx, p, j)
 	if err != nil {
-		release()
 		if plugins.IsUnavailable(err) || apperr.CodeOf(err) == "client.notSetUp" || errors.Is(err, context.Canceled) {
+			release()
 			return err
 		}
 		err = refreshFailed(p.Manifest.Name, err)
-		a.refreshes.set(source, sourceRefresh{err: err, manual: true})
-		a.clientChanged(source)
+		end(sourceRefresh{err: err, manual: true})
 		return err
 	}
 	word := make(chan error, 1)
@@ -190,9 +218,7 @@ func (a *App) startRefresh(source string) error {
 			after.err, after.manual = refreshFailed(p.Manifest.Name, after.err), true
 			a.warnf("library refresh of %s: %v", source, after.err)
 		}
-		release()
-		a.refreshes.set(source, after)
-		a.clientChanged(source)
+		end(after)
 	}()
 	return nil
 }
@@ -240,25 +266,28 @@ func (a *App) prepareRefresh(ctx context.Context, p plugins.Plugin, j types.Job)
 }
 
 // runRefresh runs the client command to its end and returns what the plugin
-// ended the refresh with. The plugin's word wins over how the command exited;
-// it can come a moment after the exit, which is how the plugin knows the
-// client is gone.
+// ended the refresh with. The plugin's word wins over how the command exited,
+// and is waited for however it did: it can come a moment after the exit, which
+// is how the plugin knows the client is gone. A command that never started or
+// was stopped has nothing to wait for.
 func (a *App) runRefresh(ctx context.Context, j types.Job, word <-chan error, run *stores.ClientRun, wrapped *prepared) error {
 	_, err := a.runClientCommand(ctx, j, run, wrapped)
-	select {
-	case said := <-word:
-		return said
-	default:
-	}
-	if err == nil {
+	if exit := (*exec.ExitError)(nil); err == nil || errors.As(err, &exit) {
 		select {
 		case said := <-word:
 			return said
 		case <-ctx.Done():
 			err = ctx.Err()
 		case <-time.After(a.endWait()):
-			err = context.DeadlineExceeded
+			if err == nil {
+				err = context.DeadlineExceeded
+			}
 		}
+	}
+	select {
+	case said := <-word: // what stopped it may have said why
+		return said
+	default:
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return a.runNeverEnded(j)
@@ -299,6 +328,8 @@ func (a *App) refreshPluginExited(source string) {
 
 // stopRefreshes stops the refresh runs of the sources stop names.
 func (a *App) stopRefreshes(ctx context.Context, stop func(source string) bool) {
+	ctx, cancel := context.WithTimeout(ctx, clientStopWait)
+	defer cancel()
 	a.clientRunMu.Lock()
 	var ids []string
 	for id, t := range a.clientRunSource {
@@ -314,8 +345,8 @@ func (a *App) stopRefreshes(ctx context.Context, stop func(source string) bool) 
 
 // refreshNotice says that a source's library is being read, or why its last
 // refresh failed; nil when there is neither to say.
-func (a *App) refreshNotice(source string) *types.Notice {
-	switch r := a.refreshes.of(source); {
+func (a *App) refreshNotice(source string, r sourceRefresh) *types.Notice {
+	switch {
 	case r.job != "":
 		name := a.clientName(source)
 		n := types.NewNotice("client.refreshing", fmt.Sprintf("Reading %s's library", name), map[string]string{"client": name})
@@ -332,7 +363,7 @@ func (a *App) refreshNotice(source string) *types.Notice {
 // library that still lists shows on the plugin card only.
 func (a *App) refreshWarnings(all []stores.Store, warnings []types.SourceWarning) []types.SourceWarning {
 	for _, s := range all {
-		n := a.refreshNotice(s.ID())
+		n := a.refreshNotice(s.ID(), a.refreshes.of(s.ID()))
 		if n == nil {
 			continue
 		}

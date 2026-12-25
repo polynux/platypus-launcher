@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"platypus/internal/apperr"
@@ -96,6 +97,13 @@ func (e refreshEnv) specs(t *testing.T) int {
 	return calls["client.refreshSpec"]
 }
 
+// clientEvents is how many times the UI was told to read the client again.
+func (e refreshEnv) clientEvents() int {
+	e.host.mu.Lock()
+	defer e.host.mu.Unlock()
+	return strings.Count(strings.Join(e.host.events, " "), "client")
+}
+
 func (e refreshEnv) state(t *testing.T) types.ClientState {
 	t.Helper()
 	st, err := e.a.ClientState("echo")
@@ -171,10 +179,7 @@ func TestRefreshWithNoLibrary(t *testing.T) {
 	if st := e.state(t); st.Refresh != nil || st.ClientRunBusy {
 		t.Fatalf("client state after the refresh = %+v, want nothing left to say", st)
 	}
-	e.host.mu.Lock()
-	changes := strings.Count(strings.Join(e.host.events, " "), "client")
-	e.host.mu.Unlock()
-	if changes != 2 {
+	if changes := e.clientEvents(); changes != 2 {
 		t.Fatalf("%d client events, want one as the refresh starts and one as it ends", changes)
 	}
 	e.list(t)
@@ -255,6 +260,112 @@ func TestRefreshOnceAfterAFailure(t *testing.T) {
 	if w := warningOf(e.read(t), "echo"); w != nil || e.state(t).Refresh != nil {
 		t.Fatalf("warning after a refresh that worked = %+v", w)
 	}
+}
+
+// Any run of the client reads the library, a launch's or an install's too:
+// one that did since a refresh failed settles it, and the core refreshes by
+// itself again.
+func TestRefreshFailureIsForgotten(t *testing.T) {
+	t.Parallel()
+	e := newRefreshEnv(t, wineClientRefreshManifest, nil)
+	e.readAgo(t, time.Minute)
+	e.endWith(t, "login")
+	if err := e.a.RefreshClientLibrary("echo"); err != nil {
+		t.Fatalf("RefreshClientLibrary: %v", err)
+	}
+	e.ran(t, 1)
+	if w := warningOf(e.list(t), "echo"); w == nil || !w.NeedsAuth {
+		t.Fatalf("warning = %+v, want the sign-in one: the library is older than it", w)
+	}
+	told := e.clientEvents()
+	e.readAgo(t, -time.Minute) // later than the failure
+	if w := warningOf(e.list(t), "echo"); w != nil || e.state(t).Refresh != nil {
+		t.Fatalf("warning = %+v, card = %+v; want nothing left of the failure", w, e.state(t).Refresh)
+	}
+	if n := e.clientEvents() - told; n != 1 {
+		t.Fatalf("%d client events, want one for the card", n)
+	}
+	e.endWith(t, "")
+	e.readAgo(t, refreshMaxAge+time.Hour)
+	e.list(t)
+	e.ran(t, 2)
+}
+
+// The plugin's word on a refresh wins over how its client exited, and comes
+// after it.
+func TestRefreshWordAfterACrash(t *testing.T) {
+	t.Parallel()
+	e := newRefreshEnv(t, wineClientRefreshManifest, nil)
+	e.endWith(t, "crash")
+	if err := e.a.RefreshClientLibrary("echo"); err != nil {
+		t.Fatalf("RefreshClientLibrary: %v", err)
+	}
+	e.ran(t, 1)
+	if st := e.state(t); st.Refresh == nil || st.Refresh.Code != "client.signIn" {
+		t.Fatalf("client state = %+v, want the plugin's word, not the exit", st.Refresh)
+	}
+}
+
+// A refresh says how it ended before it frees the client: the next one, which
+// starts right then, keeps its own state.
+func TestRefreshEndsBeforeTheNext(t *testing.T) {
+	t.Parallel()
+	e := newRefreshEnv(t, wineClientRefreshManifest, nil)
+	e.a.pluginEndWait = time.Second
+	e.readAgo(t, time.Hour)
+	e.endWith(t, "silent")
+	if err := e.a.RefreshClientLibrary("echo"); err != nil {
+		t.Fatalf("RefreshClientLibrary: %v", err)
+	}
+	e.a.refreshes.mu.Lock() // it can't say how it ended
+	time.Sleep(1700 * time.Millisecond)
+	free := !e.a.clientRunHolding("echo")
+	e.a.refreshes.mu.Unlock()
+	if free {
+		t.Fatal("the client is free before the refresh said how it ended")
+	}
+	e.endWith(t, "")
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		err := e.a.RefreshClientLibrary("echo")
+		if err == nil {
+			break
+		}
+		if apperr.CodeOf(err) != "client.readingLibrary" || time.Now().After(deadline) {
+			t.Fatalf("the next refresh: %v", err)
+		}
+	}
+	e.ran(t, 2)
+	if st := e.state(t); st.Refresh != nil {
+		t.Fatalf("client state = %+v, want the second refresh, which worked", st.Refresh)
+	}
+}
+
+// The card never reads "being refreshed" with a free client: its buttons
+// would start what the core refuses.
+func TestRefreshingClientIsBusy(t *testing.T) {
+	t.Parallel()
+	e := newRefreshEnv(t, wineClientRefreshManifest, nil)
+	e.a.refreshes.set("echo", sourceRefresh{job: "refresh-echo-x"}) // it began after the look at the holds
+	if st := e.state(t); !st.Refreshing || !st.ClientRunBusy || st.Refresh == nil {
+		t.Fatalf("client state = %+v, want a refresh and a busy client", st)
+	}
+}
+
+// Turning a plugin off waits for its refresh, not forever.
+func TestStopRefreshesIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := &App{clientRunSource: map[string]clientRunTarget{"stuck": {source: "echo", kind: kindRefresh}}}
+		if _, err := a.clientRuns.begin("stuck", func() {}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+		defer cancel()
+		start := time.Now()
+		a.stopRefreshes(ctx, func(string) bool { return true })
+		if waited := time.Since(start); waited != 30*time.Second {
+			t.Fatalf("waited %s for a refresh that never stops, want 30s", waited)
+		}
+	})
 }
 
 // Every way a run can go wrong ends it with a coded reason, and none starts
@@ -573,7 +684,7 @@ func TestRefreshWhosePluginGoes(t *testing.T) {
 	if !gone(run.Process.Pid) {
 		t.Fatal("the disabled plugin's refresh is still running")
 	}
-	if n := e.a.refreshNotice("echo"); n != nil {
+	if n := e.a.refreshNotice("echo", e.a.refreshes.of("echo")); n != nil {
 		t.Fatalf("a refresh stopped with its plugin left %+v", n)
 	}
 }
