@@ -20,9 +20,10 @@ func prepareProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Setpgid = true
 }
 
-// assignGameJob and releaseGameJob are Windows-only: Unix stops reach the
-// whole process group or the token-tagged tree, so there is no job to track.
+// The game jobs are Windows-only: Unix stops reach the whole process group or
+// the token-tagged tree, so there is no job to track.
 func assignGameJob(int)  {}
+func waitGameJob(int)    {}
 func releaseGameJob(int) {}
 
 // killProcesses signals the session: its process group for a direct launch,

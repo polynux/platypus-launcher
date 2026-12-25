@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,6 +33,25 @@ func TestMain(m *testing.M) {
 		writeHelperPid()
 		runHelperChild()
 		select {} // killed by the job terminate or TerminateProcess
+	case "window":
+		writeHelperPid()
+		runHelperWindow()
+		os.Exit(0)
+	case "window-parent":
+		// A launcher that waits for the game it started.
+		writeHelperPid()
+		_ = startHelperChild("window").Wait()
+		os.Exit(0)
+	case "launcher":
+		// A launcher, or a store client, with a window of its own beside the
+		// game it started.
+		writeHelperPid()
+		startHelperChild("window",
+			"PLATYPUS_SESSION_SAVEFILE="+os.Getenv("PLATYPUS_SESSION_CHILD_SAVEFILE"),
+			"PLATYPUS_SESSION_OPENFILE="+os.Getenv("PLATYPUS_SESSION_CHILD_OPENFILE"),
+			"PLATYPUS_SESSION_STUBBORN="+os.Getenv("PLATYPUS_SESSION_CHILD_STUBBORN"))
+		runHelperWindow()
+		os.Exit(0)
 	case "orphan":
 		// A stub launcher: spawns a child that outlives it, then exits.
 		// The child must survive the session end (game jobs have no
@@ -64,15 +84,18 @@ func writeHelperPid() {
 	}
 }
 
-func runHelperChild() {
+func runHelperChild() { startHelperChild("child") }
+
+func startHelperChild(mode string, env ...string) *exec.Cmd {
 	child := exec.Command(os.Args[0])
-	child.Env = append(os.Environ(),
-		"PLATYPUS_SESSION_HELPER=child",
-		"PLATYPUS_SESSION_PIDFILE="+os.Getenv("PLATYPUS_SESSION_CHILD_PIDFILE"))
+	child.Env = append(append(os.Environ(),
+		"PLATYPUS_SESSION_HELPER="+mode,
+		"PLATYPUS_SESSION_PIDFILE="+os.Getenv("PLATYPUS_SESSION_CHILD_PIDFILE")), env...)
 	if err := child.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "helper child:", err)
 		os.Exit(1)
 	}
+	return child
 }
 
 var procGetExitCode = kernel32.NewProc("GetExitCodeProcess")
@@ -152,6 +175,28 @@ func gameJobsEmpty() bool {
 	return len(gameJobs.m) == 0
 }
 
+// A game's processes are those in its job, also when they are more than the
+// first try has room for.
+func TestWindowsJobListsTheGamesProcesses(t *testing.T) {
+	tr, rec, parent, child := startHelperGame(t, "gjob", t.TempDir())
+	gameJobs.Lock()
+	job := gameJobs.m[parent]
+	gameJobs.Unlock()
+	for _, room := range []int{64, 1} {
+		pids, _ := jobPids(job, room)
+		slices.Sort(pids)
+		want := []int{parent, child}
+		slices.Sort(want)
+		if !slices.Equal(pids, want) {
+			t.Errorf("with room for %d: %v, want %v", room, pids, want)
+		}
+	}
+	if err := tr.Stop("gjob", true); err != nil {
+		t.Fatal(err)
+	}
+	rec.waitState(t, "stopped", 10*time.Second)
+}
+
 // A forced stop terminates the leader and the child it spawned (the job
 // object closes), never the launcher itself.
 func TestWindowsStopForceKillsTree(t *testing.T) {
@@ -168,8 +213,8 @@ func TestWindowsStopForceKillsTree(t *testing.T) {
 	}
 }
 
-// A graceful stop escalates after the grace period: the helpers ignore
-// CTRL_BREAK (there is no console to deliver it to), so the job close ends
+// A graceful stop escalates after the grace period: the helpers have no
+// window and ignore CTRL_BREAK, so the job close ends
 // them, mirroring the Unix SIGTERM-then-SIGKILL escalation.
 func TestWindowsStopGracefulEscalatesToJobKill(t *testing.T) {
 	dir := t.TempDir()
