@@ -24,7 +24,6 @@ type cacheFile struct {
 	Version  int                    `json:"version"`
 	ProtonDB map[string]ProtonEntry `json:"protondb,omitempty"`
 	Deck     map[string]DeckEntry   `json:"deck,omitempty"`
-	Local    map[string]LocalEntry  `json:"local,omitempty"`
 	Wiki     map[string]WikiEntry   `json:"pcgw,omitempty"`
 }
 
@@ -54,13 +53,6 @@ type WikiEntry struct {
 	Found     bool       `json:"found"`
 	FetchedAt time.Time  `json:"fetched_at"`
 	Record    WikiRecord `json:"record,omitempty"`
-}
-
-// LocalEntry is the result of scanning one installed game's folder.
-type LocalEntry struct {
-	FetchedAt time.Time  `json:"fetched_at"`
-	Hits      []LocalHit `json:"hits,omitempty"`
-	Truncated bool       `json:"truncated,omitempty"`
 }
 
 // OpenCache loads the cache file at path. A missing file is an empty cache;
@@ -138,25 +130,6 @@ func (c *Cache) SetWiki(appID string, e WikiEntry) error {
 		c.data.Wiki = map[string]WikiEntry{}
 	}
 	c.data.Wiki[appID] = e
-	return c.saveLocked()
-}
-
-// Local returns the saved scan of an install folder.
-func (c *Cache) Local(dir string) (LocalEntry, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.data.Local[dir]
-	return e, ok
-}
-
-// SetLocal saves the scan of an install folder and writes the file.
-func (c *Cache) SetLocal(dir string, e LocalEntry) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.data.Local == nil {
-		c.data.Local = map[string]LocalEntry{}
-	}
-	c.data.Local[dir] = e
 	return c.saveLocked()
 }
 

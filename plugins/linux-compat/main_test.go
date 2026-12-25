@@ -30,6 +30,19 @@ func (f wikiLookupFunc) Lookup(ctx context.Context, id string) (compat.WikiRecor
 	return f(ctx, id)
 }
 
+// useService runs the test on a service with an empty cache in memory.
+func useService(t *testing.T, s *compat.Service) {
+	t.Helper()
+	s.Cache, _ = compat.OpenCache("")
+	old := svc
+	svc = s
+	t.Cleanup(func() { svc = old })
+}
+
+func noReports(context.Context, string) (compat.Summary, error) {
+	return compat.Summary{}, compat.ErrNotFound
+}
+
 func TestInitializeNegotiatesCompatFactsProtocol(t *testing.T) {
 	params, _ := json.Marshal(map[string]any{"protocols": []string{"1.17"}})
 	resp := handle(context.Background(), message{Method: "initialize", Params: params})
@@ -54,9 +67,7 @@ func TestLookupReturnsProtonDBBadgeBySteamAppID(t *testing.T) {
 		_, _ = w.Write([]byte(`{"tier":"platinum","confidence":"strong","total":343}`))
 	}))
 	defer srv.Close()
-	old := proton
-	proton = &compat.ProtonDB{Fetch: compat.NewFetcher("test"), Base: srv.URL + "/api/v1/reports/summaries/"}
-	defer func() { proton = old }()
+	useService(t, &compat.Service{Ratings: &compat.ProtonDB{Fetch: compat.NewFetcher("test"), Base: srv.URL + "/api/v1/reports/summaries/"}})
 
 	params, _ := json.Marshal(lookupParams{Games: []game{{ID: "gog_1", Store: "gog", StoreAppID: "1", SteamAppID: "620", Online: true}}})
 	got, rpcErr := lookup(context.Background(), params)
@@ -77,15 +88,12 @@ func TestLookupReturnsProtonDBBadgeBySteamAppID(t *testing.T) {
 }
 
 func TestOfflineLookupStillScansInstalledFiles(t *testing.T) {
-	old := svc
-	cache, _ := compat.OpenCache("")
-	svc = &compat.Service{Cache: cache, Scan: func(root string) ([]compat.LocalHit, bool) {
+	useService(t, &compat.Service{Scan: func(root string) ([]compat.LocalHit, bool) {
 		if root != "/games/test" {
 			t.Fatalf("scan root = %q", root)
 		}
 		return []compat.LocalHit{{Kind: "anticheat", Label: "BattlEye", Name: "BEClient_x64.dll"}}, false
-	}}
-	defer func() { svc = old }()
+	}})
 	params, _ := json.Marshal(lookupParams{Games: []game{{ID: "g", SteamAppID: "620", InstallDir: "/games/test", Online: false}}})
 	got, rpcErr := lookup(context.Background(), params)
 	if rpcErr != nil {
@@ -98,16 +106,12 @@ func TestOfflineLookupStillScansInstalledFiles(t *testing.T) {
 }
 
 func TestLookupReturnsDeckVerdictAsGenericBadge(t *testing.T) {
-	oldSvc, oldProton := svc, proton
-	cache, _ := compat.OpenCache("")
-	svc = &compat.Service{Cache: cache, Deck: deckLookupFunc(func(_ context.Context, id string) (compat.DeckReport, error) {
+	useService(t, &compat.Service{Ratings: ratingLookupFunc(noReports), Deck: deckLookupFunc(func(_ context.Context, id string) (compat.DeckReport, error) {
 		if id != "620" {
 			t.Fatalf("Deck AppID=%q", id)
 		}
 		return compat.DeckReport{Rating: "playable", Notes: []string{"Small text"}}, nil
-	})}
-	proton = ratingLookupFunc(func(context.Context, string) (compat.Summary, error) { return compat.Summary{}, compat.ErrNotFound })
-	defer func() { svc, proton = oldSvc, oldProton }()
+	})})
 	params, _ := json.Marshal(lookupParams{Games: []game{{ID: "g", Store: "steam", StoreAppID: "620", SteamAppID: "620", Online: true}}})
 	got, rpcErr := lookup(context.Background(), params)
 	if rpcErr != nil {
@@ -128,13 +132,9 @@ func TestWikiAntiCheatDeduplicatesAgainstAWACY(t *testing.T) {
 }
 
 func TestLookupReturnsWikiCreditAndGenericProtectionBadges(t *testing.T) {
-	oldSvc, oldProton := svc, proton
-	cache, _ := compat.OpenCache("")
-	svc = &compat.Service{Cache: cache, Wiki: wikiLookupFunc(func(context.Context, string) (compat.WikiRecord, error) {
+	useService(t, &compat.Service{Ratings: ratingLookupFunc(noReports), Wiki: wikiLookupFunc(func(context.Context, string) (compat.WikiRecord, error) {
 		return compat.WikiRecord{Title: "Portal 2", DRM: []string{"Denuvo"}, Online: "always", Removed: []compat.RemovedDRM{{Name: "Old DRM", Date: "2020"}}, AntiCheat: []string{"Easy Anti-Cheat"}}, nil
-	})}
-	proton = ratingLookupFunc(func(context.Context, string) (compat.Summary, error) { return compat.Summary{}, compat.ErrNotFound })
-	defer func() { svc, proton = oldSvc, oldProton }()
+	})})
 	params, _ := json.Marshal(lookupParams{Games: []game{{ID: "g", SteamAppID: "620", Online: true, ProtectionOnline: true, StoreDRM: true}}})
 	got, rpcErr := lookup(context.Background(), params)
 	if rpcErr != nil {
@@ -157,14 +157,12 @@ func TestLookupReturnsWikiCreditAndGenericProtectionBadges(t *testing.T) {
 }
 
 func TestLookupReportsFewAndNoReports(t *testing.T) {
-	old := proton
-	proton = ratingLookupFunc(func(_ context.Context, id string) (compat.Summary, error) {
+	useService(t, &compat.Service{Ratings: ratingLookupFunc(func(_ context.Context, id string) (compat.Summary, error) {
 		if id == "620" {
 			return compat.Summary{Total: 2}, nil
 		}
 		return compat.Summary{}, compat.ErrNotFound
-	})
-	t.Cleanup(func() { proton = old })
+	})})
 
 	params, _ := json.Marshal(lookupParams{Games: []game{{ID: "few", SteamAppID: "620", Online: true}, {ID: "none", SteamAppID: "621", Online: true}}})
 	got, rpcErr := lookup(context.Background(), params)
@@ -180,117 +178,53 @@ func TestLookupReportsFewAndNoReports(t *testing.T) {
 	}
 }
 
-func TestLookupKeepsSuccessfulFactsWhenOneGameFails(t *testing.T) {
-	old := proton
-	var calls []string
-	proton = ratingLookupFunc(func(_ context.Context, id string) (compat.Summary, error) {
-		calls = append(calls, id)
+// A source that does not answer is not "few reports": the game carries no
+// report, and the core asks again soon instead of keeping the fact for a week.
+func TestLookupAsksAgainWhenProtonDBDoesNotAnswer(t *testing.T) {
+	useService(t, &compat.Service{Ratings: ratingLookupFunc(func(_ context.Context, id string) (compat.Summary, error) {
 		if id == "621" {
 			return compat.Summary{}, errors.New("temporary network error")
 		}
 		return compat.Summary{Tier: "gold", Confidence: "strong", Total: 10}, nil
-	})
-	t.Cleanup(func() { proton = old })
+	})})
 
 	params, _ := json.Marshal(lookupParams{Games: []game{
 		{ID: "one", SteamAppID: "620", Online: true},
 		{ID: "two", SteamAppID: "621", Online: true},
 		{ID: "three", SteamAppID: "622", Online: true},
+		{ID: "offline", SteamAppID: "623"},
 	}})
 	got, rpcErr := lookup(context.Background(), params)
 	if rpcErr != nil {
 		t.Fatal(rpcErr)
 	}
 	facts := got.(map[string]any)["facts"].([]fact)
-	if len(facts) != 2 || facts[0].ID != "one" || facts[1].ID != "three" {
-		t.Fatalf("facts = %+v, want successful games one and three", facts)
+	if len(facts) != 4 {
+		t.Fatalf("facts = %+v, want one per game", facts)
 	}
-	if len(calls) != 3 {
-		t.Fatalf("looked up %v, want to continue after the transient failure", calls)
-	}
-}
-
-func TestLookupStopsOnPausedFetcherAndKeepsEarlierFacts(t *testing.T) {
-	old := proton
-	calls := 0
-	proton = ratingLookupFunc(func(_ context.Context, id string) (compat.Summary, error) {
-		calls++
-		if id == "621" {
-			return compat.Summary{}, compat.ErrPaused
+	for _, i := range []int{0, 2} {
+		if facts[i].Report == nil || facts[i].Report.State != "rated" || facts[i].TTLSeconds == 0 {
+			t.Errorf("%s = %+v, want its rating kept", facts[i].ID, facts[i])
 		}
-		return compat.Summary{Tier: "gold", Confidence: "strong", Total: 10}, nil
-	})
-	t.Cleanup(func() { proton = old })
-
-	params, _ := json.Marshal(lookupParams{Games: []game{
-		{ID: "one", SteamAppID: "620", Online: true},
-		{ID: "two", SteamAppID: "621", Online: true},
-		{ID: "three", SteamAppID: "622", Online: true},
-	}})
-	got, rpcErr := lookup(context.Background(), params)
-	if rpcErr != nil {
-		t.Fatal(rpcErr)
 	}
-	facts := got.(map[string]any)["facts"].([]fact)
-	if len(facts) != 1 || facts[0].ID != "one" || calls != 2 {
-		t.Fatalf("facts=%+v calls=%d, want only the first fact and two calls", facts, calls)
+	if facts[1].Report != nil || facts[1].TTLSeconds != 0 {
+		t.Errorf("no answer = %+v, want no report and ttlSeconds 0", facts[1])
 	}
-}
-
-func TestLookupReportsUnavailableWhenNoGameCouldBeFetched(t *testing.T) {
-	old := proton
-	proton = ratingLookupFunc(func(context.Context, string) (compat.Summary, error) {
-		return compat.Summary{}, errors.New("source unavailable")
-	})
-	t.Cleanup(func() { proton = old })
-
-	params, _ := json.Marshal(lookupParams{Games: []game{{ID: "one", SteamAppID: "620", Online: true}}})
-	_, rpcErr := lookup(context.Background(), params)
-	if rpcErr == nil || rpcErr.Code != -32002 {
-		t.Fatalf("error = %+v, want -32002", rpcErr)
-	}
-}
-
-func TestLookupKeepsLastFactWhenContextEnds(t *testing.T) {
-	old := proton
-	ctx, cancel := context.WithCancel(context.Background())
-	proton = ratingLookupFunc(func(context.Context, string) (compat.Summary, error) {
-		cancel()
-		return compat.Summary{Tier: "gold", Confidence: "strong", Total: 10}, nil
-	})
-	t.Cleanup(func() {
-		cancel()
-		proton = old
-	})
-
-	params, _ := json.Marshal(lookupParams{Games: []game{
-		{ID: "one", SteamAppID: "620", Online: true},
-		{ID: "two", SteamAppID: "621", Online: true},
-	}})
-	got, rpcErr := lookup(ctx, params)
-	if rpcErr != nil {
-		t.Fatal(rpcErr)
-	}
-	facts := got.(map[string]any)["facts"].([]fact)
-	if len(facts) != 1 || facts[0].ID != "one" {
-		t.Fatalf("facts = %+v, want the completed lookup", facts)
+	if facts[3].Report != nil {
+		t.Errorf("offline and never fetched = %+v, want no report", facts[3])
 	}
 }
 
 // Protection facts have their own switch (issue #150): with it off, the wiki
 // source is never asked, while ProtonDB ratings still go out.
 func TestProtectionSwitchKeepsTheWikiSourceOffline(t *testing.T) {
-	oldSvc, oldProton := svc, proton
-	cache, _ := compat.OpenCache("")
 	wikiAsked := 0
-	svc = &compat.Service{Cache: cache, Wiki: wikiLookupFunc(func(context.Context, string) (compat.WikiRecord, error) {
+	useService(t, &compat.Service{Wiki: wikiLookupFunc(func(context.Context, string) (compat.WikiRecord, error) {
 		wikiAsked++
 		return compat.WikiRecord{Title: "Portal 2", AntiCheat: []string{"Easy Anti-Cheat"}}, nil
-	})}
-	proton = ratingLookupFunc(func(context.Context, string) (compat.Summary, error) {
+	}), Ratings: ratingLookupFunc(func(context.Context, string) (compat.Summary, error) {
 		return compat.Summary{Tier: "platinum", Confidence: "strong", Total: 343}, nil
-	})
-	defer func() { svc, proton = oldSvc, oldProton }()
+	})})
 
 	lookupOne := func(g game) fact {
 		t.Helper()

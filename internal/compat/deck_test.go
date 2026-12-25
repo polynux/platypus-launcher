@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // deckServer answers the Deck report from a table of app id to body and
@@ -148,13 +147,9 @@ func (f *fakeDeck) Report(_ context.Context, appID string) (DeckReport, error) {
 	return DeckReport{}, ErrNotFound
 }
 
-func newDeckTestService(t *testing.T, online *bool) (*Service, *fakeDeck) {
+func newDeckTestService(t *testing.T) (*Service, *fakeDeck) {
 	t.Helper()
-	on := true
-	if online != nil {
-		on = *online
-	}
-	s, _, ck, _ := newTestService(t, &on)
+	s, _, ck, _ := newTestService(t)
 	_ = ck
 	fd := &fakeDeck{reps: map[string]DeckReport{
 		"367520": {Rating: "verified"},
@@ -165,8 +160,7 @@ func newDeckTestService(t *testing.T, online *bool) (*Service, *fakeDeck) {
 }
 
 func TestDeckSecondCallMakesNoRequest(t *testing.T) {
-	on := true
-	s, fd := newDeckTestService(t, &on)
+	s, fd := newDeckTestService(t)
 	r, ok := s.DeckRating(context.Background(), "367520")
 	if !ok || !r.Found || r.Report.Rating != "verified" || r.Stale {
 		t.Fatalf("first answer %+v ok %v", r, ok)
@@ -185,8 +179,7 @@ func TestDeckSecondCallMakesNoRequest(t *testing.T) {
 }
 
 func TestDeckUnknownVerdictIsCachedForADay(t *testing.T) {
-	on := true
-	s, fd := newDeckTestService(t, &on)
+	s, fd := newDeckTestService(t)
 	r, ok := s.DeckRating(context.Background(), "999")
 	if !ok || r.Found {
 		t.Fatalf("unknown answer %+v ok %v", r, ok)
@@ -197,41 +190,19 @@ func TestDeckUnknownVerdictIsCachedForADay(t *testing.T) {
 	}
 }
 
-func TestDeckSwitchOffMeansNoRequest(t *testing.T) {
-	on := false
-	s, fd := newDeckTestService(t, &on)
-	if _, ok := s.DeckRating(context.Background(), "367520"); ok {
+func TestDeckCacheOnlyServesTheCacheAndAsksNothing(t *testing.T) {
+	s, fd := newDeckTestService(t)
+	if err := s.Cache.SetDeck("367520", DeckEntry{Found: true, Rating: "verified"}); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := s.DeckRatingCacheOnly("367520")
+	if !ok || !r.Stale || r.Report.Rating != "verified" {
+		t.Fatalf("offline answer %+v ok %v", r, ok)
+	}
+	if _, ok := s.DeckRatingCacheOnly("730"); ok {
 		t.Fatal("an answer with no cache and no network")
 	}
-	if _, ok := s.DeckRatingCached("367520"); ok {
-		t.Fatal("a cached answer with no cache and no network")
-	}
-	if fd.calls.Load() != 0 {
+	if len(s.refreshing) != 0 || fd.calls.Load() != 0 {
 		t.Fatal("asked the network while offline")
-	}
-}
-
-func TestDeckCachedNeverWaitsAndFillsTheCacheForTheNextLook(t *testing.T) {
-	on := true
-	s, fd := newDeckTestService(t, &on)
-	s.FirstWait = time.Minute // a waiting lookup would hang the test
-	if _, ok := s.DeckRatingCached("730"); ok {
-		t.Fatal("an unknown app answered before any fetch")
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if r, ok := s.DeckRatingCached("730"); ok {
-			if r.Report.Rating != "playable" || len(r.Report.Notes) != 1 || r.Stale {
-				t.Fatalf("cached verdict = %+v, want playable with its note, fresh", r)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the background fetch never filled the cache")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if n := fd.calls.Load(); n != 1 {
-		t.Fatalf("Steam asked %d times, want 1", n)
 	}
 }
