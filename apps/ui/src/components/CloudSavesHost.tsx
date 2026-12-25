@@ -8,7 +8,6 @@ import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
 import { LauncherApi, onCloud } from '../effect/runtime';
 import { cloudNotice, cloudText } from '../lib/cloud';
-import { coreErrMsg, noticeText } from '../lib/coreError';
 
 type Notify = (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
 
@@ -25,9 +24,11 @@ interface Pending {
  *  syncs, and the dialogs for a launch that waits on the user (a conflict, an
  *  unreachable store, the store's client running). It renders nothing else. */
 export function CloudSavesHost({
-  games, onNotify, onLog,
+  games, onNotify, onLog, onLaunch,
 }: {
   games: Game[];
+  /** Runs a launch: the app marks the game as launching and says how it went. */
+  onLaunch: (game: Game, op: Effect.Effect<Notice, Error>) => void;
   onNotify: Notify;
   onLog: (e: Omit<ActivityEvent, 'id' | 'ts'>) => void;
 }) {
@@ -66,11 +67,7 @@ export function CloudSavesHost({
   if (!pending) return null;
   const close = () => setPending(null);
   const game = games.find((g) => g.id === pending.gameId);
-  const { title } = pending;  const run = (op: Effect.Effect<Notice, Error>) => {
-    close();
-    Effect.runPromise(op).then((m) => m.message && notifyRef.current(noticeText(m), 'busy')).catch((e) => notifyRef.current(coreErrMsg(e), 'err'));
-  };
-
+  const { title } = pending;
   // Every action needs the game itself. One that left the library gets a
   // dialog that only says what is pending.
   if (!game) {
@@ -87,6 +84,11 @@ export function CloudSavesHost({
       </Modal>
     );
   }
+
+  const run = (op: Effect.Effect<Notice, Error>) => {
+    close();
+    onLaunch(game, op);
+  };
 
   if (pending.kind === 'conflict' && pending.status) {
     return (

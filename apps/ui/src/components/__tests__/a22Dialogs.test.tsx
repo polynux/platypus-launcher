@@ -302,7 +302,7 @@ describe('a22 dialogs under Atlas (issue #139)', () => {
     // Modal path with Cancel + Launch anyway. It is covered through the host's
     // dialog chrome tokens: render the host idle (nothing) and assert the
     // conflict-free empty states below instead.
-    render(<CloudSavesHost games={[]} onNotify={noop} onLog={noop} />);
+    render(<CloudSavesHost games={[]} onNotify={noop} onLog={noop} onLaunch={noop} />);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

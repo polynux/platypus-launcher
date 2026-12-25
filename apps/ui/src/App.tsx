@@ -1599,7 +1599,7 @@ export function AppContent() {
         sourceLogos={sourceLogos}
       />
 
-      <CloudSavesHost games={games} onNotify={notify} onLog={log} />
+      <CloudSavesHost games={games} onNotify={notify} onLog={log} onLaunch={launch} />
       <FamilyWarningHost games={games} />
       <TermsHost />
       <JobTermsHost jobs={activeJobs} />
