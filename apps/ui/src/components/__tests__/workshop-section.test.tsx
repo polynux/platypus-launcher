@@ -43,7 +43,7 @@ const game = (): Game => ({
 function page(p: StorePlugin, onSyncWorkshop = vi.fn()) {
   render(
     <GamePage
-      game={game()} plugin={p} runners={[]} activity={[]} backLabel="Library" onBack={() => {}} onStop={() => {}} onForceStop={() => {}}
+      game={game()} plugin={p} runners={[]} activity={[]} backLabel="Library" onBack={() => {}} onLaunch={async () => ({ message: '' })} onStop={() => {}} onForceStop={() => {}}
       launching={false} tweaks={[]} onChangeSettings={() => {}} onSaveSettings={async () => {}} onJob={vi.fn()} onJobAction={() => {}} onAllowFolder={() => {}}
       onNavigate={() => {}} jobs={[]} onNotify={() => {}} onSyncWorkshop={onSyncWorkshop}
     />,

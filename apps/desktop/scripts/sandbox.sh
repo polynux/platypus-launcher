@@ -97,7 +97,7 @@ touch "$PLATYPUS_TESTBIN_LOG"
 # one game per launch behaviour (run / clean exit / fail / crash). The crash
 # game runs through the runner (wine:true, issue #69) so the core creates a
 # prefix for it and the winetricks fix applies; the others stay native.
-export ECHO_GAMES=30
+export ECHO_GAMES="${ECHO_GAMES:-30}"
 export ECHO_SEED=7
 export ECHO_FIXTURES='{"sandbox-run":{"mode":"run"},"sandbox-ok":{"mode":"exit0"},"sandbox-fail":{"mode":"fail","code":3},"sandbox-crash":{"mode":"crash","log":"vcruntime","afterMs":200,"wine":true}}'
 

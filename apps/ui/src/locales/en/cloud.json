@@ -22,6 +22,12 @@
     "choose": "Choose which saves to keep…",
     "runningConflict": "{{title}} is running. Choose its saves after it exits."
   },
+  "sync": {
+    "download": "Downloading saves",
+    "upload": "Uploading saves",
+    "check": "Checking saves",
+    "other": "Syncing saves"
+  },
   "mode": {
     "off": "Off",
     "ask": "Ask",

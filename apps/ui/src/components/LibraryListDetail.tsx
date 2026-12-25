@@ -3,7 +3,7 @@
 // D22.jsx `.body.is-split` list + stage). Only the list-detail presentation
 // renders here; other themes keep their own path, so warm, cool and slate
 // render as before.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 import { ArrowUpDown, CircleAlert, LogIn, Search, X } from 'lucide-react';
 import type { Collection, Game, Job, SessionEvent, SourceWarning, StoreType } from '../types';
@@ -79,6 +79,56 @@ function subLine(t: (k: string) => string, g: Game): { text: string; absent: boo
   return { text: t('library:listDetail.neverPlayed'), absent: false };
 }
 
+/** One row of the list. Memoized: a download reports its progress several times
+ *  a second, and only the row of that game may render again for it. So every
+ *  prop is stable while nothing in the row changes; `minute` is what keeps the
+ *  "6 h ago" line current. */
+const GameRow = React.memo(function GameRow({ game: g, on, job, session, onSelect, onPlay, onMenu }: {
+  game: Game;
+  on: boolean;
+  job?: Job;
+  session?: SessionEvent;
+  minute: number;
+  onSelect: (id: string) => void;
+  onPlay: (id: string) => void;
+  onMenu?: (id: string, x: number, y: number) => void;
+}) {
+  const { t } = useTranslation('library');
+  const sub = subLine(t, g);
+  const art = heroImages(g)[0];
+  // Plain rows: no trigger wrapper, so click focus and j/k, Enter and Space
+  // behave like any button. One controlled menu at the list level opens
+  // anchored at the right-clicked row (issue #132). Badges (issue #136) sit at
+  // the right, like the screenshots.
+  return (
+    <li>
+      <button
+        type="button"
+        data-game-row={g.id}
+        aria-current={on ? 'true' : undefined}
+        onClick={() => onSelect(g.id)}
+        onDoubleClick={() => onPlay(g.id)}
+        onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(g.id, e.clientX, e.clientY); } : undefined}
+        className={cx(
+          'flex w-full items-center gap-2.5 rounded-lg px-2 py-[5px] pl-[5px] text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+          on ? 'bg-accent/[0.15] text-text' : 'text-text-muted hover:bg-surface hover:text-text',
+        )}
+      >
+        {art ? (
+          <img src={art} alt="" loading="lazy" className={cx('h-7 w-[60px] flex-none rounded-[5px] object-cover', !g.is_installed && 'brightness-[0.55] grayscale')} />
+        ) : (
+          <span aria-hidden className="h-7 w-[60px] flex-none rounded-[5px] bg-surface-strong" />
+        )}
+        <span className="grid min-w-0 flex-1 leading-[1.2]">
+          <span className={cx('truncate text-[13.5px] font-semibold', !g.is_installed && 'text-text-faint')}>{g.title}</span>
+          <span className="truncate text-[12px] text-text-faint">{sub.text}</span>
+        </span>
+        <AtlasGameBadges game={g} job={job} session={session} />
+      </button>
+    </li>
+  );
+});
+
 export function LibraryListDetail(p: ListDetailProps) {
   const { t } = useTranslation(['library', 'game', 'collections', 'nav']);
   const { queryValue: query, onQueryChange: setQuery } = p;
@@ -109,7 +159,17 @@ export function LibraryListDetail(p: ListDetailProps) {
     if (p.initialSelectedId) setSelectedId(p.initialSelectedId);
   }, [p.initialSelectedId]);
   useEffect(() => { setWarnDismissed(false); }, [p.warnings]);
-  const jobsById = useMemo(() => new Map((p.jobs ?? []).map((j) => [j.game_id, j])), [p.jobs]);
+  // Finished jobs show nothing on a row, and each jobs event brings new objects
+  // for all of them: they stay out, or their rows would render every time.
+  const jobsById = useMemo(
+    () => new Map((p.jobs ?? []).filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused').map((j) => [j.game_id, j])),
+    [p.jobs],
+  );
+  const minute = Math.floor(Date.now() / 60_000);
+  const onPlayRef = useRef(p.onPlay);
+  onPlayRef.current = p.onPlay;
+  const play = useCallback((id: string) => onPlayRef.current(id), []);
+  const openMenu = useCallback((id: string, x: number, y: number) => { setSelectedId(id); setMenu({ id, x, y }); }, []);
 
   const filtered = useMemo(() => {
     const list = filterLibrary(p.games, {
@@ -341,42 +401,19 @@ export function LibraryListDetail(p: ListDetailProps) {
           </p>
         ) : (
           <ul ref={listRef} onKeyDown={onListKey} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-            {filtered.map((g) => {
-              const sub = subLine(t, g);
-              const on = g.id === selected?.id;
-              const art = heroImages(g)[0];
-              // Plain rows: no trigger wrapper, so click focus and j/k, Enter
-              // and Space behave like any button. One controlled menu at the
-              // list level opens anchored at the right-clicked row (issue #132).
-              // Badges (issue #136) sit at the right, like the screenshots.
-              return (
-                <li key={g.id}>
-                  <button
-                    type="button"
-                    data-game-row={g.id}
-                    aria-current={on ? 'true' : undefined}
-                    onClick={() => setSelectedId(g.id)}
-                    onDoubleClick={() => p.onPlay(g.id)}
-                    onContextMenu={hasMenu ? (e) => { e.preventDefault(); setSelectedId(g.id); setMenu({ id: g.id, x: e.clientX, y: e.clientY }); } : undefined}
-                    className={cx(
-                      'flex w-full items-center gap-2.5 rounded-lg px-2 py-[5px] pl-[5px] text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                      on ? 'bg-accent/[0.15] text-text' : 'text-text-muted hover:bg-surface hover:text-text',
-                    )}
-                  >
-                    {art ? (
-                      <img src={art} alt="" loading="lazy" className={cx('h-7 w-[60px] flex-none rounded-[5px] object-cover', !g.is_installed && 'brightness-[0.55] grayscale')} />
-                    ) : (
-                      <span aria-hidden className="h-7 w-[60px] flex-none rounded-[5px] bg-surface-strong" />
-                    )}
-                    <span className="grid min-w-0 flex-1 leading-[1.2]">
-                      <span className={cx('truncate text-[13.5px] font-semibold', !g.is_installed && 'text-text-faint')}>{g.title}</span>
-                      <span className="truncate text-[12px] text-text-faint">{sub.text}</span>
-                    </span>
-                    <AtlasGameBadges game={g} job={jobsById.get(g.id)} session={p.sessions?.[g.id]} />
-                  </button>
-                </li>
-              );
-            })}
+            {filtered.map((g) => (
+              <GameRow
+                key={g.id}
+                game={g}
+                on={g.id === selected?.id}
+                job={jobsById.get(g.id)}
+                session={p.sessions?.[g.id]}
+                minute={minute}
+                onSelect={setSelectedId}
+                onPlay={play}
+                onMenu={hasMenu ? openMenu : undefined}
+              />
+            ))}
           </ul>
         )}
         {/* The classic tile's right-click opens the game's collections; the

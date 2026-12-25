@@ -59,7 +59,7 @@ const job = (o: Partial<Job> = {}): Job =>
   ({ id: 'j1', kind: 'remove', source: 'custom', game_id: 'custom-1', store_game_id: 'custom', title: 'Sideloaded Gem', state: 'queued', ...o }) as Job;
 
 const base = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => ({ message: '' }), onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {}, jobs: [],
 };
 

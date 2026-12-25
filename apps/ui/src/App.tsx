@@ -45,7 +45,7 @@ import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
 import { gameJob, localizedJob, optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
 import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
-import type { ActivityEvent, Collection, Game, GameSettings, Job, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
+import type { ActivityEvent, Collection, Game, GameSettings, Job, Notice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
 import { loadTheme } from './lib/theme';
@@ -108,10 +108,13 @@ export function toActivityRow(
   };
   let detail = '';
   let meta: string | undefined;
+  let session: ActivityEvent['session'];
   if (e.kind === 'session') {
     detail = t('activity:log.sessionStopped', { title });
     const secs = Number(e.args?.seconds ?? 0);
-    if (secs > 0) meta = t('activity:log.sessionMinutes', { count: Math.max(1, Math.round(secs / 60)) });
+    const minutes = secs > 0 ? Math.max(1, Math.round(secs / 60)) : 0;
+    if (minutes > 0) meta = t('activity:log.sessionMinutes', { count: minutes });
+    session = { phase: 'ended', minutes };
   } else if (e.kind === 'install' || e.kind === 'update' || e.kind === 'uninstall' || e.kind === 'verify' || e.kind === 'move' || e.kind === 'workshop') {
     detail = t('activity:log.jobDone', { action: verb(e.kind), title });
     meta = e.args?.store ?? e.args?.version;
@@ -128,7 +131,7 @@ export function toActivityRow(
   }
   // Stable ids (A6): stored rows keep their core id in a high lane, synth
   // session rows keep their negative id; the ephemeral log owns the low lane.
-  return { id: (e.id ?? 0) >= 0 ? 1e12 + (e.id ?? 0) : (e.id ?? 0), ts: e.ts, type, game: e.game_id || title || undefined, detail, meta };
+  return { id: (e.id ?? 0) >= 0 ? 1e12 + (e.id ?? 0) : (e.id ?? 0), ts: e.ts, type, game: e.game_id || title || undefined, detail, meta, ...(session && { session }) };
 }
 
 export function AppContent() {
@@ -257,7 +260,8 @@ export function AppContent() {
   const [libraryMode, setLibraryMode] = useState<LibraryMode>('cards');
 
   const [addOpen, setAddOpen] = useState(false);
-  const [launchingId, setLaunchingId] = useState<string | null>(null);
+  // Games whose launch the core has not answered yet: it can download saves first.
+  const [launchingIds, setLaunchingIds] = useState<ReadonlySet<string>>(new Set());
   // Games Platypus launched that are starting or running, keyed by game id.
   const [sessions, setSessions] = useState<Record<string, SessionEvent>>({});
   const [sessionFailures, setSessionFailures] = useState<Record<string, SessionEvent>>({});
@@ -543,26 +547,27 @@ export function AppContent() {
   }, [loadData]);
 
 
-  const launch = (game: Game) => {
-    if (launchingId || sessions[game.id]) return;
-    setLaunchingId(game.id);
-    Effect.runPromise(LauncherApi.launchGame(game))
+  /** Runs a launch and marks the game as launching until the core answers. */
+  const trackLaunch = (game: Game, op = LauncherApi.launchGame(game)): Promise<Notice> => {
+    setLaunchingIds((prev) => new Set(prev).add(game.id));
+    return Effect.runPromise(op).finally(() => setLaunchingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(game.id);
+      return next;
+    }));
+  };
+  const launch = (game: Game, op?: Parameters<typeof trackLaunch>[1]) => {
+    if (launchingIds.has(game.id) || sessions[game.id]) return;
+    trackLaunch(game, op)
       .then((res) => notify(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
-      .catch((err) => notify(coreErrMsg(err), 'err'))
-      .finally(() => setLaunchingId(null));
+      .catch((err) => notify(coreErrMsg(err), 'err'));
   };
 
   // A game invite's Join: the same launch with the join fragment appended.
   // The core parses the raw fragment against the allowlist before anything
   // runs; the UI mirror (lib/invites) only decides the disabled Join.
-  const launchWithArgs = (game: Game, kind: string, connect: string, lobbyId: string) => {
-    if (launchingId || sessions[game.id]) return;
-    setLaunchingId(game.id);
-    Effect.runPromise(LauncherApi.launchWithArgs(game, kind, connect, lobbyId))
-      .then((res) => notify(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
-      .catch((err) => notify(coreErrMsg(err), 'err'))
-      .finally(() => setLaunchingId(null));
-  };
+  const launchWithArgs = (game: Game, kind: string, connect: string, lobbyId: string) =>
+    launch(game, LauncherApi.launchWithArgs(game, kind, connect, lobbyId));
 
   // Join a friend's game from its row: launch with the join args, or open
   // the game page when it isn't installed. Disabled rows explain why.
@@ -603,7 +608,7 @@ export function AppContent() {
           if (e.state === 'running' && !(e.message && sessionStart.current[e.game_id] !== undefined)) {
             sessionStart.current[e.game_id] = Date.now();
             if (!isListDetail) notify(t('game:nowRunning', { title }), 'busy');
-            log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStarted', { title }), meta: e.pid ? t('activity:log.sessionPid', { pid: e.pid }) : undefined });
+            log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStarted', { title }), meta: e.pid ? t('activity:log.sessionPid', { pid: e.pid }) : undefined, session: { phase: 'started', minutes: 0 } });
           }
           return;
         }
@@ -611,15 +616,15 @@ export function AppContent() {
           const { [e.game_id]: _, ...rest } = prev;
           return rest;
         });
+        const started = sessionStart.current[e.game_id];
+        delete sessionStart.current[e.game_id];
+        const minutes = started ? Math.round((Date.now() - started) / 60000) : 0;
         if (e.state === 'failed') {
           setSessionFailures((prev) => ({ ...prev, [e.game_id]: e }));
           notify(t('errors:gameFailed', { title, error: e.message ? codedText(e.message, e.code, e.params) : t('errors:launchFailedText') }), 'err');
-          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionFailed', { title }), meta: e.message?.slice(0, 80) });
+          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionFailed', { title }), meta: e.message?.slice(0, 80), ...(started && { session: { phase: 'failed', minutes } }) });
         } else {
-          const started = sessionStart.current[e.game_id];
-          delete sessionStart.current[e.game_id];
-          const mins = started ? Math.round((Date.now() - started) / 60000) : 0;
-          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStopped', { title }), meta: started ? t('activity:log.sessionMinutes', { count: mins }) : undefined });
+          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStopped', { title }), meta: started ? t('activity:log.sessionMinutes', { count: minutes }) : undefined, ...(started && { session: { phase: 'ended', minutes } }) });
         }
       }),
     [log, notify, isListDetail, t]
@@ -888,7 +893,7 @@ export function AppContent() {
   // longer be stopped from the launcher. Leaving the page only happens when
   // the user is still on this game's page: a navigation meanwhile wins.
   const removeGame = (game: Game, opts: RemoveOptions) => {
-    if (sessions[game.id] || launchingId === game.id) {
+    if (sessions[game.id] || launchingIds.has(game.id)) {
       notify(t('game:stopBeforeRemove', { title: game.title }), 'err');
       return;
     }
@@ -1056,7 +1061,8 @@ export function AppContent() {
       }}
       onStop={() => stop(game.id, false)}
       onForceStop={() => stop(game.id, true)}
-      launching={launchingId === game.id}
+      launching={launchingIds.has(game.id)}
+      onLaunch={() => trackLaunch(game)}
       session={sessions[game.id] ?? sessionFailures[game.id]}
       sessionStartedAt={sessionStartedAt[game.id]}
       refreshing={scanning}

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Effect } from 'effect';
 import type { Game, StorePlugin, VersionInfo } from '../../types';
 
@@ -194,6 +194,23 @@ describe('versions embedded in the game settings', () => {
     rerender(page(game({ version: '2.0.0' }))); // the queued switch finished
     await waitFor(() => expect(api.getGameVersions).toHaveBeenCalledTimes(3));
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pin choice not yet applied when a queued switch finishes', async () => {
+    api.getGameVersions.mockResolvedValue(info());
+    const page = (g: Game) => (
+      <VersionsDialog game={g} plugin={plugin} onClose={() => {}} onChanged={() => {}} onNotify={() => {}} embedded />
+    );
+    const { rerender } = render(page(game()));
+    fireEvent.click(await screen.findByRole('radio', { name: '2.0.0' }));
+    const pin = screen.getByRole('checkbox');
+    expect(pin).not.toBeChecked();
+    fireEvent.click(pin);
+    const reads = api.getGameVersions.mock.calls.length;
+    rerender(page(game({ version: '1.0.0' })));
+    await waitFor(() => expect(api.getGameVersions.mock.calls.length).toBeGreaterThan(reads));
+    await act(async () => {});
+    expect(pin).toBeChecked();
   });
 });
 

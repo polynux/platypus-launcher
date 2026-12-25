@@ -50,7 +50,7 @@ const tweak = { id: 't1', kind: 'recommended', title: 'Use fsync', reason: 'fast
 function page(over: Partial<React.ComponentProps<typeof GamePage>> = {}, g: Game = game(), p: StorePlugin | undefined = plugin()) {
   const mocks = { onChangeSettings: vi.fn(), onSaveSettings: vi.fn(async (_settings: GameSettings) => {}) };
   const props = {
-    runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [] as Tweak[],
+    runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => ({ message: '' }), onStop() {}, onForceStop() {}, launching: false, tweaks: [] as Tweak[],
     onChangeSettings: mocks.onChangeSettings, onSaveSettings: mocks.onSaveSettings, onJob: vi.fn(), onJobAction() {}, onAllowFolder() {}, onNavigate() {}, jobs: [],
     onNotify: vi.fn(), ...over,
   };

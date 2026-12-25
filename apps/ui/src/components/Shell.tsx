@@ -430,7 +430,8 @@ function DownloadsButton({ p }: { p: ShellProps }) {
       <ArrowDownToLine className="h-4 w-4" aria-hidden />
       {dl.length > 0 && (
         <svg aria-hidden viewBox="0 0 36 36" className="pointer-events-none absolute inset-[1px] h-8 w-8 -rotate-90">
-          <circle cx="18" cy="18" r="16" fill="none" strokeWidth="2.2" strokeLinecap="round" className="stroke-accent transition-[stroke-dasharray] duration-700 ease-linear" style={{ strokeDasharray: `${Math.round(progress * 100)} 100` }} />
+          {/* No transition: a dash can't be animated off the main thread, so it repainted the page on every frame of a download. */}
+          <circle cx="18" cy="18" r="16" fill="none" strokeWidth="2.2" strokeLinecap="round" className="stroke-accent" style={{ strokeDasharray: `${Math.round(progress * 100)} 100` }} />
         </svg>
       )}
     </button>

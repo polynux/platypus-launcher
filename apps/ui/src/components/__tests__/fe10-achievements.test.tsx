@@ -66,7 +66,7 @@ const baseProps = {
   activity: [],
   backLabel: 'Library',
   onBack: () => {},
-  onStop: () => {},
+  onLaunch: async () => ({ message: '' }), onStop: () => {},
   onForceStop: () => {},
   launching: false,
   tweaks: [],

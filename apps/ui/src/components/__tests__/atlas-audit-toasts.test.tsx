@@ -237,8 +237,8 @@ describe('F13: queued strip shows a static clock, not a spinner', () => {
       <TooltipProvider><StripJob job={mkJob({ id: 'q', state: 'queued', percent: -1 }) as never} onJobAction={onJobAction} /></TooltipProvider>,
     );
     expect(container.querySelector('.animate-spin')).toBeNull();
-    const fills = [...container.querySelectorAll<HTMLElement>('[style*="width"]')];
-    expect(fills.map((el) => el.style.width)).toContain('0%');
+    const fills = [...container.querySelectorAll<HTMLElement>('[style*="transform"]')];
+    expect(fills.map((el) => el.style.transform)).toContain('scaleX(0)');
     rerender(<TooltipProvider><StripJob job={mkJob({ id: 'r', state: 'running', percent: -1 }) as never} onJobAction={onJobAction} /></TooltipProvider>);
     expect(container.querySelector('.animate-spin')).not.toBeNull();
   });

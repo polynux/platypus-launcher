@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
-import type { ActivityEvent, ArtCandidate, Collection, Game, GameDetails, GameSettings, GameJobKind, GameStatus, Job, ProtonVersion, RemoveOptions, SessionEvent, StorePlugin, Tweak, View, WorkshopItem } from '../../types';
+import type { ActivityEvent, ArtCandidate, Collection, Game, GameDetails, GameSettings, GameJobKind, GameStatus, Job, Notice, ProtonVersion, RemoveOptions, SessionEvent, StorePlugin, Tweak, View, WorkshopItem } from '../../types';
 import { CopyPicker } from '../CopyPicker';
 import { Lightbox, toMediaItems, type MediaItem } from '../Lightbox';
 import { InstallOptionsDialog } from '../InstallOptionsDialog';
@@ -62,6 +62,8 @@ interface GamePageProps {
   onStop: () => void;
   onForceStop: () => void;
   launching: boolean;
+  /** Starts the game; the app shows it as launching until this settles. */
+  onLaunch(): Promise<Notice>;
   session?: SessionEvent;
   refreshing?: boolean;
   tweaks: Tweak[];
@@ -270,12 +272,12 @@ export function GamePage(p: GamePageProps) {
       setSetupNeeded(null);
     }
   }, [p.jobs, setupNeeded, clientId]);
-  // The page owns the launch (like the other core calls here), so a
-  // notSetUp failure can offer the setup instead of only toasting.
+  // The page handles the launch's answer, so a notSetUp failure can offer the
+  // setup instead of only toasting.
   const handlePlay = () => {
     if (p.launching || sessionActive) return;
     setSetupNeeded(null);
-    Effect.runPromise(LauncherApi.launchGame(game))
+    p.onLaunch()
       .then((res) => p.onNotify?.(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => {
         const data = coreErrorDataOf(err);
@@ -343,7 +345,8 @@ export function GamePage(p: GamePageProps) {
   const canChooseOptions = !!plugin && game.installable !== false && offers(plugin, 'install-options', { game });
   const installing = !game.is_installed && !!plugin && !!game.installable;
   const installSize = useInstallSize(game, plugin, installing);
-  const events = activity.filter((e) => e.game === game.id).slice(0, 6);
+  const gameEvents = activity.filter((e) => e.game === game.id);
+  const events = gameEvents.slice(0, 6);
   const hours = hoursPlayed(game);
   const recency = recencyOf(game.last_played_at);
   const last = recency ? renderRecency(t, 'game:recency', recency) : undefined;
@@ -520,7 +523,7 @@ export function GamePage(p: GamePageProps) {
             protondb={ratingBadge?.label ?? ''}
             progress={progress}
             ach={ach}
-            events={events}
+            events={gameEvents}
             compatText={compat}
             facts={facts}
             onOpenRunner={() => setSettingsTab('general')}

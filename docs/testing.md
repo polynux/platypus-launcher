@@ -104,7 +104,7 @@ What it sets up (`apps/desktop/scripts/sandbox.sh`, in the style of
   real custom Proton).
 - echo installed from the working tree, approved and logged in (code
   `letmein`) through the Plugins view's own RPCs — no new core surface —
-  with `ECHO_GAMES=30`, `ECHO_SEED=7` and one `ECHO_FIXTURES` game per
+  with `ECHO_GAMES=30` (set it to 3000 to measure a large library), `ECHO_SEED=7` and one `ECHO_FIXTURES` game per
   behaviour (run / clean exit / fail / crash).
 - Vite on 5193 and remote debugging (loopback only) on a free port from
   9233, both printed, so the app is driven over CDP with curl
@@ -169,21 +169,21 @@ Append `{ name, steps: [{ name, run }] }` to `SCENARIOS` in
 `apps/desktop/e2e/scenarios.mjs`. Keep each step to one visible action plus
 one check:
 
-- Prefer words users read: `waitForText`, `clickText`, and the exact-match
-  helpers (`gotoLibrary`, `openGamePage`, `clickHero`) — text matching is
+- Prefer words users read: `waitForText`, `press` (a real mouse click on the
+  control with that name) and the helpers (`gotoLibrary`, `openGamePage`) —
+  `waitForText` is
   case-insensitive because CSS uppercases headings. Use selectors
   (`click`, `type` with `aria-label`) only for inputs, and add a
   `data-testid` only where nothing else is stable.
-- Exact beats includes for short words: "Install" also matches "Installed",
-  "Play" also matches "Echo Player" — the helpers match trimmed equality
-  for hero buttons for exactly this reason.
+- `press` and `find` compare the control's whole visible text or `aria-label`:
+  "Play" doesn't match "Echo Player". Give a RegExp when the text carries a
+  count or a size (`/^Install\b/` for "Install 6.3 MB"), and `within` when the
+  same name appears twice.
 - Setup through the page's own backend (`invoke(driver, method, args)` — the
   same RPCs `apps/ui/src/effect/runtime.ts` uses) is fine for what the step
   is not testing (creating a collection, saving a runner); verify the
   feature itself through the UI. After mutating collections behind the UI's
   back, `reloadAndGotoLibrary` so the dropdowns and game page pick it up.
-- The grid is virtualized: filter or search before asserting on a game far
-  down the list, or it is not in the DOM yet.
 - Live state the UI hides is on disk: `testbin-calls.log` (every fake call
   with argv plus `WINEPREFIX`/`WINE`/`WINESERVER`), `data/play-sessions.json`
   (local sessions), `readFileSync/existsSync` from `node:fs` with the

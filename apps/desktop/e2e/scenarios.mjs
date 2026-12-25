@@ -37,138 +37,74 @@ function findGame(games, idPart) {
   return games.find((g) => g.id === idPart || g.id?.endsWith?.('.' + idPart) || g.title?.includes(idPart));
 }
 
-// Open the library view through the sidebar nav (exact label match: the
-// dashboard also has a "Full library" link that contains the word).
+const STAGE = '[data-nav-region="stage"]';
+const SEARCH = 'input[data-search]';
+
+/** The titles in the library list, in order (the list view shows every row). */
+const shownTitles = (driver) => driver.evaluate(() =>
+  [...document.querySelectorAll('[data-game-row]')].map((r) => (r.querySelector('.truncate')?.textContent ?? '').trim()));
+
+// A menu or dialog that is still closing swallows the next click.
+const gone = (driver, selector) =>
+  driver.waitFor((s) => !document.querySelector(s), [selector], { pollMs: 100, label: `${selector} closed` });
+
+// Open the library through the top bar, on every owned game and with an empty
+// search: both persist from one scenario to the next.
 async function gotoLibrary(driver) {
-  await driver.waitForText('Library', { timeoutMs: 60000 });
-  await driver.evaluate(() => {
-    const nav = document.querySelector('nav[aria-label="Main"]');
-    const btns = [...(nav?.querySelectorAll('button') ?? document.querySelectorAll('button'))];
-    const hit = btns.find((b) => (b.textContent ?? '').trim().toLowerCase().startsWith('library'));
-    if (!hit) throw new Error('sidebar Library nav missing');
-    hit.click();
-  });
-  await driver.waitForText('All titles', { timeoutMs: 60000 });
-  // A previous scenario's search persists in the library view: clear it so
-  // each scenario starts from the full listing.
-  try {
-    await driver.evaluate(() => {
-      const input = document.querySelector('input[aria-label="Filter library"]');
-      if (input && input.value) {
-        input.focus();
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        if (setter) setter.call(input, '');
-        else input.value = '';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    });
-  } catch {}
+  await driver.press('Library', { within: 'nav[aria-label="Main"]', timeoutMs: 60000 });
+  await driver.press('List');
+  await driver.press(/^All games\b/);
+  await driver.type(SEARCH, '');
 }
 
 // The UI loads collections once and updates them through its dialogs: a
 // collection created behind its back (invoke, the same RPC the dialog uses)
-// reaches the filter dropdown and game page only after a reload.
+// reaches the Collections menu and the game page only after a reload.
 async function reloadAndGotoLibrary(driver) {
   await driver.evaluate(() => location.reload());
   await gotoLibrary(driver);
 }
 
-// Open a game's page: library first, then search and click its card.
-// Fixtures start uninstalled, so the owned view must be on to find them.
-// The Filters panel toggles, so open it only when the owned segment is not
-// already visible instead of clicking blindly.
+// Open a game's page: find it in the library list and select its row; the
+// game fills the stage beside the list.
 async function openGamePage(driver, title) {
   await gotoLibrary(driver);
-  const panelOpen = async () =>
-    driver.evaluate(() => [...document.querySelectorAll('button')].some((b) => (b.textContent ?? '').trim().toLowerCase() === 'owned'));
-  if (!(await panelOpen())) {
-    try { await driver.clickText('Filters', { timeoutMs: 8000 }); } catch {}
-    await driver.waitFor(async () => [...document.querySelectorAll('button')].some((b) => (b.textContent ?? '').trim().toLowerCase() === 'owned'), [], { label: 'owned segment', timeoutMs: 15000 });
-  }
-  await driver.evaluate(() => {
-    const hit = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim().toLowerCase() === 'owned');
-    if (hit) hit.click();
-  });
-  await new Promise((r) => setTimeout(r, 800));
-  // The library search filters as you type (aria-label "Filter library").
-  try {
-    await driver.evaluate(() => {
-      const input = document.querySelector('input[aria-label="Filter library"]');
-      if (input) { input.focus(); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); }
-    });
-    await driver.type('input[aria-label="Filter library"]', title);
-    await new Promise((r) => setTimeout(r, 800));
-  } catch {}
-  // Click the card whose title matches (cards render the title as text).
-  await driver.evaluate((t) => {
-    const btns = [...document.querySelectorAll('button')];
-    const hit = btns.find((b) => (b.textContent ?? '').includes(t));
-    if (!hit) throw new Error('game card missing for ' + t);
-    hit.scrollIntoView({ block: 'center' });
-    hit.click();
-  }, [title]);
+  await driver.type(SEARCH, title);
+  await driver.press(new RegExp(`^${title}\\b`), { within: 'aside:has([data-search])' });
+  await driver.waitFor((t, s) => document.querySelector(s)?.textContent?.trim() === t, [title, `${STAGE} h1`], { label: `${title} on the stage` });
 }
 
-// The hero's Play/Stop buttons say exactly that (game locale play.play /
-// play.stop); an includes-match would hit Echo Player or Recently played
-// first, so match exactly here.
-async function clickHero(driver, label) {
-  await driver.waitForText(label, { timeoutMs: 30000 });
-  await driver.evaluate((t) => {
-    const btns = [...document.querySelectorAll('button')];
-    const hit = btns.find((b) => (b.textContent ?? '').trim() === t);
-    if (!hit) throw new Error(t + ' button missing');
-    hit.scrollIntoView({ block: 'center' });
-    hit.click();
-  }, [label]);
+// Pick a filter from the Collections menu, or open its Manage dialog. The
+// menu's button carries the name of the collection that filters the library.
+async function collectionsMenu(driver, item, active = 'Collections') {
+  await driver.press(active, { within: '[data-region="sourcebar"]' });
+  await driver.press(item, { within: '[role=menu]' });
+  await gone(driver, '[role=menu]');
 }
+
+/** Changes the Played condition of the smart collection that filters the library. */
+async function editPlayed(driver, name, value) {
+  await collectionsMenu(driver, 'Manage', name);
+  await driver.press(`Edit conditions for ${name}`, { within: '[role=dialog]' });
+  await driver.press('Played', { within: '[role=dialog]' });
+  await driver.press(value, { within: '[role=listbox]' });
+  await driver.press('Save changes', { within: '[role=dialog]' });
+  await driver.press('Close', { within: '[role=dialog]' });
+  await gone(driver, '[role=dialog]');
+}
+
+// Install through the page's Install button and its options dialog, unless the
+// game already is.
 async function ensureInstalled(driver, gameId, title) {
-  let games = await library(driver);
-  let g = findGame(games, gameId);
-  if (g?.is_installed) return g;
+  if (findGame(await library(driver), gameId)?.is_installed) return;
   await openGamePage(driver, title);
-  // The install button says exactly Install (game locale "install.install");
-  // an includes-match would hit the sidebar's Installed collection first, so
-  // match exactly here. Echo fixtures offer no options dialog: one click
-  // queues the ~1 s job.
-  try {
-    await driver.waitForText('Install', { timeoutMs: 15000 });
-    await driver.evaluate(() => {
-      const btns = [...document.querySelectorAll('button')];
-      const hit = btns.find((b) => (b.textContent ?? '').trim() === 'Install');
-      if (!hit) throw new Error('Install button missing');
-      hit.scrollIntoView({ block: 'center' });
-      hit.click();
-    });
-    // Echo fixtures offer install options (language, add-ons): the hero
-    // Install opens the options dialog, whose own Install queues the job.
-    await new Promise((r) => setTimeout(r, 2000));
-    const options = await driver.evaluate(() =>
-      (document.body?.innerText ?? '').includes('Install options'));
-    if (options) {
-      await driver.evaluate(() => {
-        const dialogs = [...document.querySelectorAll('[role="dialog"]')];
-        const scope = dialogs.length ? dialogs[dialogs.length - 1] : document;
-        const btns = [...scope.querySelectorAll('button')];
-        const hit = btns.filter((b) => (b.textContent ?? '').trim() === 'Install').pop()
-          ?? btns.find((b) => /install/i.test(b.textContent ?? ''));
-        if (!hit) throw new Error('Install options confirm missing');
-        hit.click();
-      });
-    }
-  } catch (e) {
-    // Already installing or already installed: fall through to the poll.
-  }
+  await driver.press(/^Install\b/, { within: STAGE });
+  await driver.press(/^Install\b/, { within: '[role=dialog]' });
   await driver.waitFor(async (id) => {
-    // @ts-ignore
+    // @ts-ignore: page global from the desktop preload
     const lib = await window.platypus.invoke('GetLibrary', []);
-    const list = lib?.games ?? [];
-    const hit = list.find((x) => x.id === id || (x.id ?? '').endsWith('.' + id));
-    return hit?.is_installed ? true : false;
-  }, [gameId], { timeoutMs: 120000, pollMs: 1000, label: `${title} installed` });
-  games = await library(driver);
-  return findGame(games, gameId);
+    return (lib?.games ?? []).some((x) => (x.id === id || x.id.endsWith(`.${id}`)) && x.is_installed);
+  }, [gameId], { timeoutMs: 120000, label: `${title} installed` });
 }
 
 export const SCENARIOS = [
@@ -179,20 +115,7 @@ export const SCENARIOS = [
         name: 'library-loads-seeded-games',
         run: async ({ driver }) => {
           await gotoLibrary(driver);
-          // The library opens on installed games; fixtures start uninstalled,
-          // so open Filters and switch to owned to see the seeded bulk games
-          // plus fixtures.
-          try {
-            await driver.clickText('Filters', { timeoutMs: 10000 });
-            await new Promise((r) => setTimeout(r, 800));
-          } catch {}
-          try {
-            await driver.clickText('owned', { timeoutMs: 10000 });
-            await new Promise((r) => setTimeout(r, 1200));
-          } catch {}
-          // The grid is virtualized: fixtures past the first rows are not in
-          // the DOM until filtered. Filter to them by name.
-          await driver.type('input[aria-label="Filter library"]', 'sandbox');
+          await driver.type(SEARCH, 'sandbox');
           await driver.waitForText('Echo sandbox-run', { timeoutMs: 60000 });
           const games = await library(driver);
           if (games.length < 30) throw new Error(`library has ${games.length} games, want >= 30 seeded`);
@@ -214,66 +137,20 @@ export const SCENARIOS = [
           const list = await invoke(driver, 'CreateCollection', ['e2e-played', { played: true }]);
           const smart = list.find((c) => c.name === 'e2e-played');
           if (!smart || !smart.smart) throw new Error('smart collection was not created');
-          // Filter the library by it: reload so the UI picks up the new
-          // collection, open Filters, pick it.
           await reloadAndGotoLibrary(driver);
-          try {
-            await driver.clickText('Filters', { timeoutMs: 15000 });
-          } catch {}
-          await driver.waitFor(async () => !!document.querySelector('[aria-label="Filter by collection"]'), [], { label: 'collection filter', timeoutMs: 15000 });
-          await driver.click('[aria-label="Filter by collection"]');
-          await driver.waitForText('e2e-played', { timeoutMs: 15000 });
-          await driver.clickText('e2e-played');
-          await new Promise((r) => setTimeout(r, 1200));
-          const shown = await driver.evaluate(() => document.body.innerText);
-          if (!shown.includes('shown')) throw new Error('library counts line missing after filtering');
-          const initialCount = await driver.evaluate(() => document.body.innerText.match(/(\d+) shown/)?.[1] ?? null);
-          if (initialCount == null) throw new Error('could not read the initial filtered library count');
-          // Edit the saved condition in the manager. Changing played=true to
-          // false must update the currently selected collection immediately.
-          await driver.clickText('Manage');
-          await driver.click('[aria-label="Edit conditions for e2e-played"]');
-          await driver.evaluate(() => {
-            const editor = [...document.querySelectorAll('[data-testid="smart-fields"]')].at(-1);
-            const played = [...(editor?.querySelectorAll('select') ?? [])].find((x) => x.closest('label')?.innerText.includes('Played'));
-            if (!played) throw new Error('played condition control missing');
-            const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-            set.call(played, 'no');
-            played.dispatchEvent(new Event('change', { bubbles: true }));
-          });
-          await driver.clickText('Save changes');
-          await driver.waitFor((before) => {
-            const count = document.body.innerText.match(/(\d+) shown/)?.[1];
-            return count && count !== before;
-          }, [initialCount], { label: 'edited smart collection count changes' });
-          // Restore played=true so the existing fixture exclusion assertions
-          // below still exercise the original filter.
-          await driver.clickText('Manage');
-          await driver.click('[aria-label="Edit conditions for e2e-played"]');
-          await driver.evaluate(() => {
-            const editor = [...document.querySelectorAll('[data-testid="smart-fields"]')].at(-1);
-            const played = [...(editor?.querySelectorAll('select') ?? [])].find((x) => x.closest('label')?.innerText.includes('Played'));
-            if (!played) throw new Error('played condition control missing');
-            const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-            set.call(played, 'yes');
-            played.dispatchEvent(new Event('change', { bubbles: true }));
-          });
-          await driver.clickText('Save changes');
-          await driver.waitFor((before) => document.body.innerText.match(/(\d+) shown/)?.[1] === before, [initialCount], { label: 'restored smart collection count' });
-          // The smart collection must match something and exclude something:
-          // fixtures never played, so at least one is hidden when filtered.
-          if (shown.includes('Echo sandbox-run') && shown.includes('Echo sandbox-ok')
-            && shown.includes('Echo sandbox-fail') && shown.includes('Echo sandbox-crash')) {
-            // All four unplayed fixtures still shown: the filter did nothing.
-            const games = await library(driver);
-            const played = games.filter((g) => g.last_played_at);
-            if (played.length === 0) throw new Error('no seeded game reports last_played; ECHO_SEED=7 not active?');
-            throw new Error('smart filter played=true still shows all four unplayed fixtures');
-          }
-          // Back to all games for the next scenarios.
-          await driver.click('[aria-label="Filter by collection"]');
-          await driver.waitForText('All games', { timeoutMs: 15000 });
-          await driver.clickText('All games');
+          const all = (await shownTitles(driver)).length;
+          const shows = (n, label) => driver.waitFor((n) => document.querySelectorAll('[data-game-row]').length === n, [n], { label });
+          await collectionsMenu(driver, /^e2e-played\b/);
+          await driver.waitFor((n) => document.querySelectorAll('[data-game-row]').length < n, [all], { label: 'smart collection filters the list' });
+          const played = await shownTitles(driver);
+          // The fixtures were never played; some seeded games were.
+          if (played.length === 0) throw new Error('played=true matches nothing; ECHO_SEED=7 not active?');
+          if (played.some((t) => t.startsWith('Echo sandbox-'))) throw new Error(`played=true shows a game never played: ${played.join(', ')}`);
+          // Editing the condition updates the selected collection at once.
+          await editPlayed(driver, 'e2e-played', 'No');
+          await shows(all - played.length, 'played=false shows the other games');
+          await editPlayed(driver, 'e2e-played', 'Yes');
+          await shows(played.length, 'played=true shows the first list again');
           // Clean up so reruns start fresh (delete is idempotent here).
           try { await invoke(driver, 'DeleteCollection', [smart.id]); } catch {}
         },
@@ -288,9 +165,7 @@ export const SCENARIOS = [
         run: async ({ driver }) => {
           await ensureInstalled(driver, 'sandbox-ok', 'Echo sandbox-ok');
           await openGamePage(driver, 'Echo sandbox-ok');
-          await driver.waitForText('Collections', { timeoutMs: 30000 });
-          // The game page's collections section offers "Add to collection".
-          await driver.clickText('Add to collection', { timeoutMs: 15000 });
+          await driver.press('Add to collection', { within: STAGE });
           await driver.waitForText('Collections for', { timeoutMs: 15000 });
           // Make a manual collection taking this game (same RPC the dialog uses).
           let list = await collections(driver);
@@ -305,12 +180,8 @@ export const SCENARIOS = [
           await invoke(driver, 'AddCollectionGame', [manual.id, g.id]);
           // Close the picker, reload so the game page picks up the new
           // membership, and check the page names the collection.
-          await driver.evaluate(() => {
-            const btns = [...document.querySelectorAll('button')];
-            const done = btns.find((b) => (b.textContent ?? '').trim() === 'Done');
-            if (done) done.click();
-          });
-          await new Promise((r) => setTimeout(r, 1000));
+          await driver.press('Done', { within: '[role=dialog]' });
+          await gone(driver, '[role=dialog]');
           await reloadAndGotoLibrary(driver);
           await openGamePage(driver, 'Echo sandbox-ok');
           await driver.waitForText('e2e-keep', { timeoutMs: 15000 });
@@ -367,27 +238,18 @@ export const SCENARIOS = [
         name: 'launch-crash-hints-appear',
         run: async ({ driver }) => {
           await openGamePage(driver, 'Echo sandbox-crash');
-          await clickHero(driver, 'Play');
+          await driver.press('Play', { within: STAGE });
           // The fixture sleeps 200 ms, writes vcruntime lines, exits 1: the
-          // page shows the crash panel with its winetricks fix (#46).
-          await driver.waitForText('vcruntime', { timeoutMs: 60000 });
-          await driver.waitForText('winetricks', { timeoutMs: 30000 });
+          // Compatibility tab explains it and offers the winetricks fix (#46).
+          await driver.press(/^Compatibility/, { within: STAGE });
+          await driver.waitForText('The last launch ended early', { timeoutMs: 60000 });
+          await driver.waitForText('vcruntime140_1.dll is missing');
         },
       },
       {
         name: 'winetricks-fix-hits-fake-with-prefix',
         run: async ({ driver, sandboxDir }) => {
-          // Click the fix the crash panel offers ("Install vcruntime…").
-          const clicked = await driver.evaluate(() => {
-            const btns = [...document.querySelectorAll('button')];
-            const hit = btns.find((b) => /winetricks/i.test(b.textContent ?? '') && /vcruntime|vcredist|Install/i.test(b.textContent ?? ''));
-            if (hit) { hit.click(); return (hit.textContent ?? '').trim(); }
-            return null;
-          });
-          if (!clicked) {
-            // Fall back to any winetricks button (the verb is still checked below).
-            await driver.clickText('winetricks', { timeoutMs: 15000 });
-          }
+          await driver.press('Install vcrun2022 with winetricks', { within: STAGE });
           await new Promise((r) => setTimeout(r, 3000));
           const logPath = `${sandboxDir}/testbin-calls.log`;
           if (!existsSync(logPath)) throw new Error('testbin log missing: ' + logPath);
@@ -415,9 +277,9 @@ export const SCENARIOS = [
         run: async ({ driver }) => {
           await ensureInstalled(driver, 'sandbox-run', 'Echo sandbox-run');
           await openGamePage(driver, 'Echo sandbox-run');
-          await clickHero(driver, 'Play');
-          // Running state offers Stop (PlayButton); the fixture sleeps until stopped.
-          await driver.waitForText('Stop', { timeoutMs: 60000 });
+          await driver.press('Play', { within: STAGE });
+          // Running state offers Stop with a clock; the fixture sleeps until stopped.
+          await driver.find(/^Stop/, { within: STAGE, timeoutMs: 60000 });
         },
       },
       {
@@ -426,8 +288,8 @@ export const SCENARIOS = [
           const beforeList = await library(driver);
           const before = findGame(beforeList, 'sandbox-run');
           const beforeLast = before?.last_played_at ?? 0;
-          await clickHero(driver, 'Stop');
-          await driver.waitForText('Play', { timeoutMs: 60000 });
+          await driver.press(/^Stop/, { within: STAGE });
+          await driver.find('Play', { within: STAGE, timeoutMs: 60000 });
           await new Promise((r) => setTimeout(r, 2000));
           const afterList = await library(driver);
           const after = findGame(afterList, 'sandbox-run');

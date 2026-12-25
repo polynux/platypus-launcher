@@ -204,7 +204,7 @@ describe('mixed themes: dialogs follow their flow (issue #168)', () => {
 
 describe('mixed themes: the game install flow follows the structure (issue #168)', () => {
   const base = {
-    runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {},
+    runners: [], activity: [], backLabel: 'Library', onBack() {}, onLaunch: async () => ({ message: '' }), onStop() {}, onForceStop() {},
     launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJobAction() {},
     onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
   };

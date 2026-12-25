@@ -1,5 +1,5 @@
 import type { Game, GameSettings, CloudEvent, Job, ProtonVersion } from '../types';
-import { formatBytes as formatBytesLocale } from './format';
+import { formatBytes as formatBytesLocale, formatRelativeAge } from './format';
 import i18n from './i18n';
 import { ratingBadge } from './compat';
 
@@ -104,18 +104,7 @@ export function hoursPlayed(g: Game): number | undefined {
  *  "2 mo ago". Never a calendar date: anything past a month counts in months,
  *  past a year in years. last_played_at is unix seconds; now is ms. */
 export function lastPlayedAgo(g: Game, now = Date.now()): string | undefined {
-  if (!g.last_played_at) return undefined;
-  const ms = Math.max(0, now - g.last_played_at * 1000);
-  const m = ms / 60e3;
-  if (m < 1) return i18n.t('game:timeAgo.justNow');
-  if (m < 60) return i18n.t('game:timeAgo.minutes', { count: Math.round(m) });
-  const h = m / 60;
-  if (h < 24) return i18n.t('game:timeAgo.hours', { count: Math.round(h) });
-  const d = h / 24;
-  if (d < 2) return i18n.t('game:timeAgo.yesterday');
-  if (d < 30) return i18n.t('game:timeAgo.days', { count: Math.round(d) });
-  if (d < 365) return i18n.t('game:timeAgo.months', { count: Math.round(d / 30) });
-  return i18n.t('game:timeAgo.years', { count: Math.round(d / 365) });
+  return g.last_played_at ? formatRelativeAge(g.last_played_at * 1000, now) : undefined;
 }
 
 /** Most recently played first; never-played titles keep scan order at the end. */

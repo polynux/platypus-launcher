@@ -126,30 +126,37 @@ export class Cdp {
     if (!ok) throw new Error(`CDP click missed: ${selector}`);
   }
 
-  // Click by visible text (buttons, links, options): the first element whose
-  // text contains it. Prefer this over selectors where the UI has stable words.
-  // Matches case-insensitively like waitForText (CSS can uppercase headings).
-  async clickText(text, { timeoutMs = 30000 } = {}) {
-    await this.waitForText(text, { timeoutMs });
-    const ok = await this.evaluate((t) => {
-      const low = t.toLowerCase();
-      const els = [...document.querySelectorAll('button, a, [role="option"], [role="tab"], input[type="checkbox"] + span, label')];
-      const hit = els.find((e) => (e.innerText ?? e.textContent ?? '').toLowerCase().includes(low));
-      if (!hit) {
-        // Fall back to any element with the text (radix items render as divs).
-        const all = [...document.querySelectorAll('*')].find((e) =>
-          e.childElementCount === 0 && (e.textContent ?? '').trim().toLowerCase() === low);
-        if (!all) return false;
-        all.click();
-        return true;
-      }
-      // A label span inside a checkbox row: click the row's input instead.
-      const row = hit.closest('label');
-      const box = row?.querySelector('input[type="checkbox"]');
-      (box ?? hit).click();
-      return true;
-    }, [text]);
-    if (!ok) throw new Error(`CDP clickText missed: ${JSON.stringify(text)}`);
+  // Wait for an enabled control by its name: the whole visible text or the
+  // aria-label, matched exactly unless a RegExp is given. `within` limits the
+  // search to the last element matching a selector (the top dialog). Returns
+  // the control's middle; one covered by something else doesn't count.
+  async find(name, { within = 'body', timeoutMs = 30000 } = {}) {
+    const re = name instanceof RegExp ? [name.source, name.flags] : null;
+    const label = `control ${name}${within === 'body' ? '' : ` in ${within}`}`;
+    return this.waitFor((n, re, within) => {
+      const root = [...document.querySelectorAll(within)].at(-1);
+      const roles = ['button', 'a', 'input', '[role=menuitem]', '[role=option]', '[role=tab]', '[role=checkbox]', '[role=radio]'];
+      const match = (s) => (re ? new RegExp(re[0], re[1]).test(s) : s === n);
+      const hit = [...(root?.querySelectorAll(roles.join(',')) ?? [])].find((el) =>
+        !el.disabled && el.getClientRects().length > 0
+        && [(el.innerText ?? '').trim().replace(/\s+/g, ' '), el.getAttribute('aria-label') ?? ''].some((s) => s && match(s)));
+      if (!hit) return false;
+      hit.scrollIntoView({ block: 'nearest' });
+      const r = hit.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      const top = document.elementFromPoint(x, y);
+      if (!hit.contains(top)) throw new Error(`covered by ${top?.outerHTML.slice(0, 120)}`);
+      return { x, y };
+    }, [re ? '' : name, re, within], { timeoutMs, pollMs: 200, label });
+  }
+
+  // Press a control found by its name with a real mouse click, like a user:
+  // menus open on it, and a covered control fails the step.
+  async press(name, opts) {
+    const at = await this.find(name, opts);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await this.send('Input.dispatchMouseEvent', { type, ...at, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+    }
   }
 
   // Type into an input/textarea matching a selector: focuses, replaces the
