@@ -255,7 +255,6 @@ function mockApp(games: Game[] = []) {
     listCollections: ok([]),
     listJobs: ok([]),
     getLauncherSettings: ok(null),
-    migrationNotice: ok(null),
   });
 }
 
@@ -291,21 +290,6 @@ describe('/22 friends panel and banners in App (issue #135)', { timeout: 15_000 
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Friends' })).toBeNull());
-  });
-
-  it('shows the migration banner between the top bar and the library bar', async () => {
-    const user = userEvent.setup();
-    mockApp([mkGame('alpha', { title: 'Alpha' })]);
-    h.api.migrationNotice = ok({ moved: true, copied: false, set_aside: ['echo'], warnings: [] });
-    render(<App />);
-    await user.click(await screen.findByRole('button', { name: 'Library' }));
-    const banner = await screen.findByRole('status', { name: /hydra to platypus/i });
-    const bar = document.querySelector('[data-region="sourcebar"]');
-    expect(bar?.contains(banner)).toBe(true);
-    const libBar = bar?.querySelector('nav[aria-label="Library"]');
-    expect(libBar).toBeTruthy();
-    // The banner precedes the library bar in document order.
-    expect(banner.compareDocumentPosition(libBar!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows the Atlas grid under Atlas and keeps it across navigation', async () => {

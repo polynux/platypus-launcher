@@ -30,7 +30,6 @@ import { collectionCounts, staleTitles } from './lib/collections';
 import { ChatPanel } from './components/ChatPanel';
 import { FamilyWarningHost } from './components/FamilyWarningHost';
 import { TermsHost } from './components/TermsHost';
-import { MigrationNotice as MigrationBanner } from './components/MigrationNotice';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
 import { TooltipProvider } from './components/ds/tooltip';
@@ -45,7 +44,7 @@ import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
 import { optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
 import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
-import type { ActivityEvent, Collection, Game, GameSettings, Job, MigrationNotice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
+import type { ActivityEvent, Collection, Game, GameSettings, Job, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
 import { loadTheme } from './lib/theme';
@@ -294,9 +293,6 @@ export function AppContent() {
     return onActivity((e) => setFeed((prev) => [...prev, e].slice(-500)));
   }, []);
 
-  // The one-time Hydra→Platypus migration notice (issue #14). Null when there
-  // is nothing to show; dismissing persists it in the core and hides it here.
-  const [migration, setMigration] = useState<MigrationNotice | null>(null);
   // A refused install's "Log in" toast action (issue #175): the store whose
   // login flow the Plugins page should open for the user.
   const [loginRequestId, setLoginRequestId] = useState<string | null>(null);
@@ -536,7 +532,6 @@ export function AppContent() {
     Effect.runPromise(LauncherApi.getTweaks()).then(setTweaks).catch(() => {});
     // A null list (a Go nil slice over the bridge) reads as none.
     Effect.runPromise(LauncherApi.listCollections()).then((l) => setCollections(l ?? [])).catch(() => {});
-    Effect.runPromise(LauncherApi.migrationNotice()).then(setMigration).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1006,13 +1001,6 @@ export function AppContent() {
   // the chat only shows inside the modal, so the modal opens with it.
   useEffect(() => { if (chat.target) setFriendsOpen(true); }, [chat.target]);
 
-  // Dismissing the migration notice persists it in the core (it never
-  // returns) and hides the banner at once, without waiting for a relaunch.
-  const dismissMigration = () => {
-    setMigration(null);
-    Effect.runPromise(LauncherApi.dismissMigrationNotice()).catch((err) => notify(coreErrMsg(err), 'err'));
-  };
-
   // Atlas list-detail (issue #126): the library is the list plus the stage.
   // The staged game in the library list-detail (for the game tone and the
   // palette's actions): tracked whenever the stage shows, whatever opened
@@ -1402,17 +1390,6 @@ export function AppContent() {
   const isStorefronts = storePresentation === 'storefronts';
   const fixesPresentation = useVariant('fixes.presentation');
   const hasBorrowed = useMemo(() => games.some((g) => g.shared_by != null), [games]);
-  // The /22 banners (D22 Banners): between the top bar and the library bar.
-  // Other themes keep the banner in the main column.
-  const banner = migration ? (
-    <div className="border-b border-hairline bg-ground px-4 py-3 [&>div]:mb-0">
-      <MigrationBanner
-        notice={migration}
-        onOpenPlugins={() => setView({ name: 'plugins' })}
-        onDismiss={dismissMigration}
-      />
-    </div>
-  ) : undefined;
   const chatTarget = chat.target;
   const chatFriend = chatTarget ? social.find((v) => v.plugin === chatTarget.plugin)?.friends.find((f) => f.id === chatTarget.friendId) : undefined;
   const chatPlugin = chatTarget ? plugins.find((x) => x.id === chatTarget.plugin) : undefined;
@@ -1476,7 +1453,6 @@ export function AppContent() {
         friendLabels={socialLabels}
         onOpenFriends={() => setFriendsOpen((v) => !v)}
         friendsOpen={friendsOpen}
-        banner={isSourcebar ? banner : undefined}
         onAddGame={() => setAddOpen(true)}
         tier={atlasTier}
         onTier={setAtlasTier}
@@ -1516,21 +1492,10 @@ export function AppContent() {
 
       {/* The friends panel sits beside the stage (issue #156: friends
           presentation, not the shell); other themes keep main alone and
-          use the modal below. The migration banner lives in main whenever
-          the shell isn't the sourcebar (issue #156 finding 1): independent
-          of the friends branch, so mixed themes show it exactly once. */}
+          use the modal below. */}
       {isFriendsPanel ? (
         <div className="flex min-h-0 flex-1">
           <main ref={main} data-scroll-root className={cx('min-h-0 min-w-0 flex-1', listDetailActive ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden', !listDetailActive && view.name !== 'store' && '[scrollbar-gutter:stable]')}>
-            {!isSourcebar && migration && (
-              <div className="px-7 pt-7">
-                <MigrationBanner
-                  notice={migration}
-                  onOpenPlugins={() => setView({ name: 'plugins' })}
-                  onDismiss={dismissMigration}
-                />
-              </div>
-            )}
             {renderView()}
           </main>
           {friendsOpen && (
@@ -1565,15 +1530,6 @@ export function AppContent() {
         </div>
       ) : (
         <main ref={main} data-scroll-root className={cx('min-h-0 min-w-0 flex-1', listDetailActive ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden', !listDetailActive && view.name !== 'store' && '[scrollbar-gutter:stable]')}>
-          {!isSourcebar && migration && (
-            <div className="px-7 pt-7">
-              <MigrationBanner
-                notice={migration}
-                onOpenPlugins={() => setView({ name: 'plugins' })}
-                onDismiss={dismissMigration}
-              />
-            </div>
-          )}
           {renderView()}
         </main>
       )}

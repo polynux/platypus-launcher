@@ -33,8 +33,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-
-	"platypus/internal/datadir"
 )
 
 // AppName is the folder name under the platform bases.
@@ -98,7 +96,6 @@ type Config struct {
 // every path is what it is today. If $XDG_DATA_HOME points elsewhere and
 // <XDG_DATA_HOME>/platypus does not exist but ~/.local/share/platypus does,
 // the legacy folder wins and one info line is logged; data is never moved.
-// A datadir.Use override (the migration case) always wins.
 func Resolve() Config {
 	home, _ := os.UserHomeDir()
 	return ResolveFor(home)
@@ -110,9 +107,6 @@ func ResolveFor(home string) Config {
 	if legacy, ok := legacyDataDir(data, home); ok {
 		log.Printf("paths: using legacy data folder %s (XDG_DATA_HOME points at %s)", legacy, data)
 		data = legacy
-	}
-	if ov, ok := datadir.Override(); ok {
-		data = ov
 	}
 	return Config{
 		Home:       home,

@@ -20,13 +20,6 @@
   "title": "Activité",
   "fullLog": "journal complet →"
  },
- "migration": {
-  "label": "Données déplacées de Hydra vers Platypus",
-  "welcome": "Bienvenue dans Platypus.",
-  "moved": "Vos données ont été déplacées de l'ancien dossier Hydra vers Platypus.",
-  "copied": "Vos données ont été copiées de l'ancien dossier Hydra vers Platypus. L'ancien dossier a été conservé tel quel.",
-  "setAside": "Ces plugins étaient faits pour Hydra et ont été mis de côté — réinstallez chacun puis approuvez-le à nouveau dans Plugins : <mono>{{names}}</mono>. Leurs connexions et réglages ont été gardés."
- },
  "log": {
   "scan_one": "Analyse de la bibliothèque · {{count}} jeu installé",
   "scan_other": "Analyse de la bibliothèque · {{count}} jeux installés",

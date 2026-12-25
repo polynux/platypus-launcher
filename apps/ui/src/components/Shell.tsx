@@ -51,8 +51,6 @@ interface ShellProps extends SidebarProps {
   onNewCollection?: () => void;
   /** The friends side panel is open (the avatar stays marked, #135). */
   friendsOpen?: boolean;
-  /** Banners between the top bar and the library bar (migration, #135). */
-  banner?: React.ReactNode;
   /** Library filter state, owned by App so the library bar and the list share it (#135). */
   tier?: TierFilter;
   onTier?: (v: TierFilter) => void;
@@ -338,7 +336,6 @@ function SourcebarChrome(p: ShellProps) {
   return (
     <div data-region="sourcebar" className="flex-none text-[13.5px]">
       <TopBar p={p} />
-      {p.banner}
       {libPage && <LibraryBar p={p} />}
     </div>
   );

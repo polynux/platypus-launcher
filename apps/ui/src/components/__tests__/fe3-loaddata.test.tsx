@@ -57,8 +57,6 @@ vi.mock('../../effect/runtime', () => ({
     getGameFix: () => Effect.succeed(null as never),
     getTweaks: () => Effect.succeed([] as never),
     listCollections: () => Effect.succeed([] as never),
-    migrationNotice: () => Effect.succeed(null as never),
-    dismissMigrationNotice: () => Effect.succeed(undefined as never),
     listActivity: () => Effect.succeed([] as never),
     listJobs: () => Effect.succeed([] as never),
   },

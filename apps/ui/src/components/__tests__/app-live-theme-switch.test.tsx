@@ -9,7 +9,7 @@ vi.mock('../../effect/runtime', () => {
   const values: Record<string, unknown> = {
     getLibrary: { games: [], warnings: [] },
     getProtonVersions: [], listPlugins: [], getGameSettings: {}, getSessions: [],
-    getTweaks: [], listCollections: [], migrationNotice: null, socialViews: [],
+    getTweaks: [], listCollections: [], socialViews: [],
     chatUnread: [], listJobs: [], getLauncherSettings: {}, listThemes: [],
   };
   return {

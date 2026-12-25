@@ -35,7 +35,7 @@ vi.mock('../../effect/runtime', () => {
     rescanLibrary: () => api.getLibrary(),
     getProtonVersions: () => [{ id: 'ge', name: 'GE-Proton', path: '/r/ge', is_default: true }],
     listPlugins: () => [], getSessions: () => [], getTweaks: () => [], listCollections: () => [],
-    migrationNotice: () => null, socialViews: () => [], chatUnread: () => [], listJobs: () => [],
+    socialViews: () => [], chatUnread: () => [], listJobs: () => [],
     getGameSettings: () => structuredClone(core.saved),
     getLauncherSettings: () => settings,
     pickFolder: () => '/new',

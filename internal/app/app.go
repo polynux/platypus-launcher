@@ -22,7 +22,6 @@ import (
 	"platypus/internal/dataplug"
 	"platypus/internal/jobs"
 	"platypus/internal/ledger"
-	"platypus/internal/migrate"
 	"platypus/internal/netstate"
 	"platypus/internal/onlineart"
 	"platypus/internal/paths"
@@ -165,9 +164,6 @@ type App struct {
 	// effective locale is setting else system list else English.
 	localeMu    sync.Mutex
 	systemLangs []string
-	// migration is what the Hydra→Platypus data move did at startup
-	// (internal/migrate); MigrationNotice shows it once (issue #14).
-	migration migrate.Report
 	// savebk backs up game saves (issue #42); nil until startup sets it
 	// up, and in tests that don't need it (every method tolerates nil).
 	savebk *savebackup.Service
@@ -343,8 +339,6 @@ func (a *App) startup(ctx context.Context) {
 		}
 	})
 
-	// Before anything opens a data file: the previous data folder moves to
-	// its new name, and the paths stored in it follow (internal/migrate).
 	// Folders come from internal/paths once (issue #41); explicit Options
 	// win over the environment.
 	resolved := paths.Resolve()
@@ -376,12 +370,6 @@ func (a *App) startup(ctx context.Context) {
 	a.optDataDir = resolved.DataDir
 	a.optCacheDir = resolved.CacheDir
 	a.optPluginsDir = resolved.PluginsDir
-	if home := resolved.Home; home != "" {
-		a.migration = migrate.Run(home, migrate.Options{
-			Info: func(format string, args ...any) { a.host.Infof(format, args...) },
-			Warn: func(format string, args ...any) { a.host.Warnf(format, args...) },
-		})
-	}
 	dataDir := resolved.DataDir
 	a.dataDir = dataDir
 	a.compatFacts = openCompatFactsCache(filepath.Join(dataDir, "compat-facts-cache.json"))

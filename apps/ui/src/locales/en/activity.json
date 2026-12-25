@@ -20,13 +20,6 @@
   "title": "Activity",
   "fullLog": "full log →"
  },
- "migration": {
-  "label": "Data moved from Hydra to Platypus",
-  "welcome": "Welcome to Platypus.",
-  "moved": "Your data was moved from the old Hydra folder to Platypus.",
-  "copied": "Your data was copied from the old Hydra folder to Platypus. The old folder was kept where it was.",
-  "setAside": "These plugins were built for Hydra and were set aside — reinstall each one and approve it again in Plugins: <mono>{{names}}</mono>. Their logins and settings were kept."
- },
  "log": {
   "scan_one": "Library scan · {{count}} installed",
   "scan_other": "Library scan · {{count}} installed",

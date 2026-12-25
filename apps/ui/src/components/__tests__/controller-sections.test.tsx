@@ -29,7 +29,6 @@ vi.mock('../../effect/runtime', () => {
     getSessions: [],
     getTweaks: [],
     listCollections: [],
-    migrationNotice: null,
     socialViews: [],
     chatUnread: [],
     listJobs: [],

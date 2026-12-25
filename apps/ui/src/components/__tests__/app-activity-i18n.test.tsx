@@ -43,7 +43,6 @@ function baseApi() {
     getSessions: ok([]),
     getGameFix: ok(null),
     getTweaks: ok([]),
-    migrationNotice: ok(null),
     listJobs: ok([]),
   });
 }

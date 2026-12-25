@@ -1,19 +1,13 @@
 // Issue #156: page presentations are independent axes, not the shell.
 // A theme picks one page presentation without the rest. Matchers are unique
 // to each presentation (not shared headings), each test asserts the other
-// presentation is absent, and both directions are covered. The banner case
-// is finding 1: mixed shell/friends pairs show the migration banner exactly
-// once.
+// presentation is absent, and both directions are covered.
 import React from 'react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { Dashboard } from '../Dashboard';
 import { FixesView } from '../FixesView';
-// Static, not `await import()` inside a test (issue #167): the whole-App module
-// graph is a large cost under load, and an in-test import is billed to the 5 s
-// test budget.
-import { App } from '../../App';
 import '../../lib/i18n';
 
 const variants = vi.hoisted(() => ({ map: {} as Record<string, string> }));
@@ -117,34 +111,5 @@ describe('page-presentation axes', () => {
     // Unique to the Atlas cards page; the classic rows never render it.
     expect(screen.getByRole('heading', { name: 'Needs attention' })).toBeInTheDocument();
     expect(screen.queryByText('no fix data yet')).toBeNull();
-  });
-
-  it.each([
-    ['sidebar', 'panel'],
-    ['sourcebar', 'modal'],
-  ])('shows the migration banner exactly once for %s + friends=%s', async (shell, friends) => {
-    variants.map['shell.navigation'] = shell;
-    variants.map['friends.presentation'] = friends;
-    variants.map['library.presentation'] = 'grid';
-    variants.map['settings.presentation'] = 'page';
-    api.values = {
-      getLibrary: { games: [], warnings: [] },
-      getProtonVersions: [],
-      listPlugins: [],
-      getGameSettings: {},
-      getSessions: [],
-      getTweaks: [],
-      listCollections: [],
-      migrationNotice: { moved: true, copied: false, set_aside: [], warnings: [] },
-      socialViews: [],
-      listJobs: [],
-      getLauncherSettings: {},
-      listThemes: [],
-      listActivity: [],
-    };
-    render(<App />);
-    await waitFor(() => {
-      expect(screen.getAllByRole('status', { name: /hydra to platypus/i })).toHaveLength(1);
-    });
   });
 });

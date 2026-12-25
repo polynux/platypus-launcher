@@ -43,7 +43,6 @@ export interface CoreApi {
   DeleteSaveBackup(gameID: string, backupID: string): Promise<void>;
   DetectGameExecutable(path: string): Promise<types.DetectResult>;
   DiscardJob(id: string): Promise<void>;
-  DismissMigrationNotice(): Promise<void>;
   ForceStopGame(gameID: string): Promise<void>;
   GameCrashHints(game: types.Game): Promise<types.CrashHints | null>;
   GetAutoBackupState(game: types.Game): Promise<types.AutoBackupState>;
@@ -108,7 +107,6 @@ export interface CoreApi {
   Locale(): Promise<string>;
   MakeDefaultGameFolder(path: string): Promise<types.GameFolder[]>;
   MakeGameExecutable(gameID: string): Promise<types.Game>;
-  MigrationNotice(): Promise<types.MigrationNotice | null>;
   MoveGame(game: types.Game, parent: string): Promise<types.Job>;
   MoveJobToFront(id: string): Promise<void>;
   OpenClient(source: string): Promise<string>;
@@ -256,7 +254,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'DeleteSaveBackup',
   'DetectGameExecutable',
   'DiscardJob',
-  'DismissMigrationNotice',
   'ForceStopGame',
   'GameCrashHints',
   'GetAutoBackupState',
@@ -321,7 +318,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'Locale',
   'MakeDefaultGameFolder',
   'MakeGameExecutable',
-  'MigrationNotice',
   'MoveGame',
   'MoveJobToFront',
   'OpenClient',

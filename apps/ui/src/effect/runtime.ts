@@ -40,7 +40,6 @@ import type {
   Job,
   LauncherSettings,
   Library,
-  MigrationNotice,
   MoveCheck,
   ProtonVersion,
   SaveBackup,
@@ -283,7 +282,7 @@ export const LauncherApi = {
   setColorScheme: (scheme: string) => call<LauncherSettings>('SetColorScheme', () => App.SetColorScheme(scheme)),
   setDefaultAccent: (color: string) => call<LauncherSettings>('SetDefaultAccent', () => App.SetDefaultAccent(color)),
   // Layouts (issue #96): one view's validated layout, or null when the theme
-  // ships none. Go marshals the nil layout as null, like MigrationNotice.
+  // ships none. Go marshals the nil layout as null.
   getThemeLayout: (view: string) =>
     call<ThemeLayout | null>('GetThemeLayout', async () => (await App.GetThemeLayout(view)) ?? null),
 
@@ -291,15 +290,6 @@ export const LauncherApi = {
   // applies live through applyLanguage (lib/i18n), without a restart.
   setLanguage: (lang: string) => call<LauncherSettings>('SetLanguage', () => App.SetLanguage(lang)),
 
-  // The one-time Hydra→Platypus migration notice (issue #14). Resolves null
-  // when there is nothing to show. Go marshals nil slices as null; normalize
-  // null lists to [] at the edge so consumers never crash on list.map.
-  migrationNotice: () =>
-    call<MigrationNotice | null>('MigrationNotice', async () => {
-      const n = await App.MigrationNotice();
-      return n ? { ...n, set_aside: n.set_aside ?? [], warnings: n.warnings ?? [] } : null;
-    }),
-  dismissMigrationNotice: () => call<void>('DismissMigrationNotice', () => App.DismissMigrationNotice()),
 
   // Saved per-game settings, keyed by game id, exactly as saveGameSettings stored them.
   getGameSettings: () => call<Record<string, GameSettings>>('GetGameSettings', async () => (await App.GetGameSettings()) ?? {}),
