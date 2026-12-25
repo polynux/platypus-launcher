@@ -1,5 +1,5 @@
 // Builds the bundled plugins into <outdir>: one ready plugin folder per
-// bundled plugin (Steam store and Linux compatibility facts).
+// bundled plugin (Steam store, Linux compatibility facts, game runners).
 //
 //   node scripts/bundled-plugins.mjs <outdir> [--release]
 //

@@ -106,7 +106,9 @@ AppImage bundles the app's own pinned Electron (apps/desktop's exact
 shell finds them next to itself when packaged (`apps/desktop/src/paths.ts`),
 so no repo checkout is needed to run it.
 
-Store plugins are NOT bundled: they install per user with
+The Steam, Linux compatibility and runner plugins are bundled
+(`resources/plugins`) and installed on first start (docs/packaging.md). The
+other store plugins are NOT: they install per user with
 `plugins/install.sh <name>` (default dir `~/.local/share/platypus/plugins`,
 override with `PLATYPUS_PLUGINS`), and approval pins the installed folder.
 Bundling them would ship code the user never approved and rot with the

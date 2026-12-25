@@ -70,9 +70,9 @@ folders directly, and on Linux they stay unresolved.
 
 ## Bundled plugins (issue #54)
 
-The distributable ships the Steam client source as a ready plugin folder,
-and the core auto-installs it on startup when no `steam` plugin is
-installed — existing users lose nothing. The dev run builds it too, so
+The distributable ships the `steam`, `linux-compat` and `runner` plugins as
+ready plugin folders, and the core installs each on startup when it is
+missing — existing users lose nothing. The dev run builds it too, so
 `bun run dev` behaves like the packaged app.
 
 - Source: `$PLATYPUS_BUNDLED_PLUGINS` (a folder of ready plugin folders),
