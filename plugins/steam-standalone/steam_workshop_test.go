@@ -1,7 +1,6 @@
 // Workshop subscriptions (protocol 1.22): the CM listing (fake CM), the local
 // content placement rule, and the sync request's validation. Real content
-// downloads ride platypus-steam-dl's workshop subcommand (see dl_build_test.go
-// and the live check).
+// downloads ride platypus-steam-dl's workshop subcommand (see the live check).
 package steam_test
 
 import (

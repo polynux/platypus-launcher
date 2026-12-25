@@ -15,6 +15,9 @@ import (
 // 0.4 s, and read-only module files in a folder the test must delete.
 var startEnv = os.Environ()
 
+// goProgram is go as found then: a test may change PATH too.
+var goProgram, goErr = exec.LookPath("go")
+
 var built struct {
 	sync.Mutex
 	dir      string
@@ -40,7 +43,10 @@ func Build(t testing.TB, pkg string) string {
 		// A folder each, so one can be put on PATH alone.
 		out := filepath.Join(built.dir, fmt.Sprint(len(built.programs)), path.Base(pkg))
 		program = sync.OnceValues(func() (string, error) {
-			cmd := exec.Command("go", "build", "-o", out, pkg)
+			if goErr != nil {
+				return "", goErr
+			}
+			cmd := exec.Command(goProgram, "build", "-o", out, pkg)
 			cmd.Env = startEnv
 			if text, err := cmd.CombinedOutput(); err != nil {
 				return "", fmt.Errorf("build %s: %w: %s", pkg, err, text)

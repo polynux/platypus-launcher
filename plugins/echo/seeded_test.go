@@ -14,6 +14,9 @@ func TestSeededLibraryIsDeterministic(t *testing.T) {
 
 	first := bulkGames()
 	second := bulkGames()
+	if len(first) != 25 {
+		t.Fatalf("%d bulk games, want 25", len(first))
+	}
 	if !reflect.DeepEqual(first, second) {
 		t.Fatalf("bulk games differ between identical runs:\nfirst  %+v\nsecond %+v", first[0], second[0])
 	}
@@ -89,7 +92,11 @@ func TestSeededLibraryIsDeterministic(t *testing.T) {
 	}
 
 	// Details carry the seeded releaseDate/compat facts, stably.
-	d1 := seededBulkDetails("bulk-0001")
+	answer, err := dispatch("game.details", json.RawMessage(`{"id":"bulk-0001"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1, _ := answer.(map[string]any)
 	d2 := seededBulkDetails("bulk-0001")
 	if !reflect.DeepEqual(d1, d2) {
 		t.Fatalf("seeded details unstable: %+v vs %+v", d1, d2)

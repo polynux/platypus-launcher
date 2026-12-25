@@ -2,6 +2,7 @@ package themes
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -9,30 +10,29 @@ import (
 	"platypus/internal/types"
 )
 
-// The required blocks of every view, straight from the catalog. Flipping a
-// block back to hideable must fail here, not just in the generated docs.
+// The required blocks of every view and the region each comes back in,
+// straight from the catalog. Flipping a block back to hideable, or moving it,
+// must fail here, not just in the generated docs.
 func TestRequiredBlocksPerView(t *testing.T) {
 	got := map[string][]string{}
 	for _, e := range Catalog {
 		if view, name, ok := splitBlockEntry(e.Entry); ok && e.Kind == "block" && e.Required {
-			got[view] = append(got[view], name)
+			got[view] = append(got[view], name+" in "+e.Region)
+			slices.Sort(got[view])
 		}
 	}
 	want := map[string][]string{
-		"downloads":      {"finished", "header", "queue"},
-		"fixes":          {"cards"},
-		"game":           {"actions", "back", "outside"},
-		"library":        {"warnings"},
-		"library-header": {"warnings"},
-		"plugins":        {"store"},
-		"runners":        {"available", "default", "installed"},
-		"settings":       {"appearance", "artwork", "backups", "chat", "cleanup", "cloud", "folders", "gameinfo", "language", "notices", "prefixes", "ratings", "theme", "tray"},
+		"downloads":      {"finished in main", "header in top", "queue in main"},
+		"fixes":          {"cards in main"},
+		"game":           {"actions in hero", "back in hero", "outside in hero"},
+		"library":        {"warnings in top"},
+		"library-header": {"warnings in sub"},
+		"plugins":        {"store in main"},
+		"runners":        {"available in main", "default in main", "installed in main"},
+		"settings":       {"appearance in main", "artwork in main", "backups in main", "chat in main", "cleanup in main", "cloud in main", "folders in main", "gameinfo in main", "language in main", "notices in main", "prefixes in main", "ratings in main", "theme in main", "tray in main"},
 	}
-	for view := range layoutViews() {
-		slices.Sort(got[view])
-		if !slices.Equal(got[view], want[view]) {
-			t.Errorf("view %s: required = %v, want %v", view, got[view], want[view])
-		}
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("required blocks = %v, want %v", got, want)
 	}
 }
 
