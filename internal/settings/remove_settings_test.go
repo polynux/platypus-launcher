@@ -50,8 +50,20 @@ func TestRemoveCustomGameDropsSettings(t *testing.T) {
 	if err := s.AcceptTerms(g.ID, []types.TermAcceptance{{ID: "eula", Version: "3", At: 1}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetGameSaveBackup(g.ID, "on"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGameSavePaths(g.ID, []string{filepath.Join(home, "saves")}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.RemoveCustomGame(g.ID); err != nil {
 		t.Fatal(err)
+	}
+	if mode := s.GameSaveBackup(g.ID); mode != "" {
+		t.Fatalf("save backup mode for removed game %s survived: %q", g.ID, mode)
+	}
+	if paths := s.GameSavePaths(g.ID); len(paths) != 0 {
+		t.Fatalf("save paths for removed game %s survived: %v", g.ID, paths)
 	}
 	if _, ok := s.GameSettings()[g.ID]; ok {
 		t.Fatalf("settings for removed game %s survived", g.ID)

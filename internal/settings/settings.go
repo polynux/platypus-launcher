@@ -444,88 +444,32 @@ func (s *Store) UpdateCustomGameExecutable(id, executable string) (CustomGame, e
 
 // RemoveCustomGame forgets a hand-added game; its files stay on disk. Its
 // per-game rows go with it (settings, compat AppID, info source, version
-// pin, install options, cloud mode, accepted terms, status and notes), so no
-// orphaned entries accumulate in settings.json.
+// pin, install options, cloud mode, accepted terms, status, notes, save backup
+// mode and save paths), so no orphaned entries accumulate in settings.json.
 func (s *Store) RemoveCustomGame(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, g := range s.data.CustomGames {
 		if g.ID == id {
 			prev := s.data.CustomGames
-			prevSettings, hadSettings := s.data.Games[id]
-			prevCompat, hadCompat := s.data.CompatAppIDs[id]
-			prevInfo, hadInfo := s.data.InfoSources[id]
-			prevPin, hadPin := s.data.Pins[id]
-			prevOptions, hadOptions := s.data.InstallOptions[id]
-			prevCloud, hadCloud := s.data.CloudGames[id]
-			prevTerms, hadTerms := s.data.Terms[id]
-			prevStatus, hadStatus := s.data.GameStatuses[id]
-			prevNotes, hadNotes := s.data.GameNotes[id]
 			s.data.CustomGames = slices.Concat(prev[:i], prev[i+1:]) // prev stays whole for the rollback
-			delete(s.data.Games, id)
-			delete(s.data.CompatAppIDs, id)
-			delete(s.data.InfoSources, id)
-			delete(s.data.Pins, id)
-			delete(s.data.InstallOptions, id)
-			delete(s.data.CloudGames, id)
-			delete(s.data.Terms, id)
-			delete(s.data.GameStatuses, id)
-			delete(s.data.GameNotes, id)
+			rows := []func(){
+				dropRow(s.data.Games, id),
+				dropRow(s.data.CompatAppIDs, id),
+				dropRow(s.data.InfoSources, id),
+				dropRow(s.data.Pins, id),
+				dropRow(s.data.InstallOptions, id),
+				dropRow(s.data.CloudGames, id),
+				dropRow(s.data.Terms, id),
+				dropRow(s.data.GameStatuses, id),
+				dropRow(s.data.GameNotes, id),
+				dropRow(s.data.GameSaveBackup, id),
+				dropRow(s.data.GameSavePaths, id),
+			}
 			if err := s.save(); err != nil {
 				s.data.CustomGames = prev
-				if hadSettings {
-					if s.data.Games == nil {
-						s.data.Games = map[string]map[string]any{}
-					}
-					s.data.Games[id] = prevSettings
-				}
-				if hadCompat {
-					if s.data.CompatAppIDs == nil {
-						s.data.CompatAppIDs = map[string]string{}
-					}
-					s.data.CompatAppIDs[id] = prevCompat
-				}
-				if hadInfo {
-					if s.data.InfoSources == nil {
-						s.data.InfoSources = map[string]string{}
-					}
-					s.data.InfoSources[id] = prevInfo
-				}
-				if hadPin {
-					if s.data.Pins == nil {
-						s.data.Pins = map[string]types.VersionPin{}
-					}
-					s.data.Pins[id] = prevPin
-				}
-				if hadOptions {
-					if s.data.InstallOptions == nil {
-						s.data.InstallOptions = map[string]types.InstallOptions{}
-					}
-					s.data.InstallOptions[id] = prevOptions
-				}
-				if hadCloud {
-					if s.data.CloudGames == nil {
-						s.data.CloudGames = map[string]string{}
-					}
-					s.data.CloudGames[id] = prevCloud
-				}
-				if hadTerms {
-					if s.data.Terms == nil {
-						s.data.Terms = map[string][]types.TermAcceptance{}
-					}
-					s.data.Terms[id] = prevTerms
-				}
-				if hadStatus {
-					if s.data.GameStatuses == nil {
-						s.data.GameStatuses = map[string]string{}
-					}
-					s.data.GameStatuses[id] = prevStatus
-				}
-				if hadNotes {
-					if s.data.GameNotes == nil {
-						s.data.GameNotes = map[string]string{}
-					}
-					s.data.GameNotes[id] = prevNotes
+				for _, putBack := range rows {
+					putBack()
 				}
 				return err
 			}
@@ -533,6 +477,17 @@ func (s *Store) RemoveCustomGame(id string) error {
 		}
 	}
 	return apperr.New("sideload.unknown", fmt.Sprintf("unknown game %q", id), map[string]string{"id": id})
+}
+
+// dropRow removes id from a per-game map and returns how to put it back.
+func dropRow[V any](m map[string]V, id string) (putBack func()) {
+	prev, had := m[id]
+	delete(m, id)
+	return func() {
+		if had {
+			m[id] = prev
+		}
+	}
 }
 
 // SetCustomGameYear saves a hand-added game's release year (0 clears it:

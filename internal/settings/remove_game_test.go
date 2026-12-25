@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Removing a game that can't be saved leaves the list as it was.
+// Removing a game that can't be saved leaves the list and the game's own rows as they were.
 func TestRemoveCustomGameRollsBackAFailedSave(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "cfg")
 	st, err := Open(filepath.Join(dir, "settings.json"))
@@ -26,6 +26,9 @@ func TestRemoveCustomGameRollsBackAFailedSave(t *testing.T) {
 		}
 		ids = append(ids, g.ID)
 	}
+	if err := st.SetGameSaveBackup(ids[0], "on"); err != nil {
+		t.Fatal(err)
+	}
 	// A file where the folder was: no save can succeed.
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -39,5 +42,8 @@ func TestRemoveCustomGameRollsBackAFailedSave(t *testing.T) {
 	got := st.CustomGames()
 	if len(got) != 3 || got[0].ID != ids[0] || got[1].ID != ids[1] || got[2].ID != ids[2] {
 		t.Fatalf("games after the failed removal = %+v, want the three as before", got)
+	}
+	if mode := st.GameSaveBackup(ids[0]); mode != "on" {
+		t.Fatalf("save backup mode after the failed removal = %q, want on", mode)
 	}
 }
