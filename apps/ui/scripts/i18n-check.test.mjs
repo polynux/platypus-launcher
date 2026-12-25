@@ -153,4 +153,21 @@ describe('i18n:check', () => {
       expect(runGo(dir, `package x\nvar n = ${line}\nfunc NewNotice(code string) Notice {\n\treturn Notice{Code: code}\n}\n`).exit, line).toBe(0);
     }
   });
+
+  it('fails on a placeholder the Go call gives no value for', () => {
+    const text = { x: { failed: '{{title}}: {{error}}', plain: 'No' } };
+    const dir = fixture({ locales: { 'en/errors.json': text, 'fr/errors.json': text }, src: { 'f.ts': 'const a = 1;\n' } });
+    const go = (call) => runGo(dir, `package x\nvar e = ${call}\n`);
+    for (const call of ['apperr.New("x.failed", "a, nil", nil)', 'apperr.New("x.failed", f("(", b), map[string]string{"title": g("}")})',
+      'types.NewNotice("x.failed", "m", map[string]string{\n\t"error": e,\n})']) {
+      const r = go(call);
+      expect(r.exit, call).toBe(1);
+      expect(r.stderr).toMatch(/x\.failed passes no "(title|error)"/);
+    }
+    // Wrap adds the cause itself; params from a variable can't be read here.
+    for (const call of ['apperr.Wrap("x.failed", err, map[string]string{"title": t})', 'apperr.New("x.failed", "m", map[string]string{"title": t, "error": e.Error()})',
+      'apperr.New("x.failed", "m", params)', 'apperr.New("x.plain", "m", nil)']) {
+      expect(go(call).exit, call).toBe(0);
+    }
+  });
 });

@@ -548,6 +548,41 @@ func TestSkippedSaveFilesAreReported(t *testing.T) {
 	}
 }
 
+// A known save folder without files, and one that can't be written to: both
+// failures reach the user as sentences the UI can translate.
+func TestBackupFailuresAreCoded(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	_, save := e.customSaves(t, installed, "Saves")
+	content, err := os.ReadFile(save)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(save); err != nil {
+		t.Fatal(err)
+	}
+	fails := func(code, param, want string) {
+		t.Helper()
+		j, err := e.a.CreateSaveBackup(installed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if end := e.waitJobEnd(t, j.ID); end.State != jobs.StateFailed || end.ErrorCode != code || !strings.Contains(end.ErrorParams[param], want) {
+			t.Errorf("job = %s %q (%s %v), want %s", end.State, end.Error, end.ErrorCode, end.ErrorParams, code)
+		}
+	}
+	fails("savebackup.noneFound", "title", installed.Title)
+	if err := os.WriteFile(save, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the backups folder belongs.
+	if err := os.WriteFile(filepath.Join(e.root, "data", "backups"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fails("savebackup.failed", "error", "not a directory")
+}
+
 // Save files that are all links: the backup fails and says so, and an
 // uninstall carries the note.
 func TestOnlySkippedSaveFiles(t *testing.T) {

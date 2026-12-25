@@ -333,6 +333,13 @@
     "unsupported": "« {{name}} » n'offre pas le choix de version."
   },
   "savebackup": {
+    "stopping": "La sauvegarde précédente est encore en cours d'arrêt. Réessayez dans un instant.",
+    "noneFound": "Aucun fichier de sauvegarde trouvé pour {{title}} sur cet appareil : rien n'a été sauvegardé.",
+    "tooBig": "Les sauvegardes occupent {{size}} Gio, au-delà de la limite de 10 Gio. Réduisez les emplacements de sauvegarde, puis réessayez.",
+    "restoreFailed": "La restauration a échoué : {{error}}",
+    "unsafe": "Cette sauvegarde contient un chemin de fichier dangereux : Platypus a arrêté la restauration.",
+    "restoreBlocked": "Rien n'a été restauré : impossible de sauvegarder d'abord les fichiers actuels. {{error}}",
+    "restoreBlockedTooBig": "Rien n'a été restauré : Platypus sauvegarde d'abord les fichiers actuels, mais ils occupent {{size}} Gio, au-delà de la limite de 10 Gio. Réduisez les emplacements de sauvegarde, puis réessayez.",
     "noPaths": "Platypus ne connaît aucun chemin de sauvegarde pour {{title}} ; ajoutez-en ou supprimez sans sauvegarde.",
     "failed": "La sauvegarde a échoué : {{error}}",
     "running": "{{title}} est en cours d’exécution ; sauvegardez après sa fermeture.",

@@ -220,6 +220,11 @@ type BackupOptions struct {
 // no (empty) version then.
 var ErrNothingFound = errors.New("no save files found")
 
+// unknownBackup is a backup version that isn't there, or can't be read.
+func unknownBackup(id string) error {
+	return apperr.New("savebackup.unknown", fmt.Sprintf("unknown backup %q", id), nil)
+}
+
 // ErrNothingRestored means a restore placed no file at all.
 var ErrNothingRestored error = apperr.New("savebackup.nothingRestored", "nothing was restored: none of this backup's files belong in the game's current save folders", nil)
 
@@ -295,10 +300,10 @@ func (s *Service) List(gameID string) []types.SaveBackup {
 func (s *Service) Delete(gameID, backupID string) error {
 	p, ok := backupZip(s.backupsRoot(), gameID, backupID)
 	if !ok {
-		return fmt.Errorf("unknown backup %q", backupID)
+		return unknownBackup(backupID)
 	}
 	if _, _, ok := readMeta(p); !ok {
-		return fmt.Errorf("unknown backup %q", backupID)
+		return unknownBackup(backupID)
 	}
 	return os.Remove(p)
 }
@@ -316,10 +321,20 @@ func (s *Service) RestorePreview(gameID, backupID string, ctx Context) (types.Re
 func (s *Service) Restore(game types.Game, backupID string, ctx Context, safety func() error) (int, int, int, error) {
 	if safety != nil {
 		if err := safety(); err != nil {
-			return 0, 0, 0, fmt.Errorf("before-restore backup failed, restore blocked: %w", err)
+			return 0, 0, 0, restoreBlocked(err)
 		}
 	}
 	return Restore(s.backupsRoot(), game.ID, backupID, ctx)
+}
+
+// restoreBlocked is a restore that wrote nothing because the backup before it
+// failed. The outermost code is the one shown, so it says both.
+func restoreBlocked(err error) error {
+	code, params := "savebackup.restoreBlocked", map[string]string{"error": err.Error()}
+	if apperr.CodeOf(err) == tooBigCode {
+		code, params = "savebackup.restoreBlockedTooBig", apperr.ParamsOf(err)
+	}
+	return &apperr.Error{Code: code, Params: params, Msg: "before-restore backup failed, restore blocked: " + err.Error(), Err: err}
 }
 
 // BackupsApplies says whether backups apply to a game: its own setting wins,

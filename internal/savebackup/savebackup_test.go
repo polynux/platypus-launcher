@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/testenv"
 	"platypus/internal/types"
 )
@@ -747,5 +749,39 @@ func TestOldIndexIsRebuiltFromTheCachedManifest(t *testing.T) {
 	}
 	if again := LoadIndex(cache); again == nil || again.Version != IndexVersion {
 		t.Fatalf("rebuilt index not written: %+v", again)
+	}
+}
+
+// Every refusal reaches the user in their language: it carries a code.
+func TestRefusalsAreCoded(t *testing.T) {
+	root := t.TempDir()
+	game := types.Game{ID: "g", Title: "Game"}
+	_, _, big := WriteBackup(root, game, "manual", []Enumerated{{Size: RefuseBytes + 1<<29}}, nil, "", 0, 0, time.Now())
+	if apperr.CodeOf(big) != "savebackup.tooBig" || apperr.ParamsOf(big)["size"] != "10.5" {
+		t.Errorf("too big: %v %v", big, apperr.ParamsOf(big))
+	}
+	svc := New(Options{DataDir: root, CacheDir: root, Home: root})
+	restore := func(safety error) error {
+		_, _, _, err := svc.Restore(game, "nope", Context{}, func() error { return safety })
+		return err
+	}
+	disk := errors.New("disk full")
+	for _, c := range []struct {
+		name  string
+		err   error
+		code  string
+		param string
+		want  string
+	}{
+		{"unknown", restore(nil), "savebackup.unknown", "", ""},
+		{"blocked", restore(disk), "savebackup.restoreBlocked", "error", "disk full"},
+		{"blocked, too big", restore(big), "savebackup.restoreBlockedTooBig", "size", "10.5"},
+	} {
+		if apperr.CodeOf(c.err) != c.code || apperr.ParamsOf(c.err)[c.param] != c.want {
+			t.Errorf("%s: %v (%s %v)", c.name, c.err, apperr.CodeOf(c.err), apperr.ParamsOf(c.err))
+		}
+	}
+	if !errors.Is(restore(disk), disk) {
+		t.Error("the cause is lost")
 	}
 }
