@@ -94,7 +94,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 	if spec.Size > 0 {
 		free, err := platform.FreeSpace(j.InstallDir)
 		if err != nil {
-			fail(fmt.Errorf("free space check: %w", err))
+			fail(jobs.FreeSpaceCheck(err))
 			return
 		}
 		if free < uint64(spec.Size) {
@@ -105,7 +105,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 
 	p, ok := a.plugins.Plugin(j.Source)
 	if !ok {
-		fail(fmt.Errorf("unknown plugin %q", j.Source))
+		fail(unknownPlugin(j.Source))
 		return
 	}
 	folders := append(a.plugins.Folders(j.Source, a.settings.GamesFolder()), j.InstallDir)
@@ -134,7 +134,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 		return
 	}
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: "installing"})
-	if err := a.runClientInstaller(ctx, j, setup, wrapped); err != nil {
+	if err := a.runClientInstaller(ctx, j, p.Manifest.Name, setup, wrapped); err != nil {
 		fail(err)
 		return
 	}
@@ -173,7 +173,7 @@ func (a *App) wrapClientSetup(j types.Job, setup *stores.ClientSetup) (*prepared
 // runClientInstaller runs the wrapped installer to exit, logging to the
 // client's session log. A cancel kills the installer tree and stops the
 // prefix's wineserver, so no half-installed client keeps running.
-func (a *App) runClientInstaller(ctx context.Context, j types.Job, setup *stores.ClientSetup, wrapped *prepared) error {
+func (a *App) runClientInstaller(ctx context.Context, j types.Job, client string, setup *stores.ClientSetup, wrapped *prepared) error {
 	lw, err := a.sessions.OpenSessionLog(stores.ClientGameID(j.Source), wrapped.shown(), setup.Redact)
 	if err != nil {
 		lw = nullWriter{}
@@ -188,14 +188,14 @@ func (a *App) runClientInstaller(ctx context.Context, j types.Job, setup *stores
 	cmd.Stdout, cmd.Stderr = lw, lw
 	detachProcess(cmd)
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("client installer: %w", err)
+		return clientFailed("client installer", client, err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
 		if err != nil {
-			return fmt.Errorf("client installer: %w", err)
+			return clientFailed("client installer", client, err)
 		}
 		return nil
 	case <-ctx.Done():

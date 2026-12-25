@@ -199,8 +199,8 @@ func TestJobTermsRefusedOrIgnored(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := jobNow(e, j.ID); !strings.Contains(got.Error, "licence") {
-		t.Fatalf("job error = %q, want it to name the licence", got.Error)
+	if got := jobNow(e, j.ID); got.ErrorCode != "terms.unshowable" || !strings.Contains(got.Error, "licence") {
+		t.Fatalf("job error = %q %q, want it coded and naming the licence", got.Error, got.ErrorCode)
 	}
 
 	old := heldClientRunEnv(t, wineClientRunManifest, map[string]string{"ECHO_PROTOCOLS": clientRunProtocols})

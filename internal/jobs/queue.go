@@ -1087,7 +1087,7 @@ func (q *Queue) PluginExited(source string, err error) {
 
 // FailSource fails the running job of a plugin that was stopped on purpose
 // (disabled, changed, removed), which won't report back.
-func (q *Queue) FailSource(source, msg string) {
+func (q *Queue) FailSource(source string, err error) {
 	q.mu.Lock()
 	var ids []string
 	for _, j := range q.jobs {
@@ -1097,7 +1097,7 @@ func (q *Queue) FailSource(source, msg string) {
 	}
 	q.mu.Unlock()
 	for _, id := range ids {
-		q.finish(id, StateFailed, msg)
+		q.fail(id, err)
 	}
 }
 

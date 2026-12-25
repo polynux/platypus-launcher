@@ -122,7 +122,7 @@ func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[stri
 	}
 	p, ok := a.plugins.Plugin(j.Source)
 	if !ok {
-		return fmt.Errorf("unknown plugin %q", j.Source)
+		return unknownPlugin(j.Source)
 	}
 	clientDir := stores.ClientPrefixDir(j.Source, a.effectivePrefixesFolder())
 	folders := append(a.plugins.Folders(j.Source, a.settings.GamesFolder()), clientDir)

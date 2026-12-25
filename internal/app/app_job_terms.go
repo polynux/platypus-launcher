@@ -69,7 +69,7 @@ func (a *App) jobTerms(source string, u plugins.JobUpdate) {
 	job := list[i]
 	if err := validJobTerms(u.Terms); err != nil {
 		a.warnf("job terms from %s: %v", source, err)
-		a.jobs.Notify(source, "job.failed", plugins.JobUpdate{JobID: u.JobID, Error: "the store sent a licence Platypus can't show: " + err.Error()})
+		a.jobs.Fail(source, u.JobID, apperr.New("terms.unshowable", "the store sent a licence Platypus can't show: "+err.Error(), nil))
 		return
 	}
 	accepted := a.settings.AcceptedTerms(job.GameID)

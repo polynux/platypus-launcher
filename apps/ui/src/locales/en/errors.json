@@ -50,7 +50,8 @@
     "isolationTool": "{{client}} needs {{tool}} to run its client isolated; install it and try again.",
     "isolationBlocked": "{{client}} can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does).",
     "runNeverEnded": "{{client}} stopped its client but never ended {{action}}; try again.",
-    "runPluginStopped": "{{client}} stopped during {{action}}; try again."
+    "runPluginStopped": "{{client}} stopped during {{action}}; try again.",
+    "runFailed": "{{client}}'s client didn't start or stopped with an error: {{error}}"
   },
   "cloud": {
     "none": "This game has no cloud saves Platypus can sync.",
@@ -116,7 +117,8 @@
     "noSpace": "Not enough space in {{dir}}: it needs {{need}}, {{free}} is free.",
     "sizeCheck": "The size couldn't be checked: {{error}}",
     "freeSpaceCheck": "The free space couldn't be checked: {{error}}",
-    "pluginCrashed": "The store's plugin crashed {{count}} times."
+    "pluginCrashed": "The store's plugin crashed {{count}} times.",
+    "pluginStopped": "The store's plugin was stopped before this finished. Check it in Plugins, then try again."
   },
   "lutris": {
     "slug": {
@@ -302,6 +304,7 @@
     "changed": "The terms of {{title}} changed; look at them again.",
     "needsLogin": "Log in to the store first: it can't list the terms of {{title}} until you do.",
     "noJobTerms": "This download isn't waiting for a licence any more.",
+    "unshowable": "The store sent a licence that Platypus can't show.",
     "unreadable": "Couldn't read the terms of {{title}} from the store; retry."
   },
   "verify": {

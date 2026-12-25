@@ -50,7 +50,8 @@
     "isolationTool": "« {{client}} » a besoin de {{tool}} pour lancer son client isolé ; installez-le puis réessayez.",
     "isolationBlocked": "« {{client}} » ne peut pas lancer son client isolé : le système bloque les espaces de noms utilisateur (sur Ubuntu, c'est AppArmor).",
     "runNeverEnded": "« {{client}} » a arrêté son client sans terminer {{actionFr}} ; réessayez.",
-    "runPluginStopped": "« {{client}} » s'est arrêté pendant {{actionFr}} ; réessayez."
+    "runPluginStopped": "« {{client}} » s'est arrêté pendant {{actionFr}} ; réessayez.",
+    "runFailed": "Le client de « {{client}} » n'a pas démarré ou s'est arrêté sur une erreur : {{error}}"
   },
   "cloud": {
     "none": "Ce jeu n'a pas de sauvegardes cloud que Platypus peut synchroniser.",
@@ -116,7 +117,8 @@
     "noSpace": "Pas assez de place dans {{dir}} : il faut {{need}}, {{free}} libres.",
     "sizeCheck": "La taille n'a pas pu être vérifiée : {{error}}",
     "freeSpaceCheck": "L'espace libre n'a pas pu être vérifié : {{error}}",
-    "pluginCrashed": "Le plugin de la boutique a planté {{count}} fois."
+    "pluginCrashed": "Le plugin de la boutique a planté {{count}} fois.",
+    "pluginStopped": "Le plugin de la boutique a été arrêté avant la fin. Vérifiez-le dans Extensions, puis réessayez."
   },
   "lutris": {
     "slug": {
@@ -302,6 +304,7 @@
     "changed": "Les conditions de « {{title}} » ont changé ; regardez-les à nouveau.",
     "needsLogin": "Connectez-vous d'abord à la boutique : elle ne peut pas lister les conditions de « {{title}} » avant.",
     "noJobTerms": "Ce téléchargement n'attend plus de licence.",
+    "unshowable": "La boutique a envoyé une licence que Platypus ne peut pas afficher.",
     "unreadable": "Impossible de lire les conditions de « {{title}} » auprès de la boutique ; réessayez."
   },
   "verify": {

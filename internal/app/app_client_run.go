@@ -301,7 +301,7 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		}
 		free, err := platform.FreeSpace(dir)
 		if err != nil {
-			fail(fmt.Errorf("free space check: %w", err))
+			fail(jobs.FreeSpaceCheck(err))
 			return
 		}
 		if free < uint64(answer.Size) {
@@ -315,7 +315,7 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 	if ok {
 		name = p.Manifest.Name
 	} else {
-		fail(fmt.Errorf("unknown plugin %q", j.Source))
+		fail(unknownPlugin(j.Source))
 		return
 	}
 	present, err := a.runnerPlugin()
@@ -364,6 +364,16 @@ func (a *App) wrapClientRun(j types.Job, clientDir string, run *stores.ClientRun
 		run.Env, filepath.Dir(run.Exe), run.Isolation, false, run.Redact)
 }
 
+// clientFailed is the failure of a client's command or installer that didn't
+// start or exited with an error; a cause that has its own code keeps it.
+func clientFailed(what, client string, err error) error {
+	if apperr.CodeOf(err) != "" {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return apperr.New("client.runFailed", fmt.Sprintf("%s: %v", what, err),
+		map[string]string{"client": client, "error": err.Error()})
+}
+
 // runClientCommand runs the wrapped client command to exit, logging to the
 // client's session log, isolated when the answer asks for it (protocol
 // 1.26). A cancel kills the command tree (an isolated run's helper, whose
@@ -390,7 +400,7 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 	}
 	started, bridge, err := a.startClientCommand(cmd, run.Isolation, j.Source, name, j.ID)
 	if err != nil {
-		return false, fmt.Errorf("client command: %w", err)
+		return false, clientFailed("client command", name, err)
 	}
 	select {
 	case <-started.exited:
@@ -398,7 +408,7 @@ func (a *App) runClientCommand(ctx context.Context, j types.Job, run *stores.Cli
 			return true, nil
 		}
 		if started.err != nil {
-			return false, fmt.Errorf("client command: %w", started.err)
+			return false, clientFailed("client command", name, started.err)
 		}
 		return false, nil
 	case <-ctx.Done():
