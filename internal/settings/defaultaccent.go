@@ -23,13 +23,5 @@ func (s *Store) SetDefaultAccent(color string) error {
 	if color != "" && !accentHex.MatchString(color) {
 		return apperr.New("settings.defaultAccent.invalid", "default accent must be #RRGGBB or empty", map[string]string{"color": color})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.DefaultAccent
-	s.data.DefaultAccent = color
-	if err := s.save(); err != nil {
-		s.data.DefaultAccent = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.DefaultAccent, color)
 }

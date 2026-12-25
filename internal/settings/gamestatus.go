@@ -36,25 +36,7 @@ func (s *Store) SetGameStatus(gameID, status string) error {
 	if store == "" {
 		store = "none"
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.GameStatuses[gameID]
-	if s.data.GameStatuses == nil {
-		s.data.GameStatuses = map[string]string{}
-	}
-	s.data.GameStatuses[gameID] = store
-	if err := s.save(); err != nil {
-		if had {
-			if s.data.GameStatuses == nil {
-				s.data.GameStatuses = map[string]string{}
-			}
-			s.data.GameStatuses[gameID] = prev
-		} else {
-			delete(s.data.GameStatuses, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.GameStatuses, gameID, store)
 }
 
 // GameNotes are the user's own notes on a game, plain text ("" when none).
@@ -84,25 +66,7 @@ func (s *Store) SetGameNotes(gameID, notes string) error {
 			}
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.GameNotes[gameID]
-	if s.data.GameNotes == nil {
-		s.data.GameNotes = map[string]string{}
-	}
-	s.data.GameNotes[gameID] = notes
-	if err := s.save(); err != nil {
-		if had {
-			if s.data.GameNotes == nil {
-				s.data.GameNotes = map[string]string{}
-			}
-			s.data.GameNotes[gameID] = prev
-		} else {
-			delete(s.data.GameNotes, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.GameNotes, gameID, notes)
 }
 
 // GameStatusNotes returns every saved status and notes by game id, for

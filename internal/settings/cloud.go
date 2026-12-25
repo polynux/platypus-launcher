@@ -52,24 +52,8 @@ func (s *Store) setCloudMode(m *map[string]string, key, mode string) error {
 	if mode != "" && !types.ValidCloudMode(mode) {
 		return fmt.Errorf("cloud mode must be off, ask or auto, got %q", mode)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := (*m)[key]
 	if mode == "" {
-		delete(*m, key)
-	} else {
-		if *m == nil {
-			*m = map[string]string{}
-		}
-		(*m)[key] = mode
+		return forgetRow(s, m, key)
 	}
-	if err := s.save(); err != nil {
-		if had {
-			(*m)[key] = prev
-		} else {
-			delete(*m, key)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, m, key, mode)
 }

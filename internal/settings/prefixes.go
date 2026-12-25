@@ -28,27 +28,14 @@ func (s *Store) PrefixesFolder() string {
 // never moves or deletes existing prefixes (App.SetPrefixesFolder pins the
 // ones already there to their paths first). Returns the saved path.
 func (s *Store) SetPrefixesFolder(path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		prev := s.data.PrefixesFolder
-		s.data.PrefixesFolder = ""
-		if err := s.save(); err != nil {
-			s.data.PrefixesFolder = prev
+	clean := ""
+	if strings.TrimSpace(path) != "" {
+		var err error
+		if clean, err = CleanFolderFor(path, s.home); err != nil {
 			return "", err
 		}
-		return "", nil
 	}
-	clean, err := CleanFolderFor(path, s.home)
-	if err != nil {
-		return "", err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.PrefixesFolder
-	s.data.PrefixesFolder = clean
-	if err := s.save(); err != nil {
-		s.data.PrefixesFolder = prev
+	if err := saveField(s, &s.data.PrefixesFolder, clean); err != nil {
 		return "", err
 	}
 	return clean, nil

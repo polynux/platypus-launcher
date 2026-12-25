@@ -24,8 +24,7 @@ func (s *Store) AcceptTerms(gameID string, accepted []types.TermAcceptance) erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, had := s.data.Terms[gameID]
-	list := slices.Clone(prev)
+	list := slices.Clone(s.data.Terms[gameID])
 	for _, a := range accepted {
 		if a.ID == "" || a.Version == "" {
 			continue
@@ -34,17 +33,5 @@ func (s *Store) AcceptTerms(gameID string, accepted []types.TermAcceptance) erro
 			list = append(list, a)
 		}
 	}
-	if s.data.Terms == nil {
-		s.data.Terms = map[string][]types.TermAcceptance{}
-	}
-	s.data.Terms[gameID] = list
-	if err := s.save(); err != nil {
-		if had {
-			s.data.Terms[gameID] = prev
-		} else {
-			delete(s.data.Terms, gameID)
-		}
-		return err
-	}
-	return nil
+	return s.saveOr(setRow(&s.data.Terms, gameID, list))
 }

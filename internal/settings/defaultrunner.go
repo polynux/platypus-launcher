@@ -12,13 +12,5 @@ func (s *Store) DefaultRunnerID() string {
 // pick). A runner that is uninstalled later stays saved: the auto pick answers
 // for it until it is back.
 func (s *Store) SetDefaultRunnerID(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.DefaultRunnerID
-	s.data.DefaultRunnerID = id
-	if err := s.save(); err != nil {
-		s.data.DefaultRunnerID = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.DefaultRunnerID, id)
 }

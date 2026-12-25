@@ -222,14 +222,11 @@ func (s *Store) changeCollections(change func([]types.Collection) ([]types.Colle
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureBuiltins()
-	prev := s.data.Collections
-	next, err := change(copyCollections(prev))
+	next, err := change(copyCollections(s.data.Collections))
 	if err != nil {
 		return nil, err
 	}
-	s.data.Collections = next
-	if err := s.save(); err != nil {
-		s.data.Collections = prev
+	if err := s.saveOr(set(&s.data.Collections, next)); err != nil {
 		return nil, err
 	}
 	return copyCollections(next), nil

@@ -48,15 +48,7 @@ func (s *Store) SetDownloadLimit(bytesPerSec int64) error {
 			fmt.Sprintf("the download limit must be between 0 and %d bytes per second, got %d", MaxDownloadLimit, bytesPerSec),
 			map[string]string{"max": strconv.FormatInt(MaxDownloadLimit, 10), "limit": strconv.FormatInt(bytesPerSec, 10)})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.DownloadLimit
-	s.data.DownloadLimit = bytesPerSec
-	if err := s.save(); err != nil {
-		s.data.DownloadLimit = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.DownloadLimit, bytesPerSec)
 }
 
 // UpdateWindow is the daily window when queued updates may start. Unset in
@@ -78,15 +70,7 @@ func (s *Store) SetUpdateWindow(w UpdateWindow) error {
 	if _, err := ParseClock(w.End); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.UpdateWindow
-	s.data.UpdateWindow = &w
-	if err := s.save(); err != nil {
-		s.data.UpdateWindow = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.UpdateWindow, &w)
 }
 
 // ParseClock reads a local "HH:MM" time into minutes since midnight.
@@ -117,15 +101,7 @@ func (s *Store) AutoUpdate() bool {
 
 // SetAutoUpdate saves the "Automatic updates" switch.
 func (s *Store) SetAutoUpdate(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.AutoUpdate
-	s.data.AutoUpdate = &on
-	if err := s.save(); err != nil {
-		s.data.AutoUpdate = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.AutoUpdate, &on)
 }
 
 // GameAutoUpdate says whether one game is updated automatically. Only an
@@ -143,32 +119,10 @@ func (s *Store) SetGameAutoUpdate(gameID string, on bool) error {
 	if gameID == "" {
 		return fmt.Errorf("game id is empty")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.AutoUpdateOff
-	prevHad := prev[gameID]
 	if on {
-		if prev == nil || !prev[gameID] {
-			return nil
-		}
-		delete(prev, gameID)
-	} else {
-		next := make(map[string]bool, len(prev)+1)
-		for id, off := range prev {
-			next[id] = off
-		}
-		next[gameID] = true
-		s.data.AutoUpdateOff = next
+		return forgetRow(s, &s.data.AutoUpdateOff, gameID)
 	}
-	if err := s.save(); err != nil {
-		if on && prevHad {
-			prev[gameID] = true
-		} else if !on {
-			s.data.AutoUpdateOff = prev
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.AutoUpdateOff, gameID, true)
 }
 
 // AutoUpdateExclusions lists the games kept out of automatic updates.
@@ -184,25 +138,14 @@ func (s *Store) AutoUpdateExclusions() []string {
 func (s *Store) PruneAutoUpdateOff(keep map[string]bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := false
+	var undo []func()
 	for id := range s.data.AutoUpdateOff {
 		if !keep[id] {
-			changed = true
-			break
+			undo = append(undo, dropRow(s.data.AutoUpdateOff, id))
 		}
 	}
-	if !changed {
+	if len(undo) == 0 {
 		return nil
 	}
-	prev := maps.Clone(s.data.AutoUpdateOff)
-	for id := range s.data.AutoUpdateOff {
-		if !keep[id] {
-			delete(s.data.AutoUpdateOff, id)
-		}
-	}
-	if err := s.save(); err != nil {
-		s.data.AutoUpdateOff = prev
-		return err
-	}
-	return nil
+	return s.saveOr(undo...)
 }

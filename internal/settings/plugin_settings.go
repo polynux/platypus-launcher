@@ -28,26 +28,10 @@ func (s *Store) SetPluginValues(pluginID string, values map[string]any) error {
 	if pluginID == "" {
 		return errors.New("plugin id is empty")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.PluginSettings[pluginID]
 	if len(values) == 0 {
-		delete(s.data.PluginSettings, pluginID)
-	} else {
-		if s.data.PluginSettings == nil {
-			s.data.PluginSettings = map[string]map[string]any{}
-		}
-		s.data.PluginSettings[pluginID] = maps.Clone(values)
+		return forgetRow(s, &s.data.PluginSettings, pluginID)
 	}
-	if err := s.save(); err != nil {
-		if had {
-			s.data.PluginSettings[pluginID] = prev
-		} else {
-			delete(s.data.PluginSettings, pluginID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.PluginSettings, pluginID, maps.Clone(values))
 }
 
 // PluginGameSettings returns the saved per-game values of a game, if any.
@@ -80,27 +64,11 @@ func (s *Store) SetPluginGameSettings(gameID string, v PluginGameValues) error {
 	if gameID == "" {
 		return errors.New("game id is empty")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.PluginGameSettings[gameID]
 	if len(v.Values) == 0 {
-		delete(s.data.PluginGameSettings, gameID)
-	} else {
-		if s.data.PluginGameSettings == nil {
-			s.data.PluginGameSettings = map[string]PluginGameValues{}
-		}
-		v.Values = maps.Clone(v.Values)
-		s.data.PluginGameSettings[gameID] = v
+		return forgetRow(s, &s.data.PluginGameSettings, gameID)
 	}
-	if err := s.save(); err != nil {
-		if had {
-			s.data.PluginGameSettings[gameID] = prev
-		} else {
-			delete(s.data.PluginGameSettings, gameID)
-		}
-		return err
-	}
-	return nil
+	v.Values = maps.Clone(v.Values)
+	return saveRow(s, &s.data.PluginGameSettings, gameID, v)
 }
 
 // PrunePlugins forgets the settings of the plugins keep rejects, plugin-wide
@@ -108,29 +76,21 @@ func (s *Store) SetPluginGameSettings(gameID string, v PluginGameValues) error {
 func (s *Store) PrunePlugins(keep func(pluginID string) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prevPlugin := maps.Clone(s.data.PluginSettings)
-	prevGames := maps.Clone(s.data.PluginGameSettings)
-	changed := false
+	var undo []func()
 	for id := range s.data.PluginSettings {
 		if !keep(id) {
-			delete(s.data.PluginSettings, id)
-			changed = true
+			undo = append(undo, dropRow(s.data.PluginSettings, id))
 		}
 	}
 	for id, v := range s.data.PluginGameSettings {
 		if !keep(v.Source) {
-			delete(s.data.PluginGameSettings, id)
-			changed = true
+			undo = append(undo, dropRow(s.data.PluginGameSettings, id))
 		}
 	}
-	if !changed {
+	if len(undo) == 0 {
 		return nil
 	}
-	if err := s.save(); err != nil {
-		s.data.PluginSettings, s.data.PluginGameSettings = prevPlugin, prevGames
-		return err
-	}
-	return nil
+	return s.saveOr(undo...)
 }
 
 // PruneGames forgets the per-game values of one plugin's games that are not in
@@ -139,20 +99,14 @@ func (s *Store) PrunePlugins(keep func(pluginID string) bool) error {
 func (s *Store) PruneGames(source string, keep map[string]bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev := maps.Clone(s.data.PluginGameSettings)
-	changed := false
+	var undo []func()
 	for id, v := range s.data.PluginGameSettings {
 		if v.Source == source && !keep[id] {
-			delete(s.data.PluginGameSettings, id)
-			changed = true
+			undo = append(undo, dropRow(s.data.PluginGameSettings, id))
 		}
 	}
-	if !changed {
+	if len(undo) == 0 {
 		return nil
 	}
-	if err := s.save(); err != nil {
-		s.data.PluginGameSettings = prev
-		return err
-	}
-	return nil
+	return s.saveOr(undo...)
 }

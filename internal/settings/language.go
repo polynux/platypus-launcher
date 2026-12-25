@@ -29,13 +29,5 @@ func (s *Store) SetLanguage(lang string) error {
 			fmt.Sprintf("language must be empty (System) or a BCP 47 tag like fr, got %q", lang),
 			map[string]string{"lang": lang})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.Language
-	s.data.Language = lang
-	if err := s.save(); err != nil {
-		s.data.Language = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.Language, lang)
 }

@@ -44,15 +44,7 @@ func (s *Store) BackupsFolder() string {
 func (s *Store) SetBackupsFolder(path string) (string, error) {
 	clean := strings.TrimSpace(path)
 	if clean == "" {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		prev := s.data.BackupsFolder
-		s.data.BackupsFolder = ""
-		if err := s.save(); err != nil {
-			s.data.BackupsFolder = prev
-			return "", err
-		}
-		return "", nil
+		return "", saveField(s, &s.data.BackupsFolder, "")
 	}
 	if clean == "~" || strings.HasPrefix(clean, "~/") {
 		if s.home == "" {
@@ -67,12 +59,7 @@ func (s *Store) SetBackupsFolder(path string) (string, error) {
 	if platform.IsRoot(clean) {
 		return "", apperr.New("settings.folder.isRoot", "the backups folder cannot be the filesystem root", nil)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.BackupsFolder
-	s.data.BackupsFolder = clean
-	if err := s.save(); err != nil {
-		s.data.BackupsFolder = prev
+	if err := saveField(s, &s.data.BackupsFolder, clean); err != nil {
 		return "", err
 	}
 	return clean, nil
@@ -95,15 +82,7 @@ func (s *Store) SetKeepBackups(n int) error {
 			fmt.Sprintf("keep between 1 and %d backups, got %d", MaxKeepBackups, n),
 			map[string]string{"keep": fmt.Sprintf("%d", n)})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.KeepBackups
-	s.data.KeepBackups = n
-	if err := s.save(); err != nil {
-		s.data.KeepBackups = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.KeepBackups, n)
 }
 
 // BackupsMode is the global backups mode (default "destructive").
@@ -129,15 +108,7 @@ func (s *Store) SetBackupsMode(mode string) error {
 	if mode == "" {
 		mode = BackupsDestructive
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.BackupsMode
-	s.data.BackupsMode = mode
-	if err := s.save(); err != nil {
-		s.data.BackupsMode = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.BackupsMode, mode)
 }
 
 // BackupAfterSession says whether a backup runs after each session: on by
@@ -153,16 +124,7 @@ func (s *Store) BackupAfterSession() bool {
 
 // SetBackupAfterSession saves the after-session switch.
 func (s *Store) SetBackupAfterSession(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.BackupAfterSession
-	v := on
-	s.data.BackupAfterSession = &v
-	if err := s.save(); err != nil {
-		s.data.BackupAfterSession = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.BackupAfterSession, &on)
 }
 
 // GameSaveBackup is one game's backup override: "" follows the global mode,
@@ -184,31 +146,10 @@ func (s *Store) SetGameSaveBackup(gameID, mode string) error {
 	if gameID == "" {
 		return apperr.New("settings.game.missing", "game id is empty", nil)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.GameSaveBackup[gameID]
-	if s.data.GameSaveBackup == nil && mode != "" {
-		s.data.GameSaveBackup = map[string]string{}
-	}
 	if mode == "" {
-		if s.data.GameSaveBackup != nil {
-			delete(s.data.GameSaveBackup, gameID)
-		}
-	} else {
-		s.data.GameSaveBackup[gameID] = mode
+		return forgetRow(s, &s.data.GameSaveBackup, gameID)
 	}
-	if err := s.save(); err != nil {
-		if s.data.GameSaveBackup == nil {
-			s.data.GameSaveBackup = map[string]string{}
-		}
-		if had {
-			s.data.GameSaveBackup[gameID] = prev
-		} else {
-			delete(s.data.GameSaveBackup, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.GameSaveBackup, gameID, mode)
 }
 
 // GameSavePaths are the user-set save paths of one game (per-game override).
@@ -231,31 +172,10 @@ func (s *Store) SetGameSavePaths(gameID string, paths []string) error {
 		}
 		cleaned = append(cleaned, p)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.GameSavePaths[gameID]
-	if s.data.GameSavePaths == nil && len(cleaned) > 0 {
-		s.data.GameSavePaths = map[string][]string{}
-	}
 	if len(cleaned) == 0 {
-		if s.data.GameSavePaths != nil {
-			delete(s.data.GameSavePaths, gameID)
-		}
-	} else {
-		s.data.GameSavePaths[gameID] = cleaned
+		return forgetRow(s, &s.data.GameSavePaths, gameID)
 	}
-	if err := s.save(); err != nil {
-		if s.data.GameSavePaths == nil {
-			s.data.GameSavePaths = map[string][]string{}
-		}
-		if had {
-			s.data.GameSavePaths[gameID] = prev
-		} else {
-			delete(s.data.GameSavePaths, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.GameSavePaths, gameID, cleaned)
 }
 
 // ResolvedBackupsDir is the backups folder in use: the user's choice or the default.

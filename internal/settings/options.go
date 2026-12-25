@@ -21,24 +21,8 @@ func (s *Store) SetOptions(gameID string, options types.InstallOptions) error {
 	if gameID == "" {
 		return errors.New("game id is empty")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.data.InstallOptions == nil {
-		s.data.InstallOptions = map[string]types.InstallOptions{}
-	}
-	prev, had := s.data.InstallOptions[gameID]
 	if options = types.NormalizeChoices(options); options == nil {
-		delete(s.data.InstallOptions, gameID)
-	} else {
-		s.data.InstallOptions[gameID] = options
+		return forgetRow(s, &s.data.InstallOptions, gameID)
 	}
-	if err := s.save(); err != nil {
-		if had {
-			s.data.InstallOptions[gameID] = prev
-		} else {
-			delete(s.data.InstallOptions, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.InstallOptions, gameID, options)
 }
