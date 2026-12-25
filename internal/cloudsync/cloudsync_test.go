@@ -408,8 +408,49 @@ func TestAPluginCannotSetAReason(t *testing.T) {
 func TestAnUnknownStateIsAnError(t *testing.T) {
 	r := newRig(t, fakeSettings{})
 	r.be.answer("cloud.status", map[string]any{"state": "wobbly"})
-	if d := r.o.BeforeLaunch(context.Background(), game, cctx, false); d.Proceed || d.Prompt != types.CloudPromptOffline {
+	d := r.o.BeforeLaunch(context.Background(), game, cctx, false)
+	if d.Proceed || d.Prompt != types.CloudPromptOffline || d.Reason != types.CloudReasonCheckFailed || !strings.Contains(d.Detail, "wobbly") {
 		t.Fatalf("%+v", d)
+	}
+}
+
+// Each way a sync can fail says what failed, not just that something did.
+func TestAFailureNamesTheStepThatFailed(t *testing.T) {
+	boom := func(context.Context, map[string]any) (any, error) { return nil, errors.New("boom") }
+	pull := status(types.CloudStatePending, types.CloudCounts{Download: 1})
+	push := status(types.CloudStatePending, types.CloudCounts{Upload: 1})
+	n := 0
+	changing := func(context.Context, map[string]any) (any, error) {
+		n++
+		return status(types.CloudStatePending, types.CloudCounts{Upload: 1}, func(s *types.CloudStatus) { s.Stamp = string(rune('a' + n)) }), nil
+	}
+	for _, c := range []struct {
+		name   string
+		setup  func(*fakeBackend)
+		before bool
+		want   types.CloudReason
+	}{
+		{"check before", func(b *fakeBackend) { b.handlers["cloud.status"] = boom }, true, types.CloudReasonCheckFailed},
+		{"pull", func(b *fakeBackend) { b.answer("cloud.status", pull); b.handlers["cloud.pull"] = boom }, true, types.CloudReasonPullFailed},
+		{"check after", func(b *fakeBackend) { b.handlers["cloud.status"] = boom }, false, types.CloudReasonCheckFailed},
+		{"files", func(b *fakeBackend) { b.handlers["cloud.status"] = changing }, false, types.CloudReasonFilesChanging},
+		{"push", func(b *fakeBackend) { b.answer("cloud.status", push); b.handlers["cloud.push"] = boom }, false, types.CloudReasonUploadFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, fakeSettings{})
+			c.setup(r.be)
+			if c.before {
+				if d := r.o.BeforeLaunch(context.Background(), game, cctx, false); d.Reason != c.want {
+					t.Fatalf("%+v", d)
+				}
+				return
+			}
+			r.o.Exited(game.ID, r.o.Launching(game, cctx), false)
+			r.o.Wait()
+			if ev := r.ev.find(types.CloudEvFailed); ev == nil || ev.Reason != c.want {
+				t.Fatalf("%+v", ev)
+			}
+		})
 	}
 }
 

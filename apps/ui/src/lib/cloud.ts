@@ -105,8 +105,9 @@ export function cloudText(e: { reason?: string; detail?: string; message?: strin
   switch (e.reason as CloudReason | undefined) {
     case 'busy': return i18n.t('cloud:reason.busy');
     case 'canceled': return i18n.t('cloud:reason.canceled');
-    // The detail is a developer string here and for upload-failed.
+    // The detail is a developer string here and for the other failures.
     case 'check-failed': return i18n.t('cloud:reason.checkFailed');
+    case 'pull-failed': return i18n.t('cloud:reason.pullFailed');
     case 'unreachable': return e.detail || i18n.t('cloud:reason.unreachable');
     case 'client-running': return i18n.t('cloud:reason.clientRunning', { client });
     case 'client-syncs': return i18n.t('cloud:reason.clientSyncs', { client });
@@ -138,7 +139,7 @@ export function cloudNotice(e: CloudEvent, title: string): CloudNotice | null {
     case 'failed': {
       const why = cloudText(e);
       const msg = e.status?.state === 'conflict' ? i18n.t('cloud:notice.conflictFound', { title }) : i18n.t('cloud:notice.uploadFailed', { title, why });
-      return { toast: { msg, kind: 'err' }, activity: { detail: i18n.t('cloud:notice.failedDetail', { title }), meta: plainError(e.reason === 'upload-failed' ? e.detail : why, i18n.t('cloud:notice.openGame')) } };
+      return { toast: { msg, kind: 'err' }, activity: { detail: i18n.t('cloud:notice.failedDetail', { title }), meta: plainError(why, i18n.t('cloud:notice.openGame')) } };
     }
     case 'skipped': {
       const why = cloudText(e);

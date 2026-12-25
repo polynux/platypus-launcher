@@ -253,12 +253,12 @@ export type CloudSettings = gen.CloudSettings;
 
 export type CloudPrompt = 'conflict' | 'offline' | 'client-running';
 
-/** The "cloud" core event. */
 /** The core's types.CloudReason. */
 export type CloudReason =
-  | 'busy' | 'canceled' | 'check-failed' | 'unreachable'
+  | 'busy' | 'canceled' | 'check-failed' | 'pull-failed' | 'unreachable'
   | 'client-running' | 'client-syncs' | 'not-uploaded' | 'files-changing' | 'upload-failed';
 
+/** The "cloud" core event. */
 export interface CloudEvent {
   game_id: string;
   kind: 'progress' | 'status' | 'prompt' | 'pushed' | 'skipped' | 'failed' | 'canceled';

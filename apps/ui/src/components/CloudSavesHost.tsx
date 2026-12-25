@@ -108,7 +108,7 @@ export function CloudSavesHost({
   }
 
   if (pending.kind === 'client-running') {
-    const name = pending.client || 'the store client';
+    const name = pending.client || t('cloud:reason.someClient');
     return (
       <Modal label={t('cloud:host.clientLabel')} onClose={close}>
         <div className="-m-7">

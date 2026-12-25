@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Play, RefreshCw, X } from 'lucide-react';
+import { Play, RefreshCw } from 'lucide-react';
 import type { CloudInfo, CloudMode, Game, StorePlugin } from '../types';
 import { Badge } from './ds/badge';
 import { Button } from './ds/button';
@@ -10,7 +10,7 @@ import { CapabilitySurface } from '../lib/capabilities';
 import { LauncherApi, onCloud, onSession } from '../effect/runtime';
 import { agoLabel, asCloudMode, cloudText, describeCounts, modeHelp, modeName, stateChip } from '../lib/cloud';
 import { CloudConflictDialog } from './CloudSavesConflict';
-import { useCloudProgress } from './CloudSyncProgress';
+import { CloudSyncProgress, useCloudProgress } from './CloudSyncProgress';
 import { ErrorNotice, RawDetails } from './ErrorNotice';
 import { MonoLabel, Panel, SegRow, cx } from './ui';
 import { coreErrMsg } from '../lib/coreError';
@@ -101,12 +101,8 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
     Effect.runPromise(LauncherApi.launchGameViaClient(game)).catch((e) => setError(coreErrMsg(e)));
   };
 
-  const cancel = () => {
-    Effect.runPromise(LauncherApi.cancelCloudSync(game.id)).catch((e) => setError(coreErrMsg(e)));
-  };
-
   const st = info?.status ?? null;
-  const busy = checking || !!progress || !!info?.busy;
+  const syncing = !!progress || !!info?.busy;
   const chip = st ? stateChip(st.state) : null;
   const client = st?.client?.running ? st.client : null;
   const when = st?.checkedAt ? agoLabel(st.checkedAt) : '';
@@ -155,28 +151,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
         </div>
       )}
 
-      {busy && (
-        <div className="mt-3" role="status">
-          <div className="flex items-center justify-between gap-3 font-mono text-micro uppercase tracking-wider text-amber-200">
-            <span className="flex items-center gap-2">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              {progress?.phase ?? (info?.busy ? info.busy : 'checking')}
-              {progress && progress.total > 0 ? ` · ${progress.done}/${progress.total}` : ''}
-            </span>
-            {!checking && (
-              <Button variant="ghost" size="none" className="rounded p-0.5" aria-label={t('cloud:panel.cancelSync')} onClick={cancel}>
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </div>
-          <div className="mt-2 h-1.5 rounded-full bg-white/15" role="progressbar" aria-valuemin={0} aria-valuemax={progress?.total || undefined} aria-valuenow={progress?.done}>
-            <div
-              className={cx('h-full rounded-full bg-amber-300 transition-[width]', !progress?.total && 'animate-pulse')}
-              style={{ width: progress?.total ? `${Math.round((progress.done / progress.total) * 100)}%` : '100%' }}
-            />
-          </div>
-        </div>
-      )}
+      {syncing && <CloudSyncProgress gameId={game.id} progress={progress} onRefresh={refresh} onError={setError} className="mt-3" />}
 
       {/* The same reason as the note above is not repeated as an error. */}
       {error && error !== info?.skipped && (
@@ -184,7 +159,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button variant="neutral" size="sm" onClick={() => void check()} disabled={checking || !!progress}>
+        <Button variant="neutral" size="sm" onClick={() => void check()} disabled={checking || syncing}>
           <RefreshCw className={cx('h-3.5 w-3.5', checking && 'animate-spin')} /> {t('cloud:panel.check')}
         </Button>
         {st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0 && (

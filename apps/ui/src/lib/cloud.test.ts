@@ -47,13 +47,14 @@ describe('cloudNotice', () => {
   it('says every sentence of its own in French, whatever the core wrote', async () => {
     await i18n.changeLanguage('fr');
     try {
-      const reasons = ['busy', 'canceled', 'check-failed', 'unreachable', 'client-running', 'client-syncs', 'not-uploaded', 'files-changing', 'upload-failed'] as const;
+      const reasons = ['busy', 'canceled', 'check-failed', 'pull-failed', 'unreachable', 'client-running', 'client-syncs', 'not-uploaded', 'files-changing', 'upload-failed'] as const;
       for (const reason of reasons) {
         const said = cloudText({ reason, message: 'ENGLISH', client: 'Steam' });
         expect(said, reason).not.toMatch(/ENGLISH|cloud:|\{\{/);
         expect(said, reason).toMatch(/[.]$/);
       }
-      expect(cloudText({ reason: 'upload-failed', detail: 'ENGLISH' })).not.toMatch(/ENGLISH/);
+      const failed = cloudNotice(ev({ kind: 'failed', reason: 'upload-failed', detail: 'ENGLISH' }), 't');
+      expect(JSON.stringify(failed)).not.toMatch(/ENGLISH/);
       expect(cloudText({ message: 'mots du plugin' })).toBe('mots du plugin');
       expect(cloudNotice(ev({ kind: 'pushed', message: 'ENGLISH', done: 1 }), 't')?.toast?.msg).toBe('1 fichier de sauvegarde envoyé · t');
     } finally {

@@ -151,6 +151,7 @@ const (
 	CloudReasonBusy          CloudReason = "busy"           // a sync still holds the game's saves
 	CloudReasonCanceled      CloudReason = "canceled"       // the user canceled the sync before a launch
 	CloudReasonCheckFailed   CloudReason = "check-failed"   // the store gave no usable answer
+	CloudReasonPullFailed    CloudReason = "pull-failed"    // the download before a launch ended in an error
 	CloudReasonUnreachable   CloudReason = "unreachable"    // the store says it is offline or failing
 	CloudReasonClientRunning CloudReason = "client-running" // the store's client would write the same saves
 	CloudReasonClientSyncs   CloudReason = "client-syncs"   // the running client uploads the saves itself
@@ -166,8 +167,8 @@ type CloudEvent struct {
 	Prompt  string      `json:"prompt,omitempty"`
 	Message string      `json:"message,omitempty"`
 	Reason  CloudReason `json:"reason,omitempty"`
-	// Detail is what the plugin said about the Reason, or for upload-failed the
-	// raw error.
+	// Detail is what the plugin said about the Reason, or the raw error behind it
+	// (check-failed, upload-failed), which is not for the user.
 	Detail string       `json:"detail,omitempty"`
 	Status *CloudStatus `json:"status,omitempty"`
 	JobID  string       `json:"job_id,omitempty"`
@@ -187,7 +188,9 @@ func (s *CloudStatus) Normalize() {
 	switch s.State {
 	case CloudStateSynced, CloudStatePending, CloudStateConflict, CloudStateUnsupported, CloudStateOffline, CloudStateError:
 	default:
+		// Not the plugin's words, and nothing a user can act on.
 		s.Message = "The plugin reported an unknown cloud state " + quoteState(s.State) + "."
+		s.Reason, s.Detail = CloudReasonCheckFailed, s.Message
 		s.State = CloudStateError
 	}
 	c := &s.Counts

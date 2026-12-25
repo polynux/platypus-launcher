@@ -99,7 +99,7 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 		if sctx.Err() != nil || !c.o.Online() {
 			return unchecked
 		}
-		return c.failed(g, mode, err, nil)
+		return c.failed(g, mode, types.CloudReasonCheckFailed, "Cloud saves couldn't be checked right now.", err, nil)
 	}
 	if cl := st.Client; cl != nil && cl.Running {
 		return c.clientRunning(g, st)
@@ -126,7 +126,7 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 			return c.busy() // in every mode: the plugin may still be writing
 		}
 		if err != nil {
-			return c.failed(g, mode, err, &st)
+			return c.failed(g, mode, types.CloudReasonPullFailed, "This game's cloud saves couldn't be downloaded.", err, &st)
 		}
 		st = pulled
 		if cl := st.Client; cl != nil && cl.Running {
@@ -160,13 +160,12 @@ func (c *Orchestrator) canceled(g Game, st *types.CloudStatus) Decision {
 }
 
 // failed handles a request that ended in an error: the same as an unreachable store.
-func (c *Orchestrator) failed(g Game, mode string, err error, st *types.CloudStatus) Decision {
-	msg := "Cloud saves couldn't be checked right now."
+func (c *Orchestrator) failed(g Game, mode string, reason types.CloudReason, msg string, err error, st *types.CloudStatus) Decision {
 	if st == nil {
 		st = &types.CloudStatus{State: types.CloudStateError, CheckedAt: time.Now().Unix()}
 	}
-	st.Message, st.Reason, st.Detail = msg, types.CloudReasonCheckFailed, err.Error()
-	return c.goOnOrAsk(g, mode, Decision{Reason: st.Reason, Message: msg, Status: st})
+	st.Message, st.Reason, st.Detail = msg, reason, err.Error()
+	return c.goOnOrAsk(g, mode, Decision{Reason: reason, Message: msg, Status: st})
 }
 
 func (c *Orchestrator) unreachable(g Game, mode string, st types.CloudStatus) Decision {
@@ -174,7 +173,17 @@ func (c *Orchestrator) unreachable(g Game, mode string, st types.CloudStatus) De
 	if msg == "" {
 		msg = "Cloud saves couldn't be reached."
 	}
-	return c.goOnOrAsk(g, mode, Decision{Reason: types.CloudReasonUnreachable, Detail: st.Message, Message: msg, Status: &st})
+	reason, detail := unreachableReason(st)
+	return c.goOnOrAsk(g, mode, Decision{Reason: reason, Detail: detail, Message: msg, Status: &st})
+}
+
+// unreachableReason is why an offline or failing status can't be used: the
+// reason Platypus gave it, else the plugin's own words.
+func unreachableReason(st types.CloudStatus) (types.CloudReason, string) {
+	if st.Reason != "" {
+		return st.Reason, st.Detail
+	}
+	return types.CloudReasonUnreachable, st.Message
 }
 
 // goOnOrAsk settles a launch without synced saves: `ask` asks every time;
@@ -347,14 +356,14 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvFailed, Reason: reason, Detail: detail,
 			Message: fmt.Sprintf("%s's saves weren't uploaded: %s", g.Title, why)})
 	}
-	failErr := func(err error) {
+	failErr := func(reason types.CloudReason, err error) {
 		switch {
 		case errors.Is(err, ErrCanceled) || c.ctx.Err() != nil:
 			c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvCanceled, Message: "Cloud sync canceled."})
 		case errors.Is(err, errUnsettled):
 			fail(types.CloudReasonFilesChanging, "", err.Error())
 		default:
-			fail(types.CloudReasonUploadFailed, err.Error(), err.Error())
+			fail(reason, err.Error(), err.Error())
 		}
 	}
 	unreachable := func(st types.CloudStatus) {
@@ -362,7 +371,8 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		if why == "" {
 			why = "the store couldn't be reached"
 		}
-		fail(types.CloudReasonUnreachable, st.Message, why)
+		reason, detail := unreachableReason(st)
+		fail(reason, detail, why)
 	}
 
 	st, err := c.stable(jctx, g, cc)
@@ -370,12 +380,12 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		if c.jobCanceled(j) || errors.Is(err, context.Canceled) {
 			err = ErrCanceled
 		}
-		failErr(err)
+		failErr(types.CloudReasonCheckFailed, err)
 		return
 	}
 	if c.jobCanceled(j) {
 		// Canceled by a launch that is taking over the game: the push stays owed.
-		failErr(ErrCanceled)
+		failErr("", ErrCanceled)
 		return
 	}
 	if cl := st.Client; cl != nil && cl.Running {
@@ -412,7 +422,7 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		if !errors.Is(err, ErrCanceled) {
 			c.renewJobID(g.ID, j.id) // it failed outright: a retry is a new job
 		}
-		failErr(err)
+		failErr(types.CloudReasonUploadFailed, err)
 		return
 	}
 	switch res.State {
