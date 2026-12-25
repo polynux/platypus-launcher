@@ -54,13 +54,15 @@ it('shows a launch as pending until the core answers, and ignores a second press
   expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
 });
 
-it('counts a crash as a session, but not a launch that never started the game', async () => {
+it('counts a crash as a session, but not a launch that failed or was stopped before the game ran', async () => {
   window.location.hash = '#/game/alpha';
   render(<App />);
   await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
   const session = (state: string) => act(() => h.sessions.forEach((cb) => cb({ game_id: 'alpha', state, message: 'x' })));
   session('starting');
   session('failed');
+  session('starting');
+  session('stopped');
   expect(screen.getByRole('tab', { name: /Activity.*0/ })).toBeInTheDocument();
   session('running');
   session('failed');

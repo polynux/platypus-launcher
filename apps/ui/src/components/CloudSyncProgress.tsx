@@ -16,19 +16,22 @@ export function useCloudProgress(gameId: string): CloudProgress | null {
   useEffect(() => {
     let job: string | undefined;
     let canceled: string | undefined;
-    return onCloud((e) => {
+    const off = onCloud((e) => {
       if (e.game_id !== gameId) return;
       if (e.kind !== 'progress') {
         // Every other kind of event ends the sync, but a plugin slow to stop
-        // still reports on the job that was canceled.
+        // still reports on the download that was canceled. (A canceled upload
+        // stays owed and comes back under the same id.)
         if (e.kind === 'canceled') canceled = job;
         setLast(null);
         return;
       }
       job = e.job_id;
-      if (job && job === canceled) return;
+      if (job && job === canceled && e.phase !== 'upload') return;
       setLast({ gameId, progress: { phase: e.phase, done: e.done ?? 0, total: e.total ?? 0 } });
     });
+    // The end of this sync goes unseen while another game is on the page.
+    return () => { off(); setLast(null); };
   }, [gameId]);
   // Another game's sync never shows, not even for the first frame after a switch.
   return last?.gameId === gameId ? last.progress : null;

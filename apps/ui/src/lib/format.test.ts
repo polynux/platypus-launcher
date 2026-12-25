@@ -86,6 +86,8 @@ describe('dates and times', () => {
     expect(formatRelativeAge(now - 5 * 60_000, now)).toBe('5 min ago');
     expect(formatRelativeAge(now - 3 * 3_600_000, now)).toBe('3 h ago');
     expect(formatRelativeAge(now - 2 * 86_400_000, now)).toBe('2 days ago');
+    expect(formatRelativeAge(now - (59 * 60 + 40) * 1000, now)).toBe('1 h ago');
+    expect(formatRelativeAge(now - (23 * 60 + 40) * 60_000, now)).toBe('yesterday');
     await i18n.changeLanguage('fr');
     try {
       expect(formatRelativeAge(now - 10_000, now)).toBe('à l’instant');

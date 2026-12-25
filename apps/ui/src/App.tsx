@@ -621,7 +621,7 @@ export function AppContent() {
           notify(t('errors:gameFailed', { title, error: e.message ?? t('errors:launchFailedText') }), 'err');
           log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionFailed', { title }), meta: e.message?.slice(0, 80), ...(started && { session: { phase: 'failed', minutes } }) });
         } else {
-          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStopped', { title }), meta: started ? t('activity:log.sessionMinutes', { count: minutes }) : undefined, session: { phase: 'ended', minutes } });
+          log({ type: 'session', game: e.game_id, detail: t('activity:log.sessionStopped', { title }), meta: started ? t('activity:log.sessionMinutes', { count: minutes }) : undefined, ...(started && { session: { phase: 'ended', minutes } }) });
         }
       }),
     [log, notify, isListDetail, t]

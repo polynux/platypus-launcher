@@ -320,6 +320,10 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     expect(screen.queryByText(/Downloading saves/)).toBeNull();
     emitCloud(g.id, { kind: 'progress', job_id: 'j2', phase: 'upload', done: 0, total: 1 });
     expect(screen.getByRole('status')).toHaveTextContent(/^Uploading saves$/);
+    // A canceled upload stays owed, and comes back under the same job id.
+    emitCloud(g.id, { kind: 'canceled' });
+    emitCloud(g.id, { kind: 'progress', job_id: 'j2', phase: 'upload', done: 0, total: 1 });
+    expect(screen.getByRole('status')).toHaveTextContent(/^Uploading saves$/);
   });
 
   it('shows the running sync in the strip and the Saves tab even with a known conflict', async () => {
@@ -344,6 +348,11 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     rerender(<Probe id="b" />);
     expect(seen).toContain('a:3');
     expect(seen).not.toContain('b:3');
+    // It ended while another game was on the page: coming back shows nothing.
+    emitCloud('a', { kind: 'status' });
+    seen.length = 0;
+    rerender(<Probe id="a" />);
+    expect(seen).not.toContain('a:3');
   });
 
   it('drops the sync line when the core frees the game after its last event', async () => {

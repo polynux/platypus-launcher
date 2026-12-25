@@ -88,12 +88,14 @@ export function formatClock(ms: number, locale: string = currentLocale()): strin
 
 /** How long ago (epoch ms): "just now", "5 min ago", "yesterday", "2 mo ago" in English. */
 export function formatRelativeAge(ts: number, now: number = Date.now()): string {
-  const m = Math.max(0, now - ts) / 60e3;
-  if (m < 1) return i18n.t('game:timeAgo.justNow');
-  if (m < 60) return i18n.t('game:timeAgo.minutes', { count: Math.round(m) });
-  const h = m / 60;
-  if (h < 24) return i18n.t('game:timeAgo.hours', { count: Math.round(h) });
-  const d = h / 24;
+  const ms = Math.max(0, now - ts);
+  if (ms < 60e3) return i18n.t('game:timeAgo.justNow');
+  // Rounded before the limits: 59 min 40 s is "1 h", not "60 min".
+  const m = Math.round(ms / 60e3);
+  if (m < 60) return i18n.t('game:timeAgo.minutes', { count: m });
+  const h = Math.round(ms / 3600e3);
+  if (h < 24) return i18n.t('game:timeAgo.hours', { count: h });
+  const d = ms / 86400e3;
   if (d < 2) return i18n.t('game:timeAgo.yesterday');
   if (d < 30) return i18n.t('game:timeAgo.days', { count: Math.round(d) });
   if (d < 365) return i18n.t('game:timeAgo.months', { count: Math.round(d / 30) });
