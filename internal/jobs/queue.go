@@ -552,15 +552,15 @@ func (q *Queue) Wake() {
 	q.signal()
 }
 
-// WhileIdle runs claim if source has no job queued or running, and says
-// whether it did. None is queued or starts before claim returns, so a job
-// either stops the claim or meets what it took (SetWaits). claim must not
-// call the queue.
+// WhileIdle runs claim if source has no job running, and says whether it did.
+// None starts before claim returns, so a job either stops the claim or meets
+// what it took (SetWaits); a queued one waits behind it. claim must not call
+// the queue.
 func (q *Queue) WhileIdle(source string, claim func()) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, j := range q.jobs {
-		if j.Source == source && (j.State == StateQueued || j.State == StateRunning) {
+		if j.Source == source && j.State == StateRunning {
 			return false
 		}
 	}

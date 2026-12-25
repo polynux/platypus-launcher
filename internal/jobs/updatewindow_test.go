@@ -204,8 +204,9 @@ func TestAutoUpdateWaitsForRunningGame(t *testing.T) {
 	}
 }
 
-// A claim on a source and a job of it never cross: the claim finds the job,
-// or the job waits for what was claimed, while other sources' jobs run.
+// A claim on a source and a running job of it never cross: the claim finds the
+// job running, or the job waits for what was claimed, while other sources'
+// jobs run. A job that is only queued doesn't stop a claim: it waits too.
 func TestWhileIdle(t *testing.T) {
 	q, _ := newQueue(t, &fakeBackend{})
 	dir := filepath.Join(t.TempDir(), "Games")
@@ -233,14 +234,13 @@ func TestWhileIdle(t *testing.T) {
 	if got := q.List()[0]; got.ID != j.ID || got.State != StateQueued {
 		t.Fatalf("job of the claimed source = %+v, want it waiting", got)
 	}
-	never := func() { t.Error("a source with a job was claimed") }
-	if q.WhileIdle("echo", never) {
-		t.Fatal("claimed beside a queued job")
+	if !q.WhileIdle("echo", func() {}) {
+		t.Fatal("a queued job stopped the claim")
 	}
 	taken.Store(false)
 	q.Wake()
 	waitState(t, q, j.ID, StateRunning)
-	if q.WhileIdle("echo", never) {
+	if q.WhileIdle("echo", func() { t.Error("a source with a running job was claimed") }) {
 		t.Fatal("claimed beside a running job")
 	}
 }

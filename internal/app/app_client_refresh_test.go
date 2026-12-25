@@ -20,6 +20,7 @@ import (
 	"platypus/internal/jobs"
 	"platypus/internal/netstate"
 	"platypus/internal/plugins"
+	"platypus/internal/settings"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -527,6 +528,38 @@ func TestRefreshNotNowFreesTheCard(t *testing.T) {
 	e.quiet(t, 2, "after a not now")
 	if len(seen) != 0 {
 		t.Fatalf("%d more client events after a not now", len(seen))
+	}
+}
+
+// A job that is only queued doesn't keep the library from being read, however
+// long it stays there: it waits for the refresh and starts after it.
+func TestRefreshBesideAQueuedJob(t *testing.T) {
+	t.Setenv("ECHO_CLIENT_RUN_SLEEP", "0")
+	e := newRefreshEnv(t, wineClientRefreshManifest, map[string]string{"ECHO_CLIENT_RUN": "1"})
+	e.readAgo(t, time.Hour)
+	e.endWith(t, "wait")
+	at := func(d time.Duration) string { return time.Now().Add(d).Format("15:04") }
+	e.a.jobs.SetUpdateWindow(settings.UpdateWindow{Enabled: true, Start: at(2 * time.Hour), End: at(3 * time.Hour)})
+	game := tinyInstallGame()
+	j, err := e.a.jobs.AddAuto("echo", game.ID, game.StoreAppID, game.Title, filepath.Join(t.TempDir(), "tiny"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.RefreshClientLibrary("echo"); err != nil {
+		t.Fatalf("RefreshClientLibrary beside a queued job: %v", err)
+	}
+	e.refreshing(t)
+	e.a.jobs.SetUpdateWindow(settings.UpdateWindow{}) // its turn has come
+	time.Sleep(400 * time.Millisecond)
+	if got := jobNow(e.fixturesEnv, j.ID); got.State != jobs.StateQueued {
+		t.Fatalf("job during the refresh = %s %q, want it waiting", got.State, got.Error)
+	}
+	e.endWith(t, "")
+	if got := e.waitJob(t, j.ID, jobs.StateDone); got.Starts != 1 {
+		t.Fatalf("the job started %d times, want once", got.Starts)
+	}
+	if st := e.state(t); st.Refresh != nil || e.specs(t) != 1 {
+		t.Fatalf("after the refresh: %+v, %d runs; want the one that worked", st.Refresh, e.specs(t))
 	}
 }
 

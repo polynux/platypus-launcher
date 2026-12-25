@@ -1975,12 +1975,12 @@ job.failed          { jobId, error, code? }    plugin -> core
   says that the client read the list since (for a launch, say), which also
   drops the failure. It also waits, for the next time the library is listed,
   while the machine is offline or any game runs.
-- **Holds.** No run starts while the plugin has a queued or running job, a
-  game session, a client command or its client open; the user's request is
-  refused with the reason. During the run, the plugin's jobs wait in the queue
-  and start once it is over; launches and opening the client are refused, with
-  "try again in a moment". A run is never stopped to make room for any of them:
-  a client killed while it signs in can lose the session the user saved.
+- **Holds.** No run starts while the plugin has a running job, a game session,
+  a client command or its client open; the user's request is refused with the
+  reason. During the run, the plugin's queued jobs wait and start once it is
+  over; launches and opening the client are refused, with "try again in a
+  moment". A run is never stopped to make room for any of them: a client killed
+  while it signs in can lose the session the user saved.
 - **`client.refreshSpec`.** Answers the client command, in the shape of a
   `clientRun`: Platypus validates it the same way and runs it in the client's
   `prefix`, isolated when it says so. Its bridge states carry the `jobId` (see
