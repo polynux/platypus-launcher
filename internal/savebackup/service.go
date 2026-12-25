@@ -344,10 +344,13 @@ func BackupsApplies(st *settings.Store, gameID string) bool {
 	if st == nil {
 		return true
 	}
-	if st.BackupsMode() == settings.BackupsOff {
+	switch st.GameSaveBackup(gameID) {
+	case "on":
+		return true
+	case "off":
 		return false
 	}
-	return st.GameSaveBackup(gameID) != "off"
+	return st.BackupsMode() != settings.BackupsOff
 }
 
 var _ = context.Background
