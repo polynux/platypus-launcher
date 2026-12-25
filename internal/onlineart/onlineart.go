@@ -12,6 +12,7 @@ package onlineart
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -209,25 +210,11 @@ func (c *Client) Search(title string) ([]Candidate, error) {
 	u := c.searchBase() + "/api/storesearch/?" + url.Values{
 		"term": {title}, "l": {c.steamLang()}, "cc": {"US"},
 	}.Encode()
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("steam search returned status %d", resp.StatusCode)
-	}
 	var body struct {
 		Items []searchItem `json:"items"`
 	}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
-	if err := dec.Decode(&body); err != nil {
-		return nil, fmt.Errorf("steam search: %w", err)
+	if err := c.getJSON(u, "steam search", &body); err != nil {
+		return nil, err
 	}
 	out := []Candidate{}
 	for _, it := range body.Items {
@@ -355,19 +342,6 @@ func (c *Client) GetItemAssets(appID int) (StoreAssets, error) {
 	u := c.apiBase() + "/IStoreBrowseService/GetItems/v1/?" + url.Values{
 		"input_json": {string(input)},
 	}.Encode()
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return StoreAssets{}, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return StoreAssets{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return StoreAssets{}, fmt.Errorf("steam GetItems returned status %d", resp.StatusCode)
-	}
 	var body struct {
 		Response struct {
 			StoreItems []struct {
@@ -380,9 +354,8 @@ func (c *Client) GetItemAssets(appID int) (StoreAssets, error) {
 			} `json:"store_items"`
 		} `json:"response"`
 	}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
-	if err := dec.Decode(&body); err != nil {
-		return StoreAssets{}, fmt.Errorf("steam GetItems: %w", err)
+	if err := c.getJSON(u, "steam GetItems", &body); err != nil {
+		return StoreAssets{}, err
 	}
 	if len(body.Response.StoreItems) == 0 {
 		return StoreAssets{}, nil
@@ -493,19 +466,6 @@ func (c *Client) Banner(appID int) ([]byte, error) {
 // the cheap extra of an art apply, never a lookup of its own.
 func (c *Client) AppInfo(appID int) (string, int, error) {
 	u := fmt.Sprintf("%s/api/appdetails?appids=%d&l=%s", c.searchBase(), appID, c.steamLang())
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return "", 0, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("steam appdetails returned status %d", resp.StatusCode)
-	}
 	var body map[string]struct {
 		Success bool `json:"success"`
 		Data    struct {
@@ -515,9 +475,8 @@ func (c *Client) AppInfo(appID int) (string, int, error) {
 			} `json:"release_date"`
 		} `json:"data"`
 	}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
-	if err := dec.Decode(&body); err != nil {
-		return "", 0, fmt.Errorf("steam appdetails: %w", err)
+	if err := c.getJSON(u, "steam appdetails", &body); err != nil {
+		return "", 0, err
 	}
 	for _, e := range body {
 		if !e.Success {
@@ -608,6 +567,34 @@ func gogCatalogFacts(p gogProduct) (dev, pub, genres []string) {
 	return dev, pub, genres
 }
 
+var errNotFound = errors.New("not found")
+
+// getJSON reads a JSON answer into out. what names the request in errors; a
+// 404 is errNotFound.
+func (c *Client) getJSON(u, what string, out any) error {
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", c.userAgent())
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return fmt.Errorf("%s: %w", what, errNotFound)
+	default:
+		return fmt.Errorf("%s returned status %d", what, resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}
+
 // SearchGOG asks the keyless GOG catalog for title and returns up to
 // MaxCandidates hits, in the catalog's order. Cover art is coverVertical,
 // banner art coverHorizontal, logo art logo.
@@ -619,25 +606,11 @@ func (c *Client) SearchGOG(title string) ([]Candidate, error) {
 	u := strings.TrimSuffix(c.gogBase(), "/") + "/v1/catalog?" + url.Values{
 		"limit": {"8"}, "query": {"like:" + title}, "locale": {c.gogLocale()},
 	}.Encode()
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("gog search returned status %d", resp.StatusCode)
-	}
 	var body struct {
 		Products []gogProduct `json:"products"`
 	}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
-	if err := dec.Decode(&body); err != nil {
-		return nil, fmt.Errorf("gog search: %w", err)
+	if err := c.getJSON(u, "gog search", &body); err != nil {
+		return nil, err
 	}
 	out := []Candidate{}
 	for _, p := range body.Products {
@@ -779,25 +752,11 @@ func (c *Client) SearchLutris(title string) ([]Candidate, error) {
 	u := strings.TrimSuffix(c.lutrisBase(), "/") + "/api/games?" + url.Values{
 		"search": {title},
 	}.Encode()
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("lutris search returned status %d", resp.StatusCode)
-	}
 	var body struct {
 		Results []lutrisResult `json:"results"`
 	}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
-	if err := dec.Decode(&body); err != nil {
-		return nil, fmt.Errorf("lutris search: %w", err)
+	if err := c.getJSON(u, "lutris search", &body); err != nil {
+		return nil, err
 	}
 	out := []Candidate{}
 	for _, r := range body.Results {
@@ -921,22 +880,6 @@ func (c *Client) GOGGame(id string) (GOGDetails, error) {
 		return GOGDetails{}, fmt.Errorf("gog product id is empty")
 	}
 	u := strings.TrimSuffix(c.gogInfoBase(), "/") + "/products/" + url.PathEscape(id) + "?expand=description"
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return GOGDetails{}, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return GOGDetails{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return GOGDetails{}, fmt.Errorf("gog has no product %q", id)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return GOGDetails{}, fmt.Errorf("gog product returned status %d", resp.StatusCode)
-	}
 	var body struct {
 		Title       string            `json:"title"`
 		Slug        string            `json:"slug"`
@@ -950,9 +893,12 @@ func (c *Client) GOGGame(id string) (GOGDetails, error) {
 			Full string `json:"full"`
 		} `json:"description"`
 	}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 2<<20))
-	if err := dec.Decode(&body); err != nil {
-		return GOGDetails{}, fmt.Errorf("gog product: %w", err)
+	err := c.getJSON(u, "gog product", &body)
+	if errors.Is(err, errNotFound) {
+		return GOGDetails{}, fmt.Errorf("gog has no product %q", id)
+	}
+	if err != nil {
+		return GOGDetails{}, err
 	}
 	d := GOGDetails{
 		Title: strings.TrimSpace(body.Title), Slug: strings.TrimSpace(body.Slug),
@@ -987,22 +933,6 @@ func (c *Client) LutrisInfo(slug string) (LutrisDetails, error) {
 		return LutrisDetails{}, fmt.Errorf("lutris slug is empty")
 	}
 	u := strings.TrimSuffix(c.lutrisBase(), "/") + "/api/games/" + url.PathEscape(slug)
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return LutrisDetails{}, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return LutrisDetails{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return LutrisDetails{}, fmt.Errorf("lutris has no game %q", slug)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return LutrisDetails{}, fmt.Errorf("lutris game returned status %d", resp.StatusCode)
-	}
 	var body struct {
 		Name        string `json:"name"`
 		Slug        string `json:"slug"`
@@ -1012,9 +942,12 @@ func (c *Client) LutrisInfo(slug string) (LutrisDetails, error) {
 			Name string `json:"name"`
 		} `json:"genres"`
 	}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
-	if err := dec.Decode(&body); err != nil {
-		return LutrisDetails{}, fmt.Errorf("lutris game: %w", err)
+	err := c.getJSON(u, "lutris game", &body)
+	if errors.Is(err, errNotFound) {
+		return LutrisDetails{}, fmt.Errorf("lutris has no game %q", slug)
+	}
+	if err != nil {
+		return LutrisDetails{}, err
 	}
 	d := LutrisDetails{
 		Name: strings.TrimSpace(body.Name), Slug: strings.TrimSpace(body.Slug),

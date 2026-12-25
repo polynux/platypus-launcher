@@ -413,13 +413,30 @@ func (p *layoutParser) skipRest(dec *xml.Decoder) {
 // name, while the core validator still rejects a block in the wrong view.
 // Per-view placement lives in LayoutXSDForView (issue #110).
 func LayoutXSD() string {
+	return layoutXSD("", "<!-- Compatibility schema: the union of every view. For precise\n"+
+		"     per-view checking use layouts/<view>.xsd (LayoutXSDForView). -->\n")
+}
+
+// LayoutXSDForView returns the strict editor schema for one view (issue
+// #110): only its regions, blocks and attribute types. It is plain XSD 1.0
+// so common editors validate it: the VS Code XML extension (LemMinX) and
+// IntelliJ support XSD 1.0 well and XSD 1.1 xs:alternative poorly, so one
+// file per view beats a single file switching types on the view attribute.
+// Files live at internal/themes/layouts/<view>.xsd; layout.xsd stays as the
+// union for compatibility.
+func LayoutXSDForView(view string) string {
+	return layoutXSD(view, fmt.Sprintf("<!-- Strict schema for layouts/%s.xml: only this view's regions and blocks. -->\n", view))
+}
+
+// layoutXSD writes the schema of one view, or of every view together for "".
+func layoutXSD(only, comment string) string {
 	views := map[string]bool{}
 	regions := map[string]bool{}
 	blocks := map[string]bool{}
 	attrs := map[string]types.ThemeCatalogAttr{}
 	for _, entry := range Catalog {
 		view, name, ok := splitBlockEntry(entry.Entry)
-		if !ok {
+		if !ok || only != "" && view != only {
 			continue
 		}
 		switch entry.Kind {
@@ -439,8 +456,7 @@ func LayoutXSD() string {
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
 	b.WriteString("<!-- Generated from the theme catalog: do not edit. Refresh with\n")
 	b.WriteString("     go test ./internal/themes -run TestLayoutXSDCurrent -update. -->\n")
-	b.WriteString("<!-- Compatibility schema: the union of every view. For precise\n")
-	b.WriteString("     per-view checking use layouts/<view>.xsd (LayoutXSDForView). -->\n")
+	b.WriteString(comment)
 	b.WriteString("<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">\n")
 	b.WriteString("  <xs:element name=\"layout\">\n")
 	b.WriteString("    <xs:complexType>\n")
@@ -481,90 +497,8 @@ func LayoutXSD() string {
 	return b.String()
 }
 
-// LayoutXSDForView returns the strict editor schema for one view (issue
-// #110): only its regions, blocks and attribute types. It is plain XSD 1.0
-// so common editors validate it: the VS Code XML extension (LemMinX) and
-// IntelliJ support XSD 1.0 well and XSD 1.1 xs:alternative poorly, so one
-// file per view beats a single file switching types on the view attribute.
-// Files live at internal/themes/layouts/<view>.xsd; layout.xsd stays as the
-// union for compatibility.
-func LayoutXSDForView(view string) string {
-	regions := map[string]bool{}
-	blocks := map[string]bool{}
-	attrs := map[string]types.ThemeCatalogAttr{}
-	for _, entry := range Catalog {
-		v, name, ok := splitBlockEntry(entry.Entry)
-		if !ok || v != view {
-			continue
-		}
-		switch entry.Kind {
-		case "region":
-			regions[name] = true
-		case "block":
-			blocks[name] = true
-			for _, a := range blockAttrs(entry) {
-				if _, exists := attrs[a.Name]; !exists {
-					attrs[a.Name] = a
-				}
-			}
-		}
-	}
-	var b strings.Builder
-	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-	b.WriteString("<!-- Generated from the theme catalog: do not edit. Refresh with\n")
-	b.WriteString("     go test ./internal/themes -run TestLayoutXSDCurrent -update. -->\n")
-	fmt.Fprintf(&b, "<!-- Strict schema for layouts/%s.xml: only this view's regions and blocks. -->\n", view)
-	b.WriteString("<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">\n")
-	b.WriteString("  <xs:element name=\"layout\">\n")
-	b.WriteString("    <xs:complexType>\n")
-	b.WriteString("      <xs:sequence>\n")
-	b.WriteString("        <xs:element name=\"region\" maxOccurs=\"unbounded\">\n")
-	b.WriteString("          <xs:complexType>\n")
-	b.WriteString("            <xs:choice maxOccurs=\"unbounded\">\n")
-	b.WriteString("              <xs:element name=\"block\" type=\"blockType\" />\n")
-	b.WriteString("              <xs:element name=\"row\">\n")
-	b.WriteString("                <xs:complexType>\n")
-	b.WriteString("                  <xs:sequence>\n")
-	b.WriteString("                    <xs:element name=\"block\" type=\"blockType\" maxOccurs=\"unbounded\" />\n")
-	b.WriteString("                  </xs:sequence>\n")
-	b.WriteString("                </xs:complexType>\n")
-	b.WriteString("              </xs:element>\n")
-	b.WriteString("            </xs:choice>\n")
-	b.WriteString("            <xs:attribute name=\"name\" use=\"required\">\n")
-	xsdEnum(&b, regions, 14)
-	b.WriteString("            </xs:attribute>\n")
-	b.WriteString("          </xs:complexType>\n")
-	b.WriteString("        </xs:element>\n")
-	b.WriteString("      </xs:sequence>\n")
-	fmt.Fprintf(&b, "      <xs:attribute name=\"view\" use=\"required\">\n        <xs:simpleType>\n          <xs:restriction base=\"xs:string\">\n            <xs:enumeration value=\"%s\" />\n          </xs:restriction>\n        </xs:simpleType>\n      </xs:attribute>\n", view)
-	b.WriteString("      <xs:attribute name=\"catalog\" type=\"xs:string\" />\n")
-	b.WriteString("    </xs:complexType>\n")
-	b.WriteString("  </xs:element>\n")
-	b.WriteString("  <xs:complexType name=\"blockType\">\n")
-	b.WriteString("    <xs:attribute name=\"name\" use=\"required\">\n")
-	xsdEnum(&b, blocks, 6)
-	b.WriteString("    </xs:attribute>\n")
-	for _, name := range slices.Sorted(maps.Keys(attrs)) {
-		xsdAttr(&b, attrs[name], "    ")
-	}
-	b.WriteString("  </xs:complexType>\n")
-	b.WriteString("</xs:schema>\n")
-	return b.String()
-}
-
 // LayoutXSDViews are the views with a per-view schema file.
-func LayoutXSDViews() []string {
-	views := map[string]bool{}
-	for _, entry := range Catalog {
-		if entry.Kind != "region" {
-			continue
-		}
-		if view, _, ok := splitBlockEntry(entry.Entry); ok {
-			views[view] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(views))
-}
+func LayoutXSDViews() []string { return slices.Sorted(maps.Keys(layoutViews())) }
 
 // xsdAttr writes one block attribute from its catalog type: int becomes an
 // integer restriction with min/max, enum becomes an enumeration.
