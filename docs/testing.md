@@ -141,8 +141,9 @@ Append `{ name, steps: [{ name, run }] }` to `SCENARIOS` in
 `apps/desktop/e2e/scenarios.mjs`. Keep each step to one visible action plus
 one check:
 
-- Prefer words users read: `waitForText`, `clickText`, and the exact-match
-  helpers (`gotoLibrary`, `openGamePage`, `clickHero`) — text matching is
+- Prefer words users read: `waitForText`, `press` (a real mouse click on the
+  control with that name) and the helpers (`gotoLibrary`, `openGamePage`) —
+  `waitForText` is
   case-insensitive because CSS uppercases headings. Use selectors
   (`click`, `type` with `aria-label`) only for inputs, and add a
   `data-testid` only where nothing else is stable.
