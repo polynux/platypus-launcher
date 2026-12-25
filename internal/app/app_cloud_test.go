@@ -262,8 +262,8 @@ func TestOfflineAsksAndLaunchAnywayLaunches(t *testing.T) {
 	t.Parallel()
 	a, ev := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "offline"})
 	g := echoGame(t, a)
-	if _, msg, blocked := a.cloudBeforeLaunch(g, false); !blocked || msg.Message == "" {
-		t.Fatalf("blocked %v %q", blocked, msg.Message)
+	if _, msg, blocked := a.cloudBeforeLaunch(g, false); !blocked || msg.Code != "launch.cloudChoice" {
+		t.Fatalf("blocked %v %+v, want the coded notice", blocked, msg)
 	}
 	if e := ev.find(types.CloudEvPrompt); e == nil || e.Prompt != types.CloudPromptOffline {
 		t.Fatalf("%+v", e)
@@ -300,10 +300,10 @@ func TestTheStoreClientRunningMeansNoSync(t *testing.T) {
 	t.Parallel()
 	a, ev := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "pending", "ECHO_CLOUD_CLIENT": "1"})
 	g := echoGame(t, a)
-	_, _, blocked := a.cloudBeforeLaunch(g, false)
+	_, note, blocked := a.cloudBeforeLaunch(g, false)
 	e := ev.find(types.CloudEvPrompt)
-	if !blocked || e == nil || e.Prompt != types.CloudPromptClient || e.Client != "Echo client" {
-		t.Fatalf("blocked %v, %+v", blocked, e)
+	if !blocked || note.Code != "launch.cloudChoice" || e == nil || e.Prompt != types.CloudPromptClient || e.Client != "Echo client" {
+		t.Fatalf("blocked %v %+v, %+v", blocked, note, e)
 	}
 	if calls := echoCalls(t, a); calls["cloud.pull"]+calls["cloud.push"] != 0 {
 		t.Fatalf("synced while the client runs: %v", calls)

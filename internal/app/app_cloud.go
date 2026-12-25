@@ -240,9 +240,6 @@ func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch
 		if d.Prompt == types.CloudPromptOffline && (ctx.Err() != nil || !a.netOnline()) {
 			return nil, cloudOffline(), false
 		}
-		if d.Message != "" {
-			return nil, types.Notice{Message: d.Message}, true
-		}
 		return nil, types.NewNotice("launch.cloudChoice", "Waiting for your choice about "+game.Title+"'s cloud saves",
 			map[string]string{"title": game.Title}), true
 	}
