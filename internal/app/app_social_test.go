@@ -19,12 +19,13 @@ import (
 // real plugin process.
 func socialEnv(t *testing.T) (*App, *settings.Store) {
 	t.Helper()
-	return socialEnvWith(t, false)
+	return socialEnvWith(t, false, nil)
 }
 
 // socialEnvWith is socialEnv, and with echo-b (the second store, the same
 // program under its own manifest) installed and approved too when withB is set.
-func socialEnvWith(t *testing.T, withB bool) (*App, *settings.Store) {
+// noted, when set, hears each plugin notification once the app has applied it.
+func socialEnvWith(t *testing.T, withB bool, noted func(method string)) (*App, *settings.Store) {
 	t.Helper()
 	root := t.TempDir()
 	st, err := settings.OpenWithHome(filepath.Join(root, "settings.json"), root)
@@ -35,7 +36,12 @@ func socialEnvWith(t *testing.T, withB bool) (*App, *settings.Store) {
 	pluginsDir := filepath.Join(root, "plugins")
 	a.plugins = plugins.NewManager(plugins.Options{
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: st,
-		Home: root, OnNotify: a.pluginNotify,
+		Home: root, OnNotify: func(id, method string, params json.RawMessage) {
+			a.pluginNotify(id, method, params)
+			if noted != nil {
+				noted(method)
+			}
+		},
 	})
 	t.Cleanup(a.plugins.Shutdown)
 	installEchoApp(t, pluginsDir)
