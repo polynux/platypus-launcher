@@ -48,7 +48,7 @@ const emptyDetails = {
 
 const baseProps = {
   runners: [], activity: [], backLabel: 'Library',
-  onBack: () => {}, onPlay: () => {}, onStop: () => {}, onForceStop: () => {},
+  onBack: () => {}, onStop: () => {}, onForceStop: () => {},
   launching: false, tweaks: [], onChangeSettings: () => {}, onSaveSettings: async () => {},
   onJob: () => {}, onJobAction: () => {}, onAllowFolder: () => {}, onNavigate: () => {},
 };

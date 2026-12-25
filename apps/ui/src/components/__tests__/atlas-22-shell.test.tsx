@@ -52,7 +52,6 @@ vi.mock('../../lib/gameTone', async (importOriginal) => {
     ...mod,
     useGameTone: (url?: string | null, active?: boolean) => {
       toneSpy(url, active);
-      return { supported: 'whole', mode: 'off', choice: 'accent', tone: null, setChoice: vi.fn() };
     },
   };
 });

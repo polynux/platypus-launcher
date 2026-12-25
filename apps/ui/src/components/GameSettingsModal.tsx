@@ -135,7 +135,6 @@ export function GameSettingsModal(p: GameSettingsModalProps) {
     <>
       {game.store === 'custom' && <CustomGameYear game={game} onChanged={p.onCustomized} />}
       <GeneralSettings
-        embedded
         game={game}
         runners={p.runners}
         onClose={p.onClose}

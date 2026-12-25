@@ -60,6 +60,14 @@ describe('library list keeps its keys', () => {
         source="all"
         onPlay={onPlay}
         renderStage={(g) => <div data-testid="stage">{g.title}</div>}
+        tierValue="all"
+        onTierChange={() => {}}
+        statusValue="all"
+        onStatusChange={() => {}}
+        lendingValue="all"
+        onLendingChange={() => {}}
+        queryValue=""
+        onQueryChange={() => {}}
       />,
       { wrapper: TooltipProvider },
     );

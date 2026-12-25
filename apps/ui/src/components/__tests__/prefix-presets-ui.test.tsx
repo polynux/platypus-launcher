@@ -41,7 +41,7 @@ vi.mock('../../effect/runtime', () => ({
   onLibraryPartial: () => () => {},
 }));
 
-import { GeneralSettings, SettingsModal } from '../SettingsModal';
+import { SettingsForm } from './settingsForm';
 
 const game = (o: Partial<Game> = {}): Game => ({
   id: 'custom-1', source: 'custom', store: 'custom', store_app_id: 'custom',
@@ -78,7 +78,7 @@ beforeEach(() => {
   api.getGameSettings.mockResolvedValue({});
 });
 
-const open = (g: Game) => render(<SettingsModal game={g} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
+const open = (g: Game) => render(<SettingsForm game={g} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
 const openPresets = () =>
   fireEvent.pointerDown(screen.getByRole('combobox', { name: 'Apply a preset…' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
 
@@ -130,7 +130,7 @@ describe('Applying a preset', () => {
   it('tells the library, whose copy the next save starts from', async () => {
     const onChanged = vi.fn();
     api.getGameSettings.mockResolvedValue({ 'custom-1': { prefix_preset: 'user-1' } });
-    render(<GeneralSettings game={game()} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} onChanged={onChanged} />);
+    render(<SettingsForm game={game()} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} onChanged={onChanged} />);
     openPresets();
     fireEvent.click(await screen.findByRole('option', { name: 'My preset' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply preset' }));

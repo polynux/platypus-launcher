@@ -57,7 +57,7 @@ const plugin = (caps: string[]): StorePlugin =>
   ({ id: 'echo', name: 'Echo', status: 'ready', capabilities: caps, declared: caps, install_folder: '/games' }) as StorePlugin;
 
 const base = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {}, jobs: [],
 };
 

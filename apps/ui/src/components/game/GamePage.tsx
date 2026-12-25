@@ -25,7 +25,6 @@ import { formatHours } from '../../lib/format';
 import { recencyOf, renderRecency } from '../../lib/gameLocale';
 import { LauncherApi } from '../../effect/runtime';
 import { coreErrorDataOf, coreErrMsg } from '../../lib/coreError';
-import { ClientSetupAction } from '../ClientSetupAction';
 import { useVariant, useThemeLayout } from '../../lib/theme';
 import { ThemeLayout } from '../../lib/layout';
 import { BUILTIN_LAYOUTS } from '../../gen/builtinLayouts';
@@ -60,7 +59,6 @@ interface GamePageProps {
   activity: ActivityEvent[];
   backLabel: string;
   onBack: () => void;
-  onPlay: () => void;
   onStop: () => void;
   onForceStop: () => void;
   launching: boolean;

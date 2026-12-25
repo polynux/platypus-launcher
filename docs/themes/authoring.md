@@ -243,7 +243,7 @@ fades between games over 0.6s. Derived text is clamped to stay readable
 read, the theme tokens stand. The switch only shows on a theme that allows
 `whole`; an `accent` theme always takes the accent.
 
-Source: `apps/ui/src/lib/gameTone.ts`, `apps/ui/src/components/GameToneSwitch.tsx`.
+Source: `apps/ui/src/lib/gameTone.ts`.
 
 ## `[fonts]`
 

@@ -1051,7 +1051,6 @@ export function AppContent() {
         settingsWrites.current = Promise.resolve();
         setGames((prev) => prev.map((x) => (x.id === game.id ? { ...x, settings: st } : x)));
       }}
-      onPlay={() => launch(game)}
       onStop={() => stop(game.id, false)}
       onForceStop={() => stop(game.id, true)}
       launching={launchingId === game.id}
@@ -1214,7 +1213,6 @@ export function AppContent() {
               onOpenPlugins={() => setView({ name: 'plugins' })}
               jobs={activeJobs}
               sessions={sessions}
-              runners={runners}
               activity={allActivity}
               sourceLogos={sourceLogos}
               view={atlasView}
@@ -1430,7 +1428,7 @@ export function AppContent() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <div className={cx('flex h-screen overflow-hidden text-foreground', view.name === 'game' ? 'app-wash-game' : 'app-wash', (shellNavigation === 'topbar' || shellNavigation === 'sourcebar') && 'flex-col', isSourcebar && 'text-[13.5px]')}>
+    <div className={cx('flex h-screen overflow-hidden text-text', view.name === 'game' ? 'app-wash-game' : 'app-wash', (shellNavigation === 'topbar' || shellNavigation === 'sourcebar') && 'flex-col', isSourcebar && 'text-[13.5px]')}>
       <Shell
         view={view}
         onNavigate={setView}

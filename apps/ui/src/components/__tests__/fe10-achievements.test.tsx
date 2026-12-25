@@ -67,7 +67,6 @@ const baseProps = {
   activity: [],
   backLabel: 'Library',
   onBack: () => {},
-  onPlay: () => {},
   onStop: () => {},
   onForceStop: () => {},
   launching: false,

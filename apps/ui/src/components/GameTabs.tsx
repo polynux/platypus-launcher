@@ -37,7 +37,6 @@ import { setTweak, tweakApplied } from '../lib/settings';
 import { coreErrMsg } from '../lib/coreError';
 import { EmptyState, cx } from './ui';
 import {
-  GameInstallNote,
   GameOutsideAlert,
   TabsNoteLink,
 } from './game/blocks';
@@ -1685,17 +1684,6 @@ export function GameTabsView(d: GameTabsData) {
           padding, with no outer card and no page padding around them. */}
       <div className="empty:hidden">
         {d.plugin && <GameOutsideAlert game={d.game} plugin={d.plugin} onAllowFolder={d.onAllowFolder} />}
-        <GameInstallNote
-          game={d.game}
-          plugin={d.plugin}
-          installing={d.installing}
-          installSize={d.installSize}
-          job={d.job}
-          canChooseVersion={d.canChooseVersion}
-          refreshing={d.refreshing}
-          onOpenVersions={d.onOpenVersions}
-          onOpenPlugins={d.onOpenPlugins}
-        />
       </div>
       <div role="tablist" aria-label={t('game:tabs.label')} onKeyDown={onTabKey} className="sticky top-0 z-10 flex gap-0.5 overflow-x-auto border-b border-hairline bg-raised px-4">
         {tabs.map((x) => (

@@ -14,8 +14,8 @@ import { Input } from './ds/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ds/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ds/tooltip';
 import { byRecent, heroImages, hoursPlayed, storeLabel } from '../lib/games';
-import { collectionPredicate, missingNames } from '../lib/collections';
-import { filterLibrary, matchesExtraFilters } from '../lib/libraryFilter';
+import { missingNames } from '../lib/collections';
+import { filterLibrary } from '../lib/libraryFilter';
 import { formatCount } from '../lib/format';
 import { formatDecimal1, recencyOf, renderRecency } from '../lib/gameLocale';
 import { runnerShort } from '../lib/settings';
@@ -129,7 +129,7 @@ function SortControl({ sort, onChange }: { sort: Sort | null; onChange: (s: Sort
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {SORT_KEYS.map((v) => <SelectItem key={v || DEFAULT_SORT} value={v || DEFAULT_SORT}>{v ? sortOptionLabel(t, v) : sortOptionLabel(t, '')}</SelectItem>)}
+          {SORT_KEYS.map((v) => <SelectItem key={v || DEFAULT_SORT} value={v || DEFAULT_SORT}>{sortOptionLabel(t, v)}</SelectItem>)}
         </SelectContent>
       </Select>
       {sort && (
@@ -261,12 +261,6 @@ function displayStore(t: T, s: string): string {
   return s === 'custom' ? t('library:storeSideloaded') : storeLabel(s);
 }
 
-/** The tier, status and lent-to-me filters as one predicate (issue #132):
- *  both library presentations filter through it, so the logic can't drift.
- *  Moved to lib/libraryFilter (issue #157); re-exported here so existing
- *  imports keep working. */
-export { matchesExtraFilters } from '../lib/libraryFilter';
-
 /** The compact recency word for a game ("today", "5d ago"), through the library catalog. */
 function recencyWord(t: T, g: Game): string | undefined {
   const r = recencyOf(g.last_played_at);
@@ -297,7 +291,6 @@ const TABLE_ROW_HEIGHT = 44;
 
 
 export function LibraryView(p: LibraryProps) {
-  const { t } = useTranslation(['library', 'nav', 'collections']);
   const [sort, setSort] = useState<Sort | null>(null);
   const [tier, setTier] = useState<TierFilter>('all');
   // The user's own per-game status (issue #51): all games, none, or one.
@@ -312,11 +305,7 @@ export function LibraryView(p: LibraryProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   // The collection the library shows (issue #45), evaluated on the loaded games only.
   const activeCollection = p.collections?.find((c) => c.id === p.collection);
-  const inCollection = useMemo(
-    () => collectionPredicate(p.collections ?? [], p.collection ?? '', Math.floor(Date.now() / 1000)),
-    [p.collections, p.collection]
-  );
-  const extraFilters = [p.ownership === 'owned', lendingFilter !== 'all', tier !== 'all', statusFilter !== 'all', inCollection != null, sort !== null].filter(Boolean).length;
+  const extraFilters = [p.ownership === 'owned', lendingFilter !== 'all', tier !== 'all', statusFilter !== 'all', activeCollection != null, sort !== null].filter(Boolean).length;
   // Typing in the search box paints the box first and filters the library after.
   const q = useDeferredValue(p.search).trim().toLowerCase();
   const owned = p.games.length;

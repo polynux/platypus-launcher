@@ -7,7 +7,7 @@ import type { AuthPrompt, AuthStatus, Game, PluginStatus, SourceWarning, StorePl
 import { LauncherApi, onAuth } from '../effect/runtime';
 import { openExternal } from '../lib/external';
 import { Modal, ModalFoot, ModalHead } from './Modal';
-import { ATLAS_PAGE, EmptyState, MonoLabel, Panel, ViewHeader, cx } from './ui';
+import { EmptyState, MonoLabel, Panel, ViewHeader, cx } from './ui';
 import { Button } from './ds/button';
 import { Badge, type badgeVariants } from './ds/badge';
 import { Input } from './ds/input';
@@ -15,14 +15,14 @@ import { PluginCapabilities } from './PluginCapabilities';
 import { PluginLogo } from './PluginLogo';
 import { PluginSettingsPanel } from './PluginSettings';
 import { ClientCardActions } from './ClientCardActions';
-import { offers, offerLabel } from '../lib/capabilities';
+import { offers } from '../lib/capabilities';
 import type { VariantProps } from 'class-variance-authority';
 import { ErrorNotice } from './ErrorNotice';
 import { coreErrMsg } from '../lib/coreError';
 import { ThemeLayout } from '../lib/layout';
 import { useThemeLayout, useVariant } from '../lib/theme';
 import { BUILTIN_LAYOUTS } from '../gen/builtinLayouts';
-import { usePluginsData, type PluginsAuthState } from './usePluginsData';
+import { hasPluginAuth, usePluginsData, type PluginsAuthState } from './usePluginsData';
 import { AtlasPlugins } from './AtlasPlugins';
 
 interface PluginsViewProps {
@@ -55,16 +55,10 @@ const BUILT_IN = [
   { key: 'protondb', name: 'ProtonDB' },
 ];
 
-export const hasAuth = (p: StorePlugin) => offers(p, 'auth');
-
-/** Forgets every cached login state (tests). Kept here so existing imports
- *  keep working; the cache itself lives in the view-owned data hook. */
-export { resetPluginsAuthCache } from './usePluginsData';
-
 export function PluginsView({ plugins, games = [], warnings, onPlugins, onLibraryChanged, onNotify, loginRequestId, onLoginOpened }: PluginsViewProps) {
   const { t } = useTranslation(['plugins', 'common']);
   const data = usePluginsData({ plugins, onPlugins, onLibraryChanged, onNotify });
-  const { reviewing, setReviewing, loggingIn, setLoggingIn, auth, busy, storeAuth, refresh, act, uninstalling, setUninstalling, replacing, setReplacing, install, installFile, confirmUninstall } = data;
+  const { reviewing, setReviewing, loggingIn, setLoggingIn, auth, busy, storeAuth, act, uninstalling, setUninstalling, replacing, setReplacing, install, installFile, confirmUninstall } = data;
   // A refused install asks for the login here: open the store's login flow
   // once the request names a store in the list, then release it so a later
   // visit starts clean. The list loads after the request can arrive, so an
@@ -346,7 +340,7 @@ export function StorePluginCard({ plugin: p, authState: a, warning, busy, onLogo
         </div>
       )}
 
-      {p.status === 'ready' && hasAuth(p) && (
+      {p.status === 'ready' && hasPluginAuth(p) && (
         <div className="flex items-center justify-between gap-3 rounded-xl bg-surface px-3.5 py-2.5">
           <span className="min-w-0 truncate text-[12px] text-text-body">
             {!a ? (

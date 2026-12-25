@@ -1,6 +1,6 @@
 // i18n: converted
 // Library list-detail selection and keys (issue #126).
-import React from 'react';
+import React, { useState } from 'react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -26,10 +26,34 @@ const games = () => [
   mk('gamma', { title: 'Gamma', last_played_at: 1700000100 }),
 ];
 
-function list(props: Partial<React.ComponentProps<typeof LibraryListDetail>> = {}) {
+type ListProps = React.ComponentProps<typeof LibraryListDetail>;
+type FilterProps = 'tierValue' | 'onTierChange' | 'statusValue' | 'onStatusChange' | 'lendingValue' | 'onLendingChange' | 'queryValue' | 'onQueryChange';
+
+/** The list with the filter state App owns. */
+function List(props: Omit<ListProps, FilterProps>) {
+  const [tier, setTier] = useState<ListProps['tierValue']>('all');
+  const [status, setStatus] = useState<ListProps['statusValue']>('all');
+  const [lending, setLending] = useState<ListProps['lendingValue']>('all');
+  const [query, setQuery] = useState('');
+  return (
+    <LibraryListDetail
+      {...props}
+      tierValue={tier}
+      onTierChange={setTier}
+      statusValue={status}
+      onStatusChange={setStatus}
+      lendingValue={lending}
+      onLendingChange={setLending}
+      queryValue={query}
+      onQueryChange={setQuery}
+    />
+  );
+}
+
+function list(props: Partial<Omit<ListProps, FilterProps>> = {}) {
   const onPlay = vi.fn();
   const r = render(
-    <LibraryListDetail
+    <List
       games={games()}
       ownership="owned"
       source="all"
@@ -170,29 +194,6 @@ describe('library list-detail', () => {
 });
 
 describe('atlas parity (issue #132)', () => {
-  it('adds a game from the list header', async () => {
-    const user = userEvent.setup();
-    const onAddGame = vi.fn();
-    list({ onAddGame });
-    await user.click(screen.getByRole('button', { name: 'Add a game' }));
-    expect(onAddGame).toHaveBeenCalledTimes(1);
-  });
-
-  it('filters by tier with a dot badge and resets with Show all games', async () => {
-    const user = userEvent.setup();
-    list();
-    expect(screen.getByTestId('stage')).toHaveTextContent('Alpha');
-    // None of the fixture games has a tier, so platinum empties the list.
-    await user.click(screen.getByRole('button', { name: 'Library filters' }));
-    fireEvent.pointerDown(screen.getByLabelText('Filter by tier'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(screen.getByRole('option', { name: 'Platinum on ProtonDB' }));
-    expect(screen.getByText('Nothing here.')).toBeInTheDocument();
-    // The filter button carries a dot while a filter is active.
-    expect(screen.getByRole('button', { name: 'Library filters' }).querySelector('[aria-label="needs attention"]')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Show all games' }));
-    expect(screen.getByTestId('stage')).toHaveTextContent('Alpha');
-  });
-
   it('shows source warnings with a link to Plugins', async () => {
     const user = userEvent.setup();
     const onOpenPlugins = vi.fn();
@@ -224,28 +225,6 @@ describe('atlas parity (issue #132)', () => {
 });
 
 describe('atlas parity round 2 (issue #132)', () => {
-  it('opens the filters as a popover with human values and a reset entry', async () => {
-    const user = userEvent.setup();
-    list();
-    expect(screen.getByTestId('stage')).toHaveTextContent('Alpha');
-    await user.click(screen.getByRole('button', { name: 'Library filters' }));
-    // A real popover: portaled to the body, so the list never moves.
-    const menu = document.body.querySelector('[role="menu"]');
-    expect(menu).toBeTruthy();
-    expect(document.body.contains(screen.getByText('Compatibility'))).toBe(true);
-    // Human values in Albert Sans, not uppercase mono.
-    fireEvent.pointerDown(screen.getByLabelText('Filter by tier'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    const any = screen.getByRole('option', { name: 'Any' });
-    expect(any.className).toMatch(/font-sans/);
-    expect(any.className).not.toMatch(/uppercase/);
-    fireEvent.click(screen.getByRole('option', { name: 'Platinum on ProtonDB' }));
-    expect(screen.getByText('Nothing here.')).toBeInTheDocument();
-    // The popover stays open for the next filter; Reset clears without leaving.
-    expect(document.body.querySelector('[role="menu"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-    expect(screen.getByTestId('stage')).toHaveTextContent('Alpha');
-  });
-
   it('opens a row menu on right-click with play and collections', async () => {
     const user = userEvent.setup();
     const onPlay = vi.fn();
@@ -253,7 +232,7 @@ describe('atlas parity round 2 (issue #132)', () => {
     const onSettings = vi.fn();
     const onInstall = vi.fn();
     render(
-      <LibraryListDetail
+      <List
         games={[games()[0], { ...games()[1], installable: true }]}
         ownership="owned"
         source="all"
@@ -281,7 +260,7 @@ describe('atlas parity round 2 (issue #132)', () => {
   it('opens the row menu with the keyboard and skips it without handlers', async () => {
     const onManage = vi.fn();
     const { unmount } = render(
-      <LibraryListDetail
+      <List
         games={games()}
         ownership="owned"
         source="all"

@@ -46,7 +46,8 @@ vi.mock('../../effect/runtime', () => ({
 }));
 
 // Import after mocks
-import { PluginsView, resetPluginsAuthCache } from '../PluginsView';
+import { PluginsView } from '../PluginsView';
+import { resetPluginsAuthCache } from '../usePluginsData';
 import type { StorePlugin } from '../../types';
 
 function plugin(id: string): StorePlugin {

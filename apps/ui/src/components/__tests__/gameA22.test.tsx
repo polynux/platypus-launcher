@@ -114,7 +114,7 @@ function game(o: Record<string, unknown> = {}): Game {
 
 const base = {
   runners: [{ id: 'proton', name: 'Proton 9', path: '/proton', is_system: true, is_custom: false, is_default: true }],
-  backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {},
+  backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {},
   launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {},
   onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
 };

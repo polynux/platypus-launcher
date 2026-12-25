@@ -42,7 +42,7 @@ vi.mock('../../effect/runtime', () => ({
   onLibraryPartial: () => () => {},
 }));
 
-import { SettingsModal } from '../SettingsModal';
+import { SettingsForm } from './settingsForm';
 import { GamePage } from '../GamePage';
 
 const game = (o: Partial<Game> = {}): Game => ({
@@ -60,7 +60,7 @@ const job = (o: Partial<Job> = {}): Job =>
   ({ id: 'j1', kind: 'remove', source: 'custom', game_id: 'custom-1', store_game_id: 'custom', title: 'Sideloaded Gem', state: 'queued', ...o }) as Job;
 
 const base = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {}, jobs: [],
 };
 
@@ -103,7 +103,7 @@ describe('The existing-prefix picker', () => {
       { path: '/pfx/alone', games: [{ id: 'custom-9', title: 'Lonely Gem' }] },
     ] as PrefixShare[]);
     const onSave = vi.fn(async (_settings: GameSettings) => {});
-    render(<SettingsModal game={game()} runners={[]} onClose={() => {}} onSave={onSave} onCopied={() => {}} />);
+    render(<SettingsForm game={game()} runners={[]} onClose={() => {}} onSave={onSave} onCopied={() => {}} />);
 
     fireEvent.pointerDown(screen.getByRole('combobox', { name: 'use an existing prefix' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
     expect(await screen.findByRole('option', { name: /\/pfx\/shared · 2 games/ })).toBeTruthy();
@@ -121,7 +121,7 @@ describe('The shared-prefix line in the settings', () => {
     api.prefixUsage.mockResolvedValue([
       { path: '/pfx/custom-1', games: [{ id: 'custom-1', title: 'Sideloaded Gem' }, { id: 'custom-2', title: 'Other Gem' }] },
     ] as PrefixShare[]);
-    const view = render(<SettingsModal game={game()} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
+    const view = render(<SettingsForm game={game()} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
     expect(await screen.findByText('Shared with: Other Gem')).toBeTruthy();
     expect(screen.getByText('A broken shared prefix breaks every game in it.')).toBeTruthy();
     view.unmount();
@@ -130,7 +130,7 @@ describe('The shared-prefix line in the settings', () => {
     api.prefixUsage.mockResolvedValue([
       { path: '/pfx/custom-1', games: [{ id: 'custom-1', title: 'Sideloaded Gem' }] },
     ] as PrefixShare[]);
-    render(<SettingsModal game={game()} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
+    render(<SettingsForm game={game()} runners={[]} onClose={() => {}} onSave={async () => {}} onCopied={() => {}} />);
     // Wait for the usage answer to land: the picker lists its one prefix.
     fireEvent.pointerDown(screen.getByRole('combobox', { name: 'use an existing prefix' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
     await screen.findByRole('option', { name: /1 game/ });

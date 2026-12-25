@@ -20,14 +20,14 @@ vi.mock('../../effect/runtime', () => ({
   },
 }));
 
-import { SettingsModal } from '../SettingsModal';
+import { SettingsForm } from './settingsForm';
 
 const game = { id: 'g1', title: 'G', store: 'custom', source: 'custom', executable: '/x.exe', settings: { env_vars: {} } } as unknown as Game;
 
 describe('env var rows', () => {
   it('adds two rows, deletes one, and saves only the remaining one', () => {
     const onSave = vi.fn(async (_settings: GameSettings) => {});
-    render(<SettingsModal game={game} runners={[]} onClose={() => {}} onSave={onSave} onCopied={() => {}} />);
+    render(<SettingsForm game={game} runners={[]} onClose={() => {}} onSave={onSave} onCopied={() => {}} />);
     const add = screen.getByRole('button', { name: '+ Add variable' });
     fireEvent.click(add);
     fireEvent.click(add);
