@@ -116,16 +116,14 @@ func StoreManifest(cacheDir string, data []byte, etag string) (*Index, error) {
 	return BuildIndex(data, cacheDir)
 }
 
-// ManifestState reports the visible manifest state: ready (fresh index),
-// fetching (a fetch is in flight), stale (index older than 7 days or a fetch
-// failed) or none (no cache). fetching is set by the caller while a fetch
-// runs; this function never reports it.
+// ManifestState reports the visible manifest state: ready, stale (the last
+// successful fetch, with new data or not, is older than 7 days) or none (no
+// index). The caller adds fetching while a fetch runs.
 func ManifestState(cacheDir string) string {
-	fi, err := os.Stat(indexPath(cacheDir))
-	if err != nil {
+	if _, err := os.Stat(indexPath(cacheDir)); err != nil {
 		return "none"
 	}
-	if time.Since(fi.ModTime()) > ManifestRefreshInterval {
+	if time.Since(time.Unix(ManifestFetchedAt(cacheDir), 0)) > ManifestRefreshInterval {
 		return "stale"
 	}
 	return "ready"
