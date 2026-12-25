@@ -2,19 +2,21 @@
 // The store-client row of a plugin card (protocol 1.25): for a wine-client
 // store whose plugin names its standalone client, Set up while the client
 // prefix is missing and Open once it is there, so the user can sign into
-// the client with no game to launch from. Both the classic card and the
-// Atlas detail render this.
+// the client with no game to launch from. A plugin that reads its library
+// through its client (protocol 1.27) gets Refresh library beside it. Both the
+// classic card and the Atlas detail render this.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
-import { Loader2, Play } from 'lucide-react';
+import { Loader2, Play, RefreshCw } from 'lucide-react';
 import type { ClientState, Job, StorePlugin } from '../types';
 import { LauncherApi, onJobs, onSession } from '../effect/runtime';
 import { onEvent } from '../effect/bridge';
 import { offers } from '../lib/capabilities';
-import { coreErrMsg } from '../lib/coreError';
+import { coreErrMsg, noticeText } from '../lib/coreError';
 import { Button } from '@/components/ds/button';
 import { ClientSetupAction } from './ClientSetupAction';
+import { cx } from './ui';
 
 /** The plugin card's client row: Set up / Open for a wine-client store. */
 export function ClientCardActions({ plugin: p, onNotify }: {
@@ -24,6 +26,7 @@ export function ClientCardActions({ plugin: p, onNotify }: {
   const { t } = useTranslation(['plugins', 'game', 'errors']);
   const [state, setState] = useState<ClientState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   // onJobs fires on every progress tick; only a state change of this
   // client's own rows refetches (the setup job appeared, moved or left, or
   // a clientRun hold flipped).
@@ -71,7 +74,8 @@ export function ClientCardActions({ plugin: p, onNotify }: {
       if (ev.game_id.startsWith(`p.${p.id}.`)) refresh();
     });
     // The client opened from this card ended (closed, or restarted into an
-    // update): it is no session, so the core says so with its own event.
+    // update), or a library refresh started or ended: neither is a session,
+    // so the core says so with its own event.
     const offClient = onEvent<string>('client', (source) => {
       if (source === p.id) refresh();
     });
@@ -93,6 +97,16 @@ export function ClientCardActions({ plugin: p, onNotify }: {
       });
   };
 
+  const refreshLibrary = () => {
+    setAsking(true);
+    Effect.runPromise(LauncherApi.refreshClientLibrary(p.id))
+      .catch((err) => onNotify?.(coreErrMsg(err), 'err'))
+      .finally(() => {
+        setAsking(false);
+        refresh();
+      });
+  };
+
   if (state == null || !state.supported) return null;
   if (!state.setUp) {
     return (
@@ -106,18 +120,29 @@ export function ClientCardActions({ plugin: p, onNotify }: {
       />
     );
   }
-  const held = busy || state.running || state.clientRunBusy;
+  const held = busy || asking || state.running || state.clientRunBusy;
   return (
     <div className="flex flex-col items-start gap-2">
-      <Button variant="primary" size="none" onClick={open} disabled={held} className="inline-flex items-center gap-2">
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-        <span>{busy ? t('plugins:client.opening', { client: p.name }) : t('plugins:client.open', { client: p.name })}</span>
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" size="sm" onClick={open} disabled={held}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+          <span>{busy ? t('plugins:client.opening', { client: p.name }) : t('plugins:client.open', { client: p.name })}</span>
+        </Button>
+        {state.canRefresh && (
+          <Button variant="neutral" size="sm" onClick={refreshLibrary} disabled={held}>
+            <RefreshCw className={cx('h-4 w-4', (asking || state.refreshing) && 'animate-spin motion-reduce:animate-none')} aria-hidden />
+            <span>{t('plugins:client.refresh')}</span>
+          </Button>
+        )}
+      </div>
       <p className="text-[12px] leading-relaxed text-text-muted">{t('plugins:client.hint', { client: p.name })}</p>
       {state.running && (
         <p role="status" className="text-[12px] text-text-muted">{t('errors:client.running', { client: p.name })}</p>
       )}
-      {state.clientRunBusy && !state.running && (
+      {state.refresh && (
+        <p role="status" className={cx('text-[12px] leading-relaxed', state.refreshing ? 'text-text-muted' : 'text-attention')}>{noticeText(state.refresh)}</p>
+      )}
+      {state.clientRunBusy && !state.running && !state.refreshing && (
         <p role="status" className="text-[12px] text-text-muted">{t('plugins:client.busyNote', { client: p.name })}</p>
       )}
     </div>

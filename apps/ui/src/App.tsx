@@ -34,6 +34,7 @@ import { JobTermsHost } from './components/JobTermsDialog';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
 import { TooltipProvider } from './components/ds/tooltip';
+import { onEvent } from './effect/bridge';
 import { LauncherApi, onActivity, onCloud, onJobs, onLibrary, onLibraryPartial, onPlaytime, onSession, onSocial } from './effect/runtime';
 import type { types as gen } from './gen/models';
 import { reconcileViews, upsertView } from './lib/social';
@@ -351,6 +352,9 @@ export function AppContent() {
   // reads local files; a store plugin may wait on its store) instead of a
   // skeleton until the slowest one does. Later rescans keep what is shown.
   const startupScan = useRef(false);
+  // The library reads so far, and the newest one shown: a slow older read
+  // never lands on a newer one.
+  const libraryReads = useRef({ asked: 0, shown: 0 });
   // The settings writes so far. Saved settings win over the copy on screen, so
   // a read must not miss a write: it waits for the ones that are out, and
   // starts over when another began meanwhile.
@@ -404,6 +408,7 @@ export function AppContent() {
         );
       const settle = <A,>(eff: Effect.Effect<A, Error>): Promise<Settled<A>> => settleCall(Effect.runPromise(eff));
       startupScan.current = reason === 'startup';
+      const read = ++libraryReads.current.asked;
       const libraryCall = settle(reason === 'rescan' ? LauncherApi.rescanLibrary() : LauncherApi.getLibrary());
       return Promise.all([
         libraryCall,
@@ -423,11 +428,14 @@ export function AppContent() {
           if (libR.ok) {
             const lib = (libR as { ok: true; value: { games: Game[]; warnings: SourceWarning[] } }).value;
             const g = lib.games;
-            setWarnings(lib.warnings);
-            // Settings come from disk; frontend-enriched fix_info is kept
-            // across rescans (FE-5).
-            // Sideloaded games arrive from the backend now.
-            setGames((prev) => mergeRescannedGames(prev, g, saved));
+            if (read > libraryReads.current.shown) {
+              libraryReads.current.shown = read;
+              setWarnings(lib.warnings);
+              // Settings come from disk; frontend-enriched fix_info is kept
+              // across rescans (FE-5).
+              // Sideloaded games arrive from the backend now.
+              setGames((prev) => mergeRescannedGames(prev, g, saved));
+            }
             const sources = new Set(g.map((x) => x.source)).size;
             const installed = g.filter((x) => x.is_installed).length;
             // Runner count uses whatever the runners call returned (possibly stale).
@@ -438,7 +446,7 @@ export function AppContent() {
                 : t('activity:log.scan', { count: installed }),
               meta: t('activity:log.sources', { count: sources }),
             });
-            for (const w of lib.warnings) log({
+            for (const w of lib.warnings) if (!w.refreshing) log({
               type: 'scan',
               detail: w.needs_auth
                 ? t('activity:log.warnLoggedOut', { source: w.source })
@@ -704,6 +712,9 @@ export function AppContent() {
       .then(() => loadRef.current('update'))
       .catch((err) => notify(coreErrMsg(err), 'err'));
   }, [notify]);
+  // A store's client started or ended reading its library, or the one the
+  // user opened closed: what the core says of that store has changed.
+  useEffect(() => onEvent('client', () => loadRef.current('update')), []);
   useEffect(() => {
     const apply = (list: Job[], initial = false) => {
       setJobs(list);

@@ -94,6 +94,30 @@ describe('atlas warnings (issue #192)', () => {
     }
   });
 
+  it('says a library is being read, beside the other warnings and with no fix', () => {
+    const reading = {
+      source: 'ubisoft-connect', refreshing: true, stale: true, message: 'raw',
+      notice: { code: 'client.refreshing', params: { client: 'Ubisoft Connect' }, message: 'raw' },
+    };
+    const { rerender } = render(<AtlasWarnings warnings={[reading]} pluginName={() => 'Ubisoft Connect'} onOpenPlugins={() => {}} />);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Reading the Ubisoft Connect library…$/);
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<AtlasWarnings warnings={[reading, warning('down')]} pluginName={() => 'Other'} onOpenPlugins={() => {}} />);
+    expect(screen.getAllByRole('status')).toHaveLength(2);
+    expect(screen.getByText(/isn't available right now/)).toBeInTheDocument();
+  });
+
+  it("shows the core's own words for a warning that has them", () => {
+    render(
+      <AtlasWarnings
+        warnings={[{ source: 'ubisoft-connect', needs_auth: true, message: 'raw', notice: { code: 'client.signIn', params: { client: 'Ubisoft Connect' }, message: 'raw' } }]}
+        pluginName={() => 'Ubisoft Connect'}
+        onOpenPlugins={() => {}}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(/needs you to sign in again\. Open it from its card in Plugins/);
+  });
+
   it('keeps the logged-out line for an auth warning', () => {
     render(
       <AtlasWarnings

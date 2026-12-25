@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   clientState: vi.fn(),
   openClient: vi.fn(),
   setupClient: vi.fn(),
+  refreshClientLibrary: vi.fn(),
 }));
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 
@@ -67,6 +68,8 @@ beforeEach(() => {
   api.clientState.mockReset();
   api.openClient.mockReset();
   api.setupClient.mockReset();
+  api.refreshClientLibrary.mockReset();
+  api.refreshClientLibrary.mockResolvedValue(undefined);
   notify.mockReset();
   api.openClient.mockResolvedValue('Opened Ubisoft Connect (PID 1)');
   api.setupClient.mockResolvedValue({ id: 'job-1' });
@@ -130,6 +133,44 @@ describe('ClientCardActions', () => {
     const button = await screen.findByRole('button', { name: 'Open Ubisoft Connect' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Ubisoft Connect is busy; try again in a moment.')).toBeTruthy();
+  });
+
+  it('refreshes the library of a store only its client can read', async () => {
+    api.clientState.mockResolvedValue(state({ setUp: true }));
+    const { unmount } = render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    await screen.findByRole('button', { name: 'Open Ubisoft Connect' });
+    expect(screen.queryByRole('button', { name: 'Refresh library' })).toBeNull();
+    unmount();
+
+    api.clientState.mockResolvedValue(state({ setUp: true, canRefresh: true, refreshing: false, refresh: null }));
+    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh library' }));
+    await waitFor(() => expect(api.refreshClientLibrary).toHaveBeenCalledWith('ubisoft-connect'));
+    // The core says the run started: the status, and nothing to press.
+    api.clientState.mockResolvedValue(state({
+      setUp: true, canRefresh: true, clientRunBusy: true, refreshing: true,
+      refresh: { code: 'client.refreshing', params: { client: 'Ubisoft Connect' }, message: 'raw' },
+    }));
+    events.get('client')?.('ubisoft-connect');
+    expect(await screen.findByText('Reading the Ubisoft Connect library…')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Refresh library' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Open Ubisoft Connect' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/is busy/)).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('says why a refresh was refused, once, and why the last one failed, in French too', async () => {
+    await i18n.changeLanguage('fr');
+    api.clientState.mockResolvedValue(state({
+      setUp: true, canRefresh: true, refreshing: false,
+      refresh: { code: 'client.signIn', params: { client: 'Ubisoft Connect' }, message: 'raw' },
+    }));
+    api.refreshClientLibrary.mockRejectedValueOnce(codedError('client.jobPending', { client: 'Ubisoft Connect' }, 'raw'));
+    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    expect(await screen.findByText(/vous demande de vous reconnecter/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Actualiser la bibliothèque' }));
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    expect(notify).toHaveBeenCalledWith('« Ubisoft Connect » a une opération en cours dans Téléchargements ; réessayez une fois terminée.', 'err');
   });
 
   it('drops the running note when the opened client ends', async () => {
