@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   sessions: new Set<(e: object) => void>(),
   notice: (_: Notice) => {},
   queueNotice: { message: '' } as Notice,
+  settings: null as object | null,
 }));
 
 vi.mock('../../effect/runtime', () => {
@@ -28,7 +29,7 @@ vi.mock('../../effect/runtime', () => {
   const none = () => () => {};
   return {
     LauncherApi: new Proxy({}, {
-      get: (_t, k: string) => (k === 'launchGame' ? launchGame : k === 'queueNotice' ? () => Effect.succeed(h.queueNotice) : () => Effect.succeed(answers[k])),
+      get: (_t, k: string) => (k === 'launchGame' ? launchGame : k === 'queueNotice' ? () => Effect.succeed(h.queueNotice) : k === 'getLauncherSettings' ? () => Effect.succeed(h.settings) : () => Effect.succeed(answers[k])),
     }),
     onJobs: none, onLibrary: none, onLibraryPartial: none, onPlaytime: none, onNotice: (cb: (n: Notice) => void) => { h.notice = cb; return () => {}; }, onActivity: none,
     onSession: (cb: (e: object) => void) => { h.sessions.add(cb); return () => h.sessions.delete(cb); },
@@ -42,6 +43,7 @@ vi.mock('../../lib/theme', async (importOriginal) => {
 });
 
 import { App } from '../../App';
+import i18n from '../../lib/i18n';
 
 afterEach(() => { cleanup(); window.location.hash = ''; });
 
@@ -81,8 +83,12 @@ it('shows a notice of the core as an error, in the UI language', async () => {
   expect(text.closest('[role="alert"]')).not.toBeNull();
 });
 
-it('shows a queue problem from before the window opened', async () => {
+it('says a queue problem from before the window opened once, in the user\'s language', async () => {
   h.queueNotice = { message: 'core text', code: 'jobs.unsaved', params: { error: 'read-only file system' } };
+  h.settings = { language: 'fr' };
   render(<App />);
-  expect(await screen.findByText(/be lost when Platypus closes: read-only file system/)).toBeInTheDocument();
+  expect(await screen.findByText(/risque d'être perdue à la fermeture de Platypus : read-only file system/)).toBeInTheDocument();
+  // Another language later doesn't say it again.
+  await act(async () => { await i18n.changeLanguage('en'); });
+  expect(screen.getAllByText(/read-only file system/)).toHaveLength(1);
 });

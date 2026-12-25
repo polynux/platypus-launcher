@@ -31,7 +31,6 @@ vi.mock('../../effect/runtime', () => ({
     listCollections: () => Effect.succeed([] as never),
     listActivity: () => Effect.succeed([] as never),
     listJobs: () => Effect.succeed([] as never),
-    queueNotice: () => Effect.succeed({ message: '' } as never),
     socialViews: () => Effect.succeed([] as never),
     chatUnread: () => Effect.succeed([] as never),
     chatConversations: () => Effect.succeed([] as never),

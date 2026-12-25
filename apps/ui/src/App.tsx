@@ -526,8 +526,21 @@ export function AppContent() {
       .then(
         (st) => applyLanguage(st?.language ?? ''),
         () => applyLanguage(''),
-      );
+      )
+      // The queue runs before this window opens: what went wrong by then is
+      // read once, in the right language; what goes wrong later is sent.
+      .then(() => Effect.runPromise(LauncherApi.queueNotice()))
+      .then((n) => { if (!noticeTold.current) tellNotice.current(n); })
+      .catch(() => {});
   }, []);
+  const noticeTold = useRef(false);
+  const tellNotice = useRef((_: Notice) => {});
+  tellNotice.current = (n) => {
+    if (!n?.message) return;
+    noticeTold.current = true;
+    notify(noticeText(n), 'err');
+  };
+  useEffect(() => onNotice((n) => tellNotice.current(n)), []);
 
   // The picked theme (issue #93) replaces the one applied from the cache at boot.
   useEffect(() => { void loadTheme(); }, []);
@@ -770,19 +783,6 @@ export function AppContent() {
     };
     read();
   }, []);
-
-  // The queue runs before this window opens: what went wrong by then is read
-  // once, what goes wrong later is sent.
-  useEffect(() => {
-    let told = false;
-    const tell = (n: Notice | null | undefined) => {
-      if (!n?.message) return;
-      told = true;
-      notify(noticeText(n), 'err');
-    };
-    Effect.runPromise(LauncherApi.queueNotice()).then((n) => { if (!told) tell(n); }).catch(() => {});
-    return onNotice(tell);
-  }, [notify]);
 
   // A plugin's playtime report changed a library value (protocol 1.7).
   useEffect(() => onPlaytime(() => refreshLibraryQuietly(mergePlaytime)), [refreshLibraryQuietly]);
