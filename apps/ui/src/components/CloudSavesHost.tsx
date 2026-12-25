@@ -117,7 +117,7 @@ export function CloudSavesHost({
           <ModalFoot>
             <Button variant="ghost" onClick={close}>{t('common:cancel')}</Button>
             <Button variant="neutral" onClick={() => run(LauncherApi.launchGameAnyway(game, 'client-running'))}>{t('cloud:host.launchWithoutSync')}</Button>
-            <Button variant="primary" onClick={() => run(LauncherApi.launchGameViaClient(game))}>{t('cloud:panel.launchVia', { name })}</Button>
+            <Button variant="primary" onClick={() => run(LauncherApi.launchGameViaClient(game))}>{pending.client ? t('cloud:panel.launchVia', { name }) : t('cloud:host.launchViaClient')}</Button>
           </ModalFoot>
         </div>
       </Modal>

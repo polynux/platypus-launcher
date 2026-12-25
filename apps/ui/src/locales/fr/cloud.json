@@ -54,8 +54,8 @@
     "same_other": "{{count}} synchronisés",
     "download_one": "{{count}} à télécharger",
     "download_other": "{{count}} à télécharger",
-    "upload_one": "{{count}} à téléverser",
-    "upload_other": "{{count}} à téléverser",
+    "upload_one": "{{count}} à envoyer",
+    "upload_other": "{{count}} à envoyer",
     "conflict_one": "{{count}} en conflit",
     "conflict_other": "{{count}} en conflit",
     "unmapped_one": "{{count}} non synchronisée sur cet appareil",
@@ -101,6 +101,7 @@
     "offlineLabel": "Sauvegardes cloud non synchronisées",
     "offlineWhy": "Vous pouvez lancer {{title}} quand même. Ses sauvegardes sur cet appareil peuvent être plus anciennes ou plus récentes que celles du cloud.",
     "launchAnyway": "Lancer quand même",
+    "launchViaClient": "Lancer via le client de la boutique",
     "launchWithoutSync": "Lancer sans synchronisation cloud"
   },
   "reason": {

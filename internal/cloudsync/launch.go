@@ -385,7 +385,7 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 	}
 	if c.jobCanceled(j) {
 		// Canceled by a launch that is taking over the game: the push stays owed.
-		failErr("", ErrCanceled)
+		failErr(types.CloudReasonCheckFailed, ErrCanceled)
 		return
 	}
 	if cl := st.Client; cl != nil && cl.Running {

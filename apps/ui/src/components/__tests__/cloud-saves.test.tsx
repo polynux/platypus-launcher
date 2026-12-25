@@ -206,6 +206,13 @@ describe('Cloud saves: sentences of Platypus itself come from the catalogs', () 
   });
 });
 
+it('names an unnamed store client in words, in the dialog and its button', async () => {
+  render(<CloudSavesHost games={[game()]} onNotify={vi.fn()} onLog={vi.fn()} />);
+  emit({ kind: 'prompt', prompt: 'client-running', reason: 'client-running', message: 'FROM CORE' });
+  expect(await screen.findByText("The store's client is running")).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: "Launch through the store's client" })).toBeInTheDocument();
+});
+
 describe('Cloud saves row: a sync that ends without an event', () => {
   it('stops showing it once the core frees the game', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

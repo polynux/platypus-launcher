@@ -101,6 +101,7 @@
     "offlineLabel": "Cloud saves not synced",
     "offlineWhy": "You can launch {{title}} anyway. Its saves on this device may be older or newer than the cloud's.",
     "launchAnyway": "Launch anyway",
+    "launchViaClient": "Launch through the store's client",
     "launchWithoutSync": "Launch without cloud sync"
   },
   "reason": {

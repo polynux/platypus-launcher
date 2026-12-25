@@ -151,6 +151,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
         </div>
       )}
 
+      {checking && !syncing && <span role="status" className="sr-only">{t('cloud:state.checking')}</span>}
       {syncing && <CloudSyncProgress gameId={game.id} progress={progress} onRefresh={refresh} onError={setError} className="mt-3" />}
 
       {/* The same reason as the note above is not repeated as an error. */}
