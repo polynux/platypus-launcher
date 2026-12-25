@@ -26,7 +26,7 @@ vi.mock('../../effect/bridge', async (importOriginal) => ({
   },
 }));
 
-vi.mock('../../effect/runtime', () => {
+vi.mock('../../effect/runtime', async (importOriginal) => {
   const api: Record<string, (...a: never[]) => unknown> = {
     getLibrary: async () => { const lib = core.library; await core.slow; return lib; },
     getProtonVersions: () => { core.runnersRead++; return []; },
@@ -34,12 +34,11 @@ vi.mock('../../effect/runtime', () => {
     socialViews: () => [], chatUnread: () => [], listJobs: () => core.jobs, getGameSettings: async () => { await core.slowSettings; return {}; }, getLauncherSettings: () => ({}),
   };
   return {
+    ...(await importOriginal<typeof import('../../effect/runtime')>()),
     LauncherApi: new Proxy({}, {
       get: (_t, k: string) => (...a: never[]) => Effect.tryPromise({ try: async () => api[k]?.(...a), catch: (e) => e as Error }),
     }),
-    onJobs: () => () => {}, onLibrary: () => () => {}, onLibraryPartial: (cb: (lib: unknown) => void) => { core.partial = cb; return () => {}; },
-    onPlaytime: () => () => {}, onNotice: () => () => {}, onActivity: () => () => {}, onSession: () => () => {},
-    onSocial: () => () => {}, onChat: () => () => {}, onCloud: () => () => {}, onFamily: () => () => {},
+    onLibraryPartial: (cb: (lib: unknown) => void) => { core.partial = cb; return () => {}; },
   };
 });
 
