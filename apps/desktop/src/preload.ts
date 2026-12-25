@@ -63,12 +63,10 @@ contextBridge.exposeInMainWorld('platypus', {
   async invoke(method: string, args: unknown[]): Promise<unknown> {
     const reply = (await ipcRenderer.invoke('platypus:invoke', method, args)) as Reply;
     // A coded core error (issue #39, phase 3) travels with its translatable
-    // payload on the thrown error's `data`, so the UI can look it up.
-    if (!reply.ok) {
-      const err = new Error(reply.error) as Error & { data?: unknown };
-      if (reply.data !== undefined) err.data = reply.data;
-      throw err;
-    }
+    // payload, so the UI can look it up. Not on an Error: the context bridge
+    // copies one to the page without its own properties. The page makes the
+    // Error (apps/ui/src/effect/bridge.ts).
+    if (!reply.ok) throw { message: reply.error, data: reply.data };
     return reply.result;
   },
   // The shell session for i18n (issue #39): the OS language list behind the

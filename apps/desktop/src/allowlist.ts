@@ -127,6 +127,7 @@ export const APP_PAGE_METHODS: readonly string[] = [
   'PreviewRestoreSaveBackup',
   'QueueNotice',
   'RedeemCode',
+  'RefreshClientLibrary',
   'RefreshDiskUsage',
   'RefreshSaveManifest',
   'RememberCollectionTitles',

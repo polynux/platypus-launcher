@@ -2,7 +2,8 @@ import type { CoreApi } from '../gen/api';
 
 /** What the desktop shell's preload script exposes as window.platypus (apps/desktop/src/preload.ts). */
 export interface PlatypusBridge {
-  /** Calls an exported method of the Go core by name; args are its positional arguments. */
+  /** Calls an exported method of the Go core by name; args are its positional arguments.
+   *  Rejects with a plain { message, data? }, not an Error (preload.ts). */
   invoke(method: string, args: unknown[]): Promise<unknown>;
   /** Subscribes to a core event. Returns the unsubscribe function. */
   on(event: string, cb: (data: unknown) => void): () => void;
@@ -108,7 +109,9 @@ export const App: CoreApi = new Proxy({} as CoreApi, {
     return (...args: unknown[]) => {
       const bridge = window.platypus;
       if (!bridge) throw backendUnavailable(name);
-      return bridge.invoke(name, args);
+      return bridge.invoke(name, args).catch((e: { message: string; data?: unknown }) => {
+        throw Object.assign(new Error(e.message), e.data !== undefined && { data: e.data });
+      });
     };
   },
 });

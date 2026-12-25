@@ -1,7 +1,7 @@
 // i18n: converted
 import { useTranslation, Trans } from 'react-i18next';
 import React, { useDeferredValue, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, LogIn, PackagePlus, Play, Plus, SlidersHorizontal, WifiOff, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Loader2, LogIn, PackagePlus, Play, Plus, SlidersHorizontal, WifiOff, X } from 'lucide-react';
 import type { ActivityEvent, Collection, Game, Job, ProtonVersion, SourceWarning, StorePlugin, StoreType, View } from '../types';
 import { ActivityPanel } from './ActivityFeed';
 import { RecentList } from './Dashboard';
@@ -16,6 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ds/tooltip';
 import { byRecent, heroImages, hoursPlayed, storeLabel } from '../lib/games';
 import { missingNames } from '../lib/collections';
 import { filterLibrary } from '../lib/libraryFilter';
+import { noticeText } from '../lib/coreError';
 import { formatCount } from '../lib/format';
 import { formatDecimal1, recencyOf, renderRecency } from '../lib/gameLocale';
 import { runnerShort } from '../lib/settings';
@@ -757,15 +758,37 @@ export function LibraryFilters({ filtersOpen, setFiltersOpen, extraFilters, owne
   );
 }
 
-export function LibraryWarnings({ warnings, pluginName, onNavigate }: { warnings: SourceWarning[]; pluginName: (id: string) => string; onNavigate: (v: View) => void }) {
+/** A source's warning, as far as the library views read it. */
+export type LibraryWarning = Partial<SourceWarning> & Pick<SourceWarning, 'source'>;
+
+/** The stores whose client is reading their library right now (protocol
+ *  1.27): a status, not a warning. The games follow by themselves. */
+export function LibraryReading({ warnings, className }: { warnings: LibraryWarning[]; className?: string }) {
+  const reading = warnings.filter((w) => w.refreshing && w.notice);
+  if (reading.length === 0) return null;
+  return (
+    <div role="status" className={cx('space-y-1 text-[12.5px] text-text-muted', className)}>
+      {reading.map((w) => (
+        <p key={w.source} className="flex items-center gap-2">
+          <Loader2 aria-hidden className="h-3.5 w-3.5 flex-none animate-spin motion-reduce:animate-none" />
+          {noticeText(w.notice!)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+export function LibraryWarnings({ warnings: all, pluginName, onNavigate }: { warnings: SourceWarning[]; pluginName: (id: string) => string; onNavigate: (v: View) => void }) {
   const { t } = useTranslation('library');
-  if (warnings.length === 0) return null;
+  if (all.length === 0) return null;
+  const warnings = all.filter((w) => !w.refreshing);
   return (
     <div className="space-y-2">
+      <LibraryReading warnings={all} className="px-1" />
       {warnings.map((w) => (
         <div key={w.source} role="status" className="flex items-center justify-between gap-4 rounded-2xl bg-accent-strong/[0.07] px-4 py-3 ring-1 ring-accent-strong/25">
           <p className="min-w-0 text-[12.5px] text-white/75">
-            {w.needs_auth ? (
+            {w.notice ? noticeText(w.notice) : w.needs_auth ? (
               <Trans i18nKey="library:warningLoggedOut" values={{ name: pluginName(w.source) }} components={{ name: <span className="font-bold text-amber-200" /> }} />
             ) : w.unavailable ? (
               <Trans

@@ -265,6 +265,11 @@ type SourceWarning struct {
 	// snapshot while the source failed (issue #44): the library survives
 	// an offline restart.
 	Stale bool `json:"stale,omitempty"`
+	// Refreshing says the source's client is reading its library right now
+	// (protocol 1.27): no failure, the games follow.
+	Refreshing bool `json:"refreshing,omitempty"`
+	// Notice is Message in a translatable form, when the core wrote it.
+	Notice *Notice `json:"notice,omitempty"`
 }
 
 // StorePlugin is a discovered plugin as the Plugins view shows it. Kind is
@@ -341,6 +346,12 @@ type ClientState struct {
 	Running       bool `json:"running"`
 	SetupJob      *Job `json:"setupJob"`
 	ClientRunBusy bool `json:"clientRunBusy"`
+	// CanRefresh: the plugin reads its library through runs of the client,
+	// and RefreshClientLibrary starts one (protocol 1.27). Refreshing says
+	// one runs; Refresh is that, or why the last one failed.
+	CanRefresh bool    `json:"canRefresh"`
+	Refreshing bool    `json:"refreshing"`
+	Refresh    *Notice `json:"refresh"`
 }
 
 // PluginCapability is one declared capability as the Plugins view shows it.

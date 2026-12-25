@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { App, backendAvailable, browserOpen, onEvent } from './bridge';
 import { coreMethods } from '../gen/api';
+import { coreErrMsg } from '../lib/coreError';
 
 describe('backend bridge', () => {
   it('there is no backend in a plain browser', () => {
@@ -15,6 +16,20 @@ describe('backend bridge', () => {
     await expect(App.GetLibrary()).resolves.toBe('shell');
     await App.SetCustomTitle('g1', 'Title', 'Sort');
     expect(invoke).toHaveBeenLastCalledWith('SetCustomTitle', ['g1', 'Title', 'Sort']);
+  });
+
+  it('a refusal of the core reads in the catalog, by the code it came with', async () => {
+    const refusals = [
+      { message: 'Doom is already running', data: { code: 'game.running', params: { title: 'Doom' } } },
+      { message: 'nope' },
+    ];
+    window.platypus = { invoke: () => Promise.reject(refusals.shift()), on: vi.fn(), openExternal: vi.fn() };
+    const coded = await App.StopGame('doom').catch((e: unknown) => e);
+    expect(coded).toBeInstanceOf(Error);
+    expect(coreErrMsg(coded)).toBe('Doom is already running.');
+    const plain = await App.StopGame('doom').catch((e: unknown) => e);
+    expect(plain).toBeInstanceOf(Error);
+    expect(coreErrMsg(plain)).toBe('nope');
   });
 
   it('without the shell, method calls fail loudly instead of faking data', () => {

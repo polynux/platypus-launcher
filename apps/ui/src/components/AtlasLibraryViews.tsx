@@ -21,7 +21,8 @@ import { formatCount } from '../lib/format';
 import { TIER_LABEL, tierFilterValue } from '../lib/compat';
 import { isLiveState } from '../lib/sessions';
 import { filterLibrary } from '../lib/libraryFilter';
-import { LibraryTitle, StatusFilterControl, TierFilterControl, sortGames, type Sort, type SortKey, type StatusFilter } from './LibraryView';
+import { noticeText } from '../lib/coreError';
+import { LibraryReading, LibraryTitle, StatusFilterControl, TierFilterControl, sortGames, type LibraryWarning, type Sort, type SortKey, type StatusFilter } from './LibraryView';
 import type { TierFilter } from '../lib/compat';
 
 export type AtlasSortKey = 'recent' | 'title' | 'hours' | 'year' | 'size' | 'tier';
@@ -165,21 +166,25 @@ export function AtlasActiveChips(p: AtlasChipsProps) {
 /** Compact source warnings for the Atlas library (D22 `SourceWarnings`
  *  compact): one card with the warning's own message (the plugin's status,
  *  localized by the plugin), a Fix action and a dismiss ×. */
-export function AtlasWarnings({ warnings, pluginName, onOpenPlugins }: {
-  warnings: { source: string; needs_auth?: boolean; unavailable?: boolean; message?: string }[];
+export function AtlasWarnings({ warnings: all, pluginName, onOpenPlugins }: {
+  warnings: LibraryWarning[];
   pluginName: (id: string) => string;
   onOpenPlugins: () => void;
 }) {
   const { t } = useTranslation('library');
   const [dismissed, setDismissed] = useState(false);
-  if (dismissed || warnings.length === 0) return null;
+  const warnings = all.filter((w) => !w.refreshing);
+  const reading = <LibraryReading warnings={all} className="px-3 py-2" />;
+  if (dismissed || warnings.length === 0) return reading;
   return (
+    <>
+    {reading}
     <div role="status" className="flex items-start gap-2.5 rounded-lg bg-danger/[0.08] px-3 py-2 text-[12.5px] ring-1 ring-danger/25">
       <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-danger" aria-hidden />
       <div className="min-w-0 flex-1 space-y-1">
         {warnings.map((warning) => (
           <p key={warning.source} className="text-text-body" title={warning.message}>
-            {warning.needs_auth ? (
+            {warning.notice ? noticeText(warning.notice) : warning.needs_auth ? (
               <Trans
                 i18nKey="library:warningLoggedOut"
                 values={{ name: pluginName(warning.source) }}
@@ -223,6 +228,7 @@ export function AtlasWarnings({ warnings, pluginName, onOpenPlugins }: {
         <X className="h-3.5 w-3.5" aria-hidden />
       </button>
     </div>
+    </>
   );
 }
 
@@ -793,7 +799,7 @@ export function AtlasLibraryHeader(p: {
   onStatus: (v: StatusFilter) => void;
   lending: 'all' | 'with-me';
   onLending: (v: 'all' | 'with-me') => void;
-  warnings: { source: string; needs_auth?: boolean; message?: string }[];
+  warnings: LibraryWarning[];
   pluginName: (id: string) => string;
   onOpenPlugins: () => void;
   collections?: Collection[];
@@ -888,7 +894,7 @@ export function AtlasLibraryPage(p: {
   onLending: (v: 'all' | 'with-me') => void;
   query: string;
   onQuery: (q: string) => void;
-  warnings: { source: string; needs_auth?: boolean; message?: string }[];
+  warnings: LibraryWarning[];
   pluginName: (id: string) => string;
   onOpenPlugins: () => void;
   jobs: Job[];

@@ -1,4 +1,4 @@
-# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.26)
+# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.27)
 
 Ubisoft games through the official Ubisoft Connect client in one
 Platypus-managed Wine prefix. The client owns installs and launches; this
@@ -15,15 +15,15 @@ and issues
 
 The plugin starts no process of its own: only the core runs Wine (installer,
 client, client commands), from the specs this plugin answers. It speaks
-protocol 1.20, 1.23, 1.25 and 1.26 (the `install` capability is on only over
-1.23; stage 1 below needs 1.26).
+protocol 1.20, 1.23, 1.25, 1.26 and 1.27 (the `install` capability is on only
+over 1.23; stage 1 below needs 1.26, a library refresh 1.27).
 
 It is a Go binary (issue #217; it was a Python script up to 0.3.1, and the
 Go port answers the same JSON, checked by a differential run against it).
 `plugins/install.sh ubisoft-connect` builds it; it needs nothing else
 installed. The code splits by concern: `library.go` (the cache and registry
 reader), `installer.go` (the pinned installer, `client.setup`), `client.go`
-(launch, open and clientRun specs, `clientStatus`), `jobs.go` (the install
+(launch, open, refresh and clientRun specs, `clientStatus`), `jobs.go` (the install
 watch), `process.go` (the `/proc` scan), `main.go` (the JSON-RPC loop), and
 stage 1: `isolation.go` (when it runs, the isolation request, the prefix
 preparation), `stage1.go` (the bridge driver), `realign.go` (libcef),
@@ -113,13 +113,24 @@ install registry lists it, else when the kept library says so, and its
 path is the folder the client reported. A launch sends the first of the
 game's executable indexes (0 when none is kept).
 
-A run that no job or launch claims refreshes the library: it signs in,
-waits for the answer and asks the client to quit (a failed sign-in only
-ends the run; the library keeps what it had). The core has no way yet to
-start such a run by itself or from a button (#217 gap): until it does, the
-kept library fills only on a stage-1 install, uninstall or launch, so a
-prefix whose caches are all `.vdat` and that has no kept library lists no
-games (the -32002 status below) and has nothing to start one from.
+The core can have the library read again (protocol 1.27, "Library
+refreshes"): `client.refreshSpec` answers the same hidden client, and its run
+signs in, waits for the answer, asks the client to quit and ends the core's
+`jobId` once it did. Whatever goes wrong, the library keeps what it had; an
+expired session ends the run with `code: -32001`. `library.list` says when a
+kept library was read (`refreshedAt`, kept in `library.json`; 0 for one kept
+before 0.6.0, which reads as old), so the core starts a refresh by itself when
+nothing is kept (the -32002 status below) or when it is more than a week old,
+and when the user presses "Refresh library" on the card. The plaintext caches
+carry no `refreshedAt`: the client keeps them current. `client.refreshSpec`
+answers -32002, which counts as no failure, while a hidden run isn't over, while
+the client is open, before it is set up, and before it wrote any cache: nobody
+signed in to it yet, and the hidden client would only show its password form.
+Without `unshare`, `pasta` or user namespaces it is refused with what is
+missing, the prefix left alone: there is no visible way to refresh, and the
+core's own check, which can find that isolation works after all, must not start
+the client in a prefix nobody readied. A run that no job or launch claims reads
+the library too, with nobody to tell.
 
 The launch preview leaves `-upc_enable_dev_ui_tools` out: copied into a
 terminal, the command would open the signed-in client's DevTools port on the
@@ -209,6 +220,15 @@ Pending a real prefix and a Ubisoft account (untouched by this plugin):
 - Blocked: phase B web API (needs product decision Q-U1); reading the
   encrypted `.vdat` cache (needs the prefix's DPAPI user secrets, so the
   entitlement endpoint is the fallback).
+
+## Store page
+
+The manifest's `storefront` opens `https://store.ubisoft.com/` in Platypus's
+Store browser. Its domain `ubisoft.com` covers the sign-in
+(`connect.ubisoft.com`) and the account pages, and `ubi.com` the store's own
+links to `store.ubi.com`, which redirects to it; third-party sign-in and
+payment pages leave them, and open in the user's browser when they agree. Only
+the user browses there: the plugin calls nothing on it.
 
 ## Pinned installer
 
