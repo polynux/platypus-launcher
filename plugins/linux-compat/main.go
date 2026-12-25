@@ -173,8 +173,11 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 			} else {
 				d, ok = svc.DeckRatingCacheOnly(id)
 			}
-			if id != "" && g.Online && (!ok || d.Stale) {
+			switch {
+			case id != "" && g.Online && (!ok || d.Stale):
 				f.TTLSeconds = 0
+			case ok && !d.Found:
+				f.TTLSeconds = min(f.TTLSeconds, int(compat.ProtonMissTTL.Seconds())) // Valve may rate it any day
 			}
 			if ok && d.Found {
 				b := badge{Kind: "verdict", Label: d.Report.Rating, Tone: d.Report.Rating, Link: compat.DeckPage(id), Source: "Steam Deck", CheckedAt: d.FetchedAt.Unix()}

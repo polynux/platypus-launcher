@@ -221,6 +221,9 @@ func TestLookupAsksAgainWhenProtonDBDoesNotAnswer(t *testing.T) {
 // after the core's retry delay, not in a week.
 func TestLookupAsksAgainWhenDeckOrWikiDoesNotAnswer(t *testing.T) {
 	down := errors.New("temporary network error")
+	gold := func(context.Context, string) (compat.Summary, error) {
+		return compat.Summary{Tier: "gold", Confidence: "strong", Total: 10}, nil
+	}
 	deck := func(err error) deckLookupFunc {
 		return func(context.Context, string) (compat.DeckReport, error) {
 			return compat.DeckReport{Rating: "verified"}, err
@@ -231,24 +234,26 @@ func TestLookupAsksAgainWhenDeckOrWikiDoesNotAnswer(t *testing.T) {
 			return compat.WikiRecord{Title: "Portal 2"}, err
 		}
 	}
+	const week, day = 7 * 24 * 3600, 24 * 3600
 	for name, c := range map[string]struct {
 		deck, wiki error
-		again      bool
+		ttl        int
 	}{
-		"both answer": {},
-		"deck down":   {deck: down, again: true},
-		"wiki down":   {wiki: down, again: true},
+		"both answer":     {ttl: week},
+		"no deck verdict": {deck: compat.ErrNotFound, ttl: day},
+		"deck down":       {deck: down},
+		"wiki down":       {wiki: down},
 	} {
 		t.Run(name, func(t *testing.T) {
-			useService(t, &compat.Service{Ratings: ratingLookupFunc(noReports), Deck: deck(c.deck), Wiki: wiki(c.wiki)})
+			useService(t, &compat.Service{Ratings: ratingLookupFunc(gold), Deck: deck(c.deck), Wiki: wiki(c.wiki)})
 			params, _ := json.Marshal(lookupParams{Games: []game{{ID: "one", SteamAppID: "620", Online: true, ProtectionOnline: true}}})
 			got, rpcErr := lookup(context.Background(), params)
 			if rpcErr != nil {
 				t.Fatal(rpcErr)
 			}
 			f := got.(map[string]any)["facts"].([]fact)[0]
-			if again := f.TTLSeconds == 0; again != c.again {
-				t.Errorf("ttlSeconds = %d, want asked again soon = %v", f.TTLSeconds, c.again)
+			if f.TTLSeconds != c.ttl {
+				t.Errorf("ttlSeconds = %d, want %d", f.TTLSeconds, c.ttl)
 			}
 		})
 	}

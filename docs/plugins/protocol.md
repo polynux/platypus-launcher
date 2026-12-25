@@ -721,6 +721,8 @@ that doesn't know it.
   that speaks 1.5. **Major** versions may break. New required behaviour comes only
   with a new major, and Platypus keeps speaking the previous major for a deprecation
   period.
+- **Plugin version.** `version` in the answer to `initialize` is optional; when
+  given, it is the manifest's `version`.
 - **Negotiation.** The manifest declares the versions the plugin speaks
   (`protocol.versions`). `initialize` carries the versions Platypus speaks
   (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25"]`, and the legacy `api: 1`); the plugin answers with
