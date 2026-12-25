@@ -6,9 +6,15 @@ import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { LibraryListDetail } from '../LibraryListDetail';
 import { TooltipProvider } from '../ds/tooltip';
-import type { Game } from '../../types';
+import type { Game, Job } from '../../types';
 
 vi.mock('../../effect/runtime', () => ({ LauncherApi: {} }));
+// Each row reads its picture once per render: the calls count row renders.
+const rowRenders = vi.hoisted(() => [] as string[]);
+vi.mock('../../lib/games', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/games')>();
+  return { ...actual, heroImages: (g: Game) => { rowRenders.push(g.id); return actual.heroImages(g); } };
+});
 vi.mock('../../lib/theme', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/theme')>();
   return { ...actual, useVariant: (axis: string) => axis === 'shell.navigation' ? 'sourcebar' : axis === 'library.presentation' ? 'list-detail' : (axis === 'dashboard.presentation' ? 'home' : axis === 'fixes.presentation' ? 'cards' : axis === 'activity.presentation' ? 'days' : axis === 'runners.presentation' ? 'table' : axis === 'downloads.presentation' ? 'cards' : axis === 'storage.presentation' ? 'cards' : axis === 'plugins.presentation' ? 'directory' : axis === 'friends.presentation' ? 'panel' : axis === 'store.presentation' ? 'storefronts' : axis === 'settings-row.style' ? 'srow' : axis === 'toast.style' ? 'pill' : actual.useVariant(axis as never)) };
@@ -66,6 +72,22 @@ function list(props: Partial<Omit<ListProps, FilterProps>> = {}) {
 }
 
 describe('library list-detail', () => {
+  it('renders only the downloading game again when its progress moves', () => {
+    const job = (game_id: string, state: string, percent: number) => ({ id: `j-${game_id}`, game_id, state, percent }) as Job;
+    const props = {
+      games: games(), ownership: 'owned' as const, source: 'all' as const,
+      onManageCollections: () => {}, renderStage: () => null,
+    };
+    // App makes new handlers and the core new job objects on every event.
+    const at = (percent: number) => <List {...props} onPlay={() => {}} jobs={[job('alpha', 'done', 100), job('beta', 'running', percent)]} />;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { rerender } = render(at(10));
+    rowRenders.length = 0;
+    rerender(at(11));
+    vi.useRealTimers();
+    expect(rowRenders).toEqual(['beta']);
+  });
+
   it('scrolls a game selected from outside the list into view', () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
     list({ initialSelectedId: 'gamma' });
