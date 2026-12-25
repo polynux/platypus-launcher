@@ -139,7 +139,7 @@
     "exists": "« {{path}} » existe déjà ; choisissez un autre dossier.",
     "insideGame": "« {{path}} » est à l'intérieur du dossier du jeu.",
     "noSpace": "Pas assez de place dans « {{dir}} » : le jeu a besoin de {{need}}, {{free}} de libres.",
-    "notFolder": "« {{path}} » n'est pas un dossier.",
+    "notFolder": "Aucun dossier à l'emplacement {{path}}.",
     "notInLibrary": "« {{title}} » n'est pas dans la bibliothèque de {{plugin}}.",
     "stopping": "Le déplacement précédent de ce jeu est encore en train de s'arrêter ; réessayez dans un instant.",
     "unknownLocation": "« {{title}} » est installé, mais Platypus ne sait pas quel dossier contient ses fichiers.",
@@ -147,7 +147,7 @@
     "notRecorded": "Le déplacement vers {{path}} n'a pas pu être enregistré : {{error}}",
     "leftover": "Le jeu a été déplacé, mais l'ancien dossier {{path}} n'a pas pu être supprimé.",
     "isLink": "{{path}} est un lien, pas le dossier du jeu ; déplacez à la main le dossier vers lequel il pointe.",
-    "sourceGone": "Le dossier du jeu {{path}} n'existe plus.",
+    "sourceGone": "Aucun dossier de jeu à l'emplacement {{path}}.",
     "inTheWay": "{{path}} gêne le déplacement et n'a pas été créé par Platypus ; supprimez-le, puis réessayez.",
     "mismatch": "{{path}} ne correspond pas au déplacement interrompu ; les deux dossiers ont été laissés tels quels.",
     "failed": "Le déplacement a échoué : {{error}}"
