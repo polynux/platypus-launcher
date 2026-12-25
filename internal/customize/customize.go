@@ -361,7 +361,7 @@ func CheckImage(path string) (string, error) {
 		}
 		cfg, _, err := image.DecodeConfig(f)
 		if err != nil {
-			return "", apperr.New("customize.image.damaged", "the image is damaged: "+err.Error(), nil)
+			return "", apperr.Wrap("customize.image.damaged", fmt.Errorf("the image is damaged: %w", err), nil)
 		}
 		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxImageSide || cfg.Height > MaxImageSide {
 			return "", apperr.New("customize.image.tooLarge", fmt.Sprintf("the image is %d×%d; the limit is %d pixels on a side", cfg.Width, cfg.Height, MaxImageSide),
