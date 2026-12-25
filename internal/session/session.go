@@ -587,6 +587,9 @@ func (t *Tracker) StartDirect(gameID string, cmd *exec.Cmd, shown string, redact
 	go func() {
 		// Wait also waits for the output copy to finish, so closing after is safe.
 		err := cmd.Wait()
+		if t.userStopped(e) {
+			waitGameJob(pid)
+		}
 		releaseGameJob(pid)
 		if flush != nil {
 			flush()

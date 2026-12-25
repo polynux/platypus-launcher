@@ -3,12 +3,12 @@
 package session
 
 // Windows process supervision (issue #85): a directly launched game runs in
-// its own process group plus a job object. A graceful stop is CTRL_BREAK to
-// that group (best effort); a forced stop terminates the job object, which
-// ends the leader and every descendant that joined it, without touching
-// Platypus itself. This is not a real graceful stop for GUI games: those
-// need WM_CLOSE delivered to their windows, which is a follow-up issue and
-// is not implemented here.
+// its own process group plus a job object. A graceful stop asks the game's
+// windows to close (issue #190), as their close button does, so it can save;
+// a game without a window gets CTRL_BREAK. A forced stop terminates the job
+// object, which ends the leader and every descendant that joined it, without
+// touching Platypus itself. Everything a direct launch started counts as the
+// game, a store client it opened itself included.
 //
 // Game jobs deliberately lack JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, like Unix
 // process groups: games survive a core crash, and the job handle lives until
@@ -18,8 +18,10 @@ package session
 
 import (
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -37,9 +39,18 @@ var (
 	procProcess32FirstW      = kernel32.NewProc("Process32FirstW")
 	procProcess32NextW       = kernel32.NewProc("Process32NextW")
 	procGetProcessTimes      = kernel32.NewProc("GetProcessTimes")
+	procQueryJobObject       = kernel32.NewProc("QueryInformationJobObject")
+
+	user32              = syscall.NewLazyDLL("user32.dll")
+	procEnumWindows     = user32.NewProc("EnumWindows")
+	procWindowThreadPid = user32.NewProc("GetWindowThreadProcessId")
+	procIsWindowVisible = user32.NewProc("IsWindowVisible")
+	procPostMessageW    = user32.NewProc("PostMessageW")
+	procGetClassNameW   = user32.NewProc("GetClassNameW")
 )
 
 const (
+	jobObjectBasicProcessIDList       = 3
 	jobObjectExtendedLimitInformation = 9
 
 	createNewProcessGroup = 0x200
@@ -50,6 +61,10 @@ const (
 	processQueryLimited = 0x1000
 
 	snapshotProcesses = 0x00000002
+
+	wmClose = 0x0010
+
+	consoleClass = "ConsoleWindowClass"
 )
 
 // jobBasicLimits mirrors JOBOBJECT_BASIC_LIMIT_INFORMATION; everything stays
@@ -94,8 +109,17 @@ type processEntry32 struct {
 // the handle alone ends nothing (no KILL_ON_JOB_CLOSE by design).
 var gameJobs = struct {
 	sync.Mutex
-	m map[int]syscall.Handle
-}{m: map[int]syscall.Handle{}}
+	m map[int]gameJob
+}{m: map[int]gameJob{}}
+
+// gameJob is a game's job and the handle of its leader, which keeps Windows
+// from giving the leader's pid to another process while the job is known by it.
+type gameJob struct{ job, leader syscall.Handle }
+
+func (j gameJob) close() {
+	procCloseHandle.Call(uintptr(j.job))
+	procCloseHandle.Call(uintptr(j.leader))
+}
 
 // prepareProcess starts the game in its own process group, so a CTRL_BREAK
 // stop reaches everything it spawned and never Platypus. Go's exec already
@@ -134,14 +158,13 @@ func assignGameJob(pid int) {
 		procCloseHandle.Call(job)
 		return
 	}
-	ok, _, _ = procAssignProcessToJob.Call(job, procHandle)
-	procCloseHandle.Call(procHandle)
-	if ok == 0 {
-		procCloseHandle.Call(job)
+	game := gameJob{syscall.Handle(job), syscall.Handle(procHandle)}
+	if ok, _, _ = procAssignProcessToJob.Call(job, procHandle); ok == 0 {
+		game.close()
 		return
 	}
 	gameJobs.Lock()
-	gameJobs.m[pid] = syscall.Handle(job)
+	gameJobs.m[pid] = game
 	gameJobs.Unlock()
 }
 
@@ -156,15 +179,36 @@ func releaseGameJob(pid int) {
 	}
 	gameJobs.Unlock()
 	if found {
-		procCloseHandle.Call(uintptr(job))
+		job.close()
 	}
 }
 
-// killProcesses signals the session. A graceful stop sends CTRL_BREAK, but
-// only to a directly launched game in its own process group — never to a
-// client-launched pid, whose group belongs to the store client. (Without a
-// console there is nothing to deliver it to; the escalated force stop still
-// cleans up. Real GUI grace needs WM_CLOSE, still a follow-up.)
+// waitGameJob returns once every process of a stopped game has ended, or the
+// forced stop has taken its job: a launcher closes at once when asked, while
+// the game it started may still save. pid is the leader, which has ended.
+func waitGameJob(pid int) {
+	for {
+		gameJobs.Lock()
+		game, found := gameJobs.m[pid]
+		running := false
+		if found {
+			pids, ok := jobPids(game.job, 64)
+			running = !ok || slices.ContainsFunc(pids, func(p int) bool { return p != pid })
+		}
+		gameJobs.Unlock()
+		if !running {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// killProcesses signals the session. A graceful stop asks the windows of the
+// game's processes to close. Without any, a directly launched game gets
+// CTRL_BREAK, which only reaches a console program that shares ours; a
+// client-launched pid never does, its group belongs to the store client. It
+// isn't sent besides WM_CLOSE: by default it ends a program at once, before
+// it could save.
 // A forced stop of a direct launch terminates its job object, which ends the
 // leader and every descendant in the job; terminating/closing the job is
 // enough, so no pid-based terminate follows. Anything outside a job (client
@@ -172,26 +216,120 @@ func releaseGameJob(pid int) {
 // parent links instead.
 func killProcesses(pid int, direct bool, _ string, force bool) {
 	if !force {
-		if direct {
+		if !closeWindows(gamePids(pid)) && direct {
 			procSendCtrlEvent.Call(uintptr(ctrlBreakEvent), uintptr(pid))
 		}
 		return
 	}
 	gameJobs.Lock()
-	job, found := gameJobs.m[pid]
+	game, found := gameJobs.m[pid]
 	if found {
 		delete(gameJobs.m, pid)
 	}
 	gameJobs.Unlock()
 	if found {
-		procTerminateJobObject.Call(uintptr(job), 1)
-		procCloseHandle.Call(uintptr(job))
+		procTerminateJobObject.Call(uintptr(game.job), 1)
+		game.close()
 		return
 	}
 	for _, p := range descendantPids(pid) {
 		terminatePid(p)
 	}
 	terminatePid(pid)
+}
+
+// gamePids lists the processes of a game: its job's, or without a job the
+// tracked one and what it started.
+func gamePids(pid int) []int {
+	// Held until the job is read, so its handle can't be closed meanwhile.
+	gameJobs.Lock()
+	defer gameJobs.Unlock()
+	if game, found := gameJobs.m[pid]; found {
+		if pids, ok := jobPids(game.job, 64); ok {
+			return pids
+		}
+	}
+	return append(descendantPids(pid), pid)
+}
+
+// jobPids lists the processes in a job; false when it can't be read. room is
+// for how many the first try has space.
+func jobPids(job syscall.Handle, room int) ([]int, bool) {
+	// JOBOBJECT_BASIC_PROCESS_ID_LIST: two 32-bit counts, then the ids. More
+	// processes than fit is an error, so a larger list is tried.
+	for size := room; size <= 1<<16; size *= 4 {
+		list := make([]uintptr, 8/unsafe.Sizeof(uintptr(0))+uintptr(size))
+		ok, _, err := procQueryJobObject.Call(uintptr(job), jobObjectBasicProcessIDList,
+			uintptr(unsafe.Pointer(&list[0])), uintptr(len(list))*unsafe.Sizeof(list[0]), 0)
+		if ok == 0 {
+			if err == syscall.ERROR_MORE_DATA {
+				continue
+			}
+			return nil, false
+		}
+		listed := (*[2]uint32)(unsafe.Pointer(&list[0]))[1]
+		var pids []int
+		for _, id := range list[uintptr(len(list))-uintptr(size):][:listed] {
+			pids = append(pids, int(id))
+		}
+		return pids, true
+	}
+	return nil, false
+}
+
+// openWindows collects what EnumWindows finds. Windows callbacks are never
+// freed, so there is one for all calls.
+var openWindows struct {
+	sync.Mutex
+	found []uintptr
+}
+
+var collectWindow = syscall.NewCallback(func(window, _ uintptr) uintptr {
+	openWindows.found = append(openWindows.found, window)
+	return 1 // go on
+})
+
+// closeWindows asks the visible windows of pids to close and reports whether
+// there was one. Closing a console window ends its program at once, before it
+// could save, so that is only for a game with nothing else on screen. The
+// request is posted, not sent: a game that hangs must not hold the stop.
+func closeWindows(pids []int) bool {
+	openWindows.Lock()
+	defer openWindows.Unlock()
+	openWindows.found = nil
+	procEnumWindows.Call(collectWindow, 0)
+	var windows, consoles []uintptr
+	for _, window := range openWindows.found {
+		var owner uint32
+		procWindowThreadPid.Call(window, uintptr(unsafe.Pointer(&owner)))
+		if !slices.Contains(pids, int(owner)) {
+			continue
+		}
+		if visible, _, _ := procIsWindowVisible.Call(window); visible == 0 {
+			continue
+		}
+		if classOf(window) == consoleClass {
+			consoles = append(consoles, window)
+		} else {
+			windows = append(windows, window)
+		}
+	}
+	if len(windows) == 0 {
+		windows = consoles
+	}
+	asked := false
+	for _, window := range windows {
+		if ok, _, _ := procPostMessageW.Call(window, wmClose, 0, 0); ok != 0 {
+			asked = true
+		}
+	}
+	return asked
+}
+
+func classOf(window uintptr) string {
+	var name [257]uint16 // the longest a class name can be
+	procGetClassNameW.Call(window, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+	return syscall.UTF16ToString(name[:])
 }
 
 func terminatePid(pid int) {

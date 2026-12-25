@@ -31,6 +31,17 @@ Go network guard: importing `internal/testenv` makes `http.DefaultTransport`
 refuse non-loopback hosts. Vitest network guard: `apps/ui/src/test/setup.ts` stubs
 `fetch` to refuse non-localhost.
 
+### Stopping games on Windows (`internal/session`)
+
+`stop_windows.go` has tests of its own, some with a real window. They also run
+on Linux, under Wine with a virtual display:
+
+```sh
+T=$(mktemp -d); export WINEPREFIX=$T/prefix WINEDEBUG=-all
+GOOS=windows go test -c -o $T/session.test.exe ./internal/session
+(cd $T && xvfb-run -a wine ./session.test.exe -test.run TestWindows -test.v; wineserver -k)
+```
+
 ### Isolated clients (`internal/clientns`)
 
 These tests start the namespace helper, and the slow ones real namespaces
