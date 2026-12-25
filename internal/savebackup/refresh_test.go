@@ -2,9 +2,11 @@ package savebackup
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -38,6 +40,35 @@ func TestAnUnchangedListIsFreshAfterARefresh(t *testing.T) {
 	}
 	if got := ManifestState(cache); got != "ready" {
 		t.Fatalf("state after a 304 = %q, want ready", got)
+	}
+}
+
+// A new list that can't be stored leaves the old one stale, and the next
+// refresh asks for it again instead of getting a 304.
+func TestAListThatCantBeStoredStaysStale(t *testing.T) {
+	cache := t.TempDir()
+	if _, err := StoreManifest(cache, []byte(fixtureYAML), `"v1"`); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * ManifestRefreshInterval)
+	if err := os.WriteFile(metaPath(cache), []byte(fmt.Sprintf(`{"fetched_at":%d}`, old.Unix())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A folder in the index's place: writing the new one fails.
+	if err := os.Remove(indexPath(cache)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(indexPath(cache), "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StoreManifest(cache, []byte(fixtureYAML), `"v2"`); err == nil {
+		t.Fatal("the index was written over a folder")
+	}
+	if got := ManifestState(cache); got != "stale" {
+		t.Fatalf("state = %q, want stale", got)
+	}
+	if got := StoredEtag(cache); got != `"v1"` {
+		t.Fatalf("etag = %s, want the stored list's", got)
 	}
 }
 

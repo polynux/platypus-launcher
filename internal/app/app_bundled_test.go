@@ -7,6 +7,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"platypus/internal/plugins"
@@ -237,10 +238,20 @@ func TestBundledNeverTouchesADifferentFolder(t *testing.T) {
 	}
 }
 
-// "bun run package" ships every plugin the core looks for next to itself. The
-// parser refuses a key written twice, like electron-builder's.
+// "bun run package" builds and ships every bundled plugin the core looks for
+// next to itself. The parser refuses a key written twice, like
+// electron-builder's.
 func TestThePackageShipsTheBundledPlugins(t *testing.T) {
 	t.Parallel()
+	script, err := os.ReadFile(filepath.Join("..", "..", "apps", "desktop", "scripts", "bundled-plugins.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range plugins.BundledPluginIDs {
+		if !strings.Contains(string(script), "['"+id+"', ") {
+			t.Errorf("bundled-plugins.mjs doesn't build %s", id)
+		}
+	}
 	raw, err := os.ReadFile(filepath.Join("..", "..", "packaging", "electron-builder.yml"))
 	if err != nil {
 		t.Fatal(err)

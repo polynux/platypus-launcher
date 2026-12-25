@@ -100,8 +100,9 @@ func StoredEtag(cacheDir string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// StoreManifest writes the fetched manifest, its ETag and fetch time, and
-// rebuilds the derived index.
+// StoreManifest writes the fetched manifest and rebuilds the derived index.
+// The ETag and fetch time come last: a manifest whose index can't be built
+// leaves the list stale, and the next fetch gets it again.
 func StoreManifest(cacheDir string, data []byte, etag string) (*Index, error) {
 	if err := os.MkdirAll(savesCacheDir(cacheDir), 0o755); err != nil {
 		return nil, err
@@ -109,11 +110,15 @@ func StoreManifest(cacheDir string, data []byte, etag string) (*Index, error) {
 	if err := os.WriteFile(manifestPath(cacheDir), data, 0o644); err != nil {
 		return nil, err
 	}
+	idx, err := BuildIndex(data, cacheDir)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.WriteFile(etagPath(cacheDir), []byte(etag), 0o644); err != nil {
 		return nil, err
 	}
 	touchManifest(cacheDir)
-	return BuildIndex(data, cacheDir)
+	return idx, nil
 }
 
 // ManifestState reports the visible manifest state: ready, stale (the last

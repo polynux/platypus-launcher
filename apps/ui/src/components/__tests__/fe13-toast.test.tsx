@@ -19,6 +19,7 @@ vi.mock('../../effect/runtime', () => ({
     listCollections: () => Effect.succeed([] as never),
     listActivity: () => Effect.succeed([] as never),
     listJobs: () => Effect.succeed([] as never),
+    queueNotice: () => Effect.succeed({ message: '' } as never),
   },
   onJobs: () => () => {},
   onFamily: () => () => {},

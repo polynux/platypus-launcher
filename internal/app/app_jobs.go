@@ -38,8 +38,22 @@ func (a *App) queueSaved(saveErr string) {
 		return
 	}
 	a.host.Errorf("jobs: the queue can't be saved: %s", saveErr)
-	a.host.Emit("notice", types.NewNotice("jobs.unsaved",
-		"The download queue couldn't be saved, so it may be lost when Platypus closes: "+saveErr, map[string]string{"error": saveErr}))
+	a.host.Emit("notice", unsavedQueue(saveErr))
+}
+
+func unsavedQueue(saveErr string) types.Notice {
+	return types.NewNotice("jobs.unsaved",
+		"The download queue couldn't be saved, so it may be lost when Platypus closes: "+saveErr, map[string]string{"error": saveErr})
+}
+
+// QueueNotice is what the user should know about the download queue now, empty
+// when all is well. The UI reads it when it opens: the queue already runs
+// before the window exists, and nobody hears a notice sent then.
+func (a *App) QueueNotice() types.Notice {
+	if saveErr := a.jobs.SaveError(); saveErr != "" {
+		return unsavedQueue(saveErr)
+	}
+	return types.Notice{}
 }
 
 // jobBackend runs queue jobs through the owning plugin.

@@ -49,6 +49,9 @@ func TestTheAppSaysItsQueueIsUnsaved(t *testing.T) {
 	if err := os.WriteFile(dir, nil, 0o644); err != nil { // a file where the folder goes
 		t.Fatal(err)
 	}
+	if n := a.QueueNotice(); n.Message != "" {
+		t.Fatalf("notice before anything failed = %+v", n)
+	}
 	if _, err := a.jobs.Add(jobs.KindInstall, "echo", "echo_1", "1", "One", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +59,10 @@ func TestTheAppSaysItsQueueIsUnsaved(t *testing.T) {
 	case n := <-host.notices:
 		if n.Code != "jobs.unsaved" {
 			t.Fatalf("notice = %+v", n)
+		}
+		// A window that opens later reads it.
+		if late := a.QueueNotice(); late.Code != n.Code || late.Params["error"] != n.Params["error"] {
+			t.Fatalf("notice for a late window = %+v, want %+v", late, n)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no notice about the queue")

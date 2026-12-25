@@ -29,6 +29,9 @@ func TestRemoveCustomGameRollsBackAFailedSave(t *testing.T) {
 	if err := st.SetGameSaveBackup(ids[0], "on"); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetGameSavePaths(ids[0], []string{"/saves"}); err != nil {
+		t.Fatal(err)
+	}
 	// A file where the folder was: no save can succeed.
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -45,5 +48,8 @@ func TestRemoveCustomGameRollsBackAFailedSave(t *testing.T) {
 	}
 	if mode := st.GameSaveBackup(ids[0]); mode != "on" {
 		t.Fatalf("save backup mode after the failed removal = %q, want on", mode)
+	}
+	if paths := st.GameSavePaths(ids[0]); len(paths) != 1 || paths[0] != "/saves" {
+		t.Fatalf("save paths after the failed removal = %v, want /saves", paths)
 	}
 }

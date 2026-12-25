@@ -771,7 +771,18 @@ export function AppContent() {
     read();
   }, []);
 
-  useEffect(() => onNotice((n) => notify(noticeText(n), 'err')), [notify]);
+  // The queue runs before this window opens: what went wrong by then is read
+  // once, what goes wrong later is sent.
+  useEffect(() => {
+    let told = false;
+    const tell = (n: Notice | null | undefined) => {
+      if (!n?.message) return;
+      told = true;
+      notify(noticeText(n), 'err');
+    };
+    Effect.runPromise(LauncherApi.queueNotice()).then((n) => { if (!told) tell(n); }).catch(() => {});
+    return onNotice(tell);
+  }, [notify]);
 
   // A plugin's playtime report changed a library value (protocol 1.7).
   useEffect(() => onPlaytime(() => refreshLibraryQuietly(mergePlaytime)), [refreshLibraryQuietly]);

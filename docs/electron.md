@@ -108,7 +108,7 @@ so no repo checkout is needed to run it.
 
 The Steam, Linux compatibility and runner plugins are bundled
 (`resources/plugins`) and installed on first start (docs/packaging.md). The
-other store plugins are NOT: they install per user with
+other store plugins are not: they install per user with
 `plugins/install.sh <name>` (default dir `~/.local/share/platypus/plugins`,
 override with `PLATYPUS_PLUGINS`), and approval pins the installed folder.
 Bundling them would ship code the user never approved and rot with the
