@@ -241,7 +241,7 @@ export function AtlasPluginDetail({ plugin: p, gameCount, authState: a, warning,
         </div>
       )}
       {p.status === 'ready' && <PluginSettingsPanel plugin={p} onNotify={onNotify} />}
-      <ClientCardActions plugin={p} onNotify={onNotify} />
+      <ClientCardActions plugin={p} gameCount={gameCount} onNotify={onNotify} />
       {offers(p, 'install') && p.status !== 'invalid' && p.status !== 'unapproved' && (
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] border-b border-hairline py-3.5">
           <div className="grid min-w-0 gap-[3px]">

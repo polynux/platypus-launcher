@@ -65,6 +65,7 @@
 //	ECHO_OPEN_BUSY     client.openSpec answers -32002: the client can't open right now
 //	ECHO_ISOLATION     JSON isolation (protocol 1.26) added to the wine-client launch, clientRun and client.openSpec answers, whatever was negotiated (so a 1.25 core run proves the refusal)
 //	ECHO_NO_FIND       when set, the wine-client launch spec has no find (an isolated client with a bridge, protocol 1.26)
+//	ECHO_REFRESH_FILE  the library is one only the client reads (protocol 1.27), last read at the time in this file (refresh.go)
 //	ECHO_CLIENT_STATUS_FILE  game.clientStatus answers the state written in this file (default "updating")
 //
 // Cloud saves (cloud.go) have their own ECHO_CLOUD* knobs, listed there, and
@@ -221,10 +222,10 @@ type knobs struct {
 	SettingsDelayMs int  `json:"settingsDelayMs"`
 }
 
-// defaultProtocols is what echo speaks: every revision through 1.26, so it
+// defaultProtocols is what echo speaks: every revision through 1.27, so it
 // meets the highest one Platypus offers (the negotiation picks the best both
 // speak).
-var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26"}
+var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27"}
 
 var (
 	knobMu  sync.Mutex
@@ -377,8 +378,17 @@ func initializeResult(p params) (map[string]any, error) {
 	}
 	if kn.Features != nil {
 		res["features"] = kn.Features
-	} else if caps, _ := res["capabilities"].([]string); slices.Contains(caps, "versions") {
-		res["features"] = map[string]map[string]bool{"versions": versionsFeatures()}
+		return res, nil
+	}
+	features := map[string]map[string]bool{}
+	if caps, _ := res["capabilities"].([]string); slices.Contains(caps, "versions") {
+		features["versions"] = versionsFeatures()
+	}
+	if refreshFile() != "" {
+		features["library"] = map[string]bool{"clientRefresh": true}
+	}
+	if len(features) > 0 {
+		res["features"] = features
 	}
 	return res, nil
 }
@@ -784,6 +794,8 @@ func dispatch(method string, raw json.RawMessage) (any, error) {
 		return startClientSetup(p)
 	case "client.openSpec":
 		return clientOpenSpec(p)
+	case "client.refreshSpec":
+		return clientRefreshSpec(p)
 	case "game.launchSpec":
 		return launchSpec(p)
 	case "cloud.status", "cloud.pull", "cloud.push", "cloud.resolve":
@@ -952,7 +964,15 @@ func library() (any, error) {
 		list = append(list, e)
 	}
 	list = append(list, bulkGames()...)
-	return map[string]any{"games": list}, nil
+	out := map[string]any{"games": list}
+	if refreshFile() != "" {
+		at, err := refreshedAt()
+		if err != nil {
+			return nil, err
+		}
+		out["refreshedAt"] = at
+	}
+	return out, nil
 }
 
 func startInstall(p params) (any, error) {

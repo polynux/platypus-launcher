@@ -142,6 +142,10 @@ func (a *App) RescanPlugins() ([]types.StorePlugin, error) {
 }
 
 func (a *App) failStoppedJobs() {
+	a.stopRefreshes(a.ctxOrBackground(), func(source string) bool {
+		p, ok := a.plugins.Plugin(source)
+		return !ok || p.Status != plugins.StatusReady
+	})
 	for _, j := range a.jobs.List() {
 		if j.State != "running" {
 			continue

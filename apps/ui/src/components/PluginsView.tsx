@@ -164,7 +164,7 @@ export function PluginsView({ plugins, games = [], warnings, onPlugins, onLibrar
     <div className="p-7" {...dropProps}>
       <ThemeLayout
         layout={layout}
-        blocks={pluginsBlocks({ plugins, warnings, auth, busy, data, onNotify, onLibraryChanged, onAddStore: install })}
+        blocks={pluginsBlocks({ plugins, games, warnings, auth, busy, data, onNotify, onLibraryChanged, onAddStore: install })}
       />
 
       {dialogs}
@@ -177,8 +177,9 @@ export function PluginsView({ plugins, games = [], warnings, onPlugins, onLibrar
 // of its own. The store block renders each card with its own login row and
 // approve/enable actions, so a layout can't hide the required parts on their
 // own; the approve and login dialogs stay owned by the view.
-function pluginsBlocks({ plugins, warnings, auth, busy, data, onNotify, onLibraryChanged, onAddStore }: {
+function pluginsBlocks({ plugins, games, warnings, auth, busy, data, onNotify, onLibraryChanged, onAddStore }: {
   plugins: StorePlugin[];
+  games: Game[];
   warnings: SourceWarning[];
   auth: Record<string, PluginsAuthState>;
   busy: string | null;
@@ -194,6 +195,7 @@ function pluginsBlocks({ plugins, warnings, auth, busy, data, onNotify, onLibrar
     store: (
       <PluginsStore
         plugins={plugins.filter((p) => p.kind === 'store')}
+        games={games}
         warnings={warnings}
         auth={auth}
         busy={busy}
@@ -234,8 +236,9 @@ export function PluginsHeader({ onAddStore, onRescan, onOpenFolder }: { onAddSto
   );
 }
 
-export function PluginsStore({ plugins, warnings, auth, busy, onLogout, onChooseFolder, onAct, onReview, onLogin, onUninstall, onNotify }: {
+export function PluginsStore({ plugins, games, warnings, auth, busy, onLogout, onChooseFolder, onAct, onReview, onLogin, onUninstall, onNotify }: {
   plugins: StorePlugin[];
+  games: Game[];
   warnings: SourceWarning[];
   auth: Record<string, PluginsAuthState>;
   busy: string | null;
@@ -263,6 +266,7 @@ export function PluginsStore({ plugins, warnings, auth, busy, onLogout, onChoose
             <StorePluginCard
               key={p.id}
               plugin={p}
+              gameCount={games.filter((g) => g.source === p.id).length}
               authState={auth[p.id]}
               warning={warnings.find((w) => w.source === p.id)}
               busy={busy}
@@ -285,8 +289,9 @@ export function PluginsStore({ plugins, warnings, auth, busy, onLogout, onChoose
  *  the login row and the approve/enable actions. The required parts (login
  *  row, approval actions) render here, inside the card, so a layout can't
  *  hide them on their own. */
-export function StorePluginCard({ plugin: p, authState: a, warning, busy, onLogout, onChooseFolder, onAct, onReview, onLogin, onUninstall, onNotify }: {
+export function StorePluginCard({ plugin: p, gameCount, authState: a, warning, busy, onLogout, onChooseFolder, onAct, onReview, onLogin, onUninstall, onNotify }: {
   plugin: StorePlugin;
+  gameCount: number;
   authState: PluginsAuthState | undefined;
   warning: SourceWarning | undefined;
   busy: string | null;
@@ -325,7 +330,7 @@ export function StorePluginCard({ plugin: p, authState: a, warning, busy, onLogo
 
       {p.status === 'ready' && <PluginSettingsPanel plugin={p} onNotify={onNotify} />}
 
-      <ClientCardActions plugin={p} onNotify={onNotify} />
+      <ClientCardActions plugin={p} gameCount={gameCount} onNotify={onNotify} />
 
       {p.missing.length > 0 && (
         <div className="rounded-xl bg-attention/[0.07] px-3.5 py-2.5 ring-1 ring-attention/25">

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	_ "embed"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -68,8 +69,8 @@ func stage1Isolation() *isolationSpec {
 // Test hooks: the /proc/sys root the user-namespace check reads.
 const hookProcSys = "PLATYPUS_UBISOFT_PROC_SYS"
 
-// isolationBlocked says why the core would refuse an isolated run here, or
-// "" when it can run: the same conditions as the core's
+// isolationBlocked tells the user why the core would refuse an isolated run
+// here, or "" when it can run: the same conditions as the core's
 // client.isolationTool (unshare or pasta missing from PATH) and
 // client.isolationBlocked (unprivileged user namespaces off). The core's
 // own check stays authoritative; this one only picks the plugin's answer
@@ -78,7 +79,7 @@ const hookProcSys = "PLATYPUS_UBISOFT_PROC_SYS"
 func isolationBlocked() string {
 	for _, tool := range []string{"unshare", "pasta"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			return tool + " isn't installed"
+			return fmt.Sprintf(tr("no_tool"), tool)
 		}
 	}
 	root := os.Getenv(hookProcSys)
@@ -92,15 +93,18 @@ func isolationBlocked() string {
 		}
 		return strings.TrimSpace(string(data))
 	}
+	by := ""
 	switch {
 	case read("user/max_user_namespaces") == "0":
-		return "user namespaces are off (user.max_user_namespaces = 0)"
+		by = "user.max_user_namespaces = 0"
 	case read("kernel/unprivileged_userns_clone") == "0":
-		return "unprivileged user namespaces are off (kernel.unprivileged_userns_clone = 0)"
+		by = "kernel.unprivileged_userns_clone = 0"
 	case read("kernel/apparmor_restrict_unprivileged_userns") == "1":
-		return "AppArmor restricts unprivileged user namespaces"
+		by = "AppArmor"
+	default:
+		return ""
 	}
-	return ""
+	return fmt.Sprintf(tr("no_namespaces"), by)
 }
 
 // upcPath is the real client's Linux path in the prefix, or "".

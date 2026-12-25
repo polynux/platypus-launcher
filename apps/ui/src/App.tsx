@@ -34,6 +34,7 @@ import { JobTermsHost } from './components/JobTermsDialog';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
 import { TooltipProvider } from './components/ds/tooltip';
+import { onEvent } from './effect/bridge';
 import { LauncherApi, onActivity, onCloud, onJobs, onLibrary, onLibraryPartial, onPlaytime, onSession, onSocial } from './effect/runtime';
 import type { types as gen } from './gen/models';
 import { reconcileViews, upsertView } from './lib/social';
@@ -44,8 +45,8 @@ import { friendInvite, joinDecision } from './lib/invites';
 import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
 import { gameJob, localizedJob, optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
-import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
-import type { ActivityEvent, Collection, Game, GameSettings, Job, Notice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
+import { attentionIssues, countByStore, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
+import type { ActivityEvent, Collection, Game, GameSettings, Job, Library, Notice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
 import { loadTheme } from './lib/theme';
@@ -350,7 +351,20 @@ export function AppContent() {
   // The startup scan shows the library of the sources that answered first (Steam
   // reads local files; a store plugin may wait on its store) instead of a
   // skeleton until the slowest one does. Later rescans keep what is shown.
-  const startupScan = useRef(false);
+  // It holds that scan's read while it is under way, else 0.
+  const startupScan = useRef(0);
+  // The library reads so far, and the newest one shown: a slow older read
+  // never lands on a newer one.
+  const libraryReads = useRef({ asked: 0, shown: 0 });
+  // Settings come from disk; frontend-enriched fix_info is kept across
+  // rescans (FE-5). Sideloaded games arrive from the backend now.
+  const showLibrary = useCallback((read: number, lib: Library, saved: Record<string, GameSettings>) => {
+    if (read <= libraryReads.current.shown) return;
+    libraryReads.current.shown = read;
+    setWarnings(lib.warnings);
+    setGames((prev) => mergeRescannedGames(prev, lib.games, saved));
+    setLoaded(true);
+  }, []);
   // The settings writes so far. Saved settings win over the copy on screen, so
   // a read must not miss a write: it waits for the ones that are out, and
   // starts over when another began meanwhile.
@@ -368,18 +382,21 @@ export function AppContent() {
   const refreshSettings = useCallback(() => {
     void readSettings().then((saved) => setGames((prev) => mergeSavedSettings(prev, saved)), () => {});
   }, [readSettings]);
-  // One after the other: a partial listing never lands on a later one.
+  // One after the other: a partial listing never lands on a later one, nor on
+  // a full read shown since the startup scan began (a store's client event).
   const partials = useRef<Promise<void>>(Promise.resolve());
   useEffect(
-    () =>
-      onLibraryPartial((lib) => {
-        if (!startupScan.current) return;
+    () => {
+      const wanted = () => libraryReads.current.shown < startupScan.current;
+      return onLibraryPartial((lib) => {
+        if (!wanted()) return;
         partials.current = partials.current.then(() => readSettings().catch(() => ({}))).then((saved) => {
-          if (!startupScan.current) return;
+          if (!wanted()) return;
           setGames((prev) => mergeRescannedGames(prev, lib.games, saved));
           setLoaded(true);
         });
-      }),
+      });
+    },
     [readSettings],
   );
 
@@ -403,7 +420,8 @@ export function AppContent() {
           (error): Settled<A> => ({ ok: false, error: error instanceof Error ? error : new Error(String(error)) }),
         );
       const settle = <A,>(eff: Effect.Effect<A, Error>): Promise<Settled<A>> => settleCall(Effect.runPromise(eff));
-      startupScan.current = reason === 'startup';
+      const read = ++libraryReads.current.asked;
+      startupScan.current = reason === 'startup' ? read : 0;
       const libraryCall = settle(reason === 'rescan' ? LauncherApi.rescanLibrary() : LauncherApi.getLibrary());
       return Promise.all([
         libraryCall,
@@ -421,13 +439,9 @@ export function AppContent() {
           const saved: Record<string, GameSettings> = savedR.ok ? savedR.value : {};
           if (!savedR.ok) failures.push(`${t('nav:title.settings')}: ${coreErrMsg((savedR as { ok: false; error: Error }).error)}`);
           if (libR.ok) {
-            const lib = (libR as { ok: true; value: { games: Game[]; warnings: SourceWarning[] } }).value;
+            const lib = (libR as { ok: true; value: Library }).value;
             const g = lib.games;
-            setWarnings(lib.warnings);
-            // Settings come from disk; frontend-enriched fix_info is kept
-            // across rescans (FE-5).
-            // Sideloaded games arrive from the backend now.
-            setGames((prev) => mergeRescannedGames(prev, g, saved));
+            showLibrary(read, lib, saved);
             const sources = new Set(g.map((x) => x.source)).size;
             const installed = g.filter((x) => x.is_installed).length;
             // Runner count uses whatever the runners call returned (possibly stale).
@@ -438,14 +452,14 @@ export function AppContent() {
                 : t('activity:log.scan', { count: installed }),
               meta: t('activity:log.sources', { count: sources }),
             });
-            for (const w of lib.warnings) log({
+            for (const w of lib.warnings) if (!w.refreshing) log({
               type: 'scan',
               detail: w.needs_auth
                 ? t('activity:log.warnLoggedOut', { source: w.source })
                 : w.unavailable
                   ? t('activity:log.warnUnavailable', { source: w.source })
                   : t('activity:log.warnLibrary', { source: w.source }),
-              meta: w.message,
+              meta: w.notice ? noticeText(w.notice) : w.message,
             });
           } else {
             failures.push(`${t('nav:title.library')}: ${coreErrMsg((libR as { ok: false; error: Error }).error)}`);
@@ -499,14 +513,14 @@ export function AppContent() {
           notify(msg, 'err');
         })
         .finally(() => {
-          startupScan.current = false;
+          startupScan.current = 0;
           setLoaded(true);
           setScanning(false);
         });
     },
     // t is a dep: rescan notices follow a live language switch (the startup
     // scan still runs once: `started` guards it).
-    [log, notify, readSettings, refreshSocial, t]
+    [log, notify, readSettings, refreshSocial, showLibrary, t]
   );
 
   // The launcher language (issue #39): the shell's OS list behind System,
@@ -704,6 +718,16 @@ export function AppContent() {
       .then(() => loadRef.current('update'))
       .catch((err) => notify(coreErrMsg(err), 'err'));
   }, [notify]);
+  // A store's client started or ended reading its library, or the one the
+  // user opened closed: what the core says of that store has changed. Nobody
+  // asked for a rescan, so nothing says one ran, and a startup scan goes on; a
+  // failed read keeps what is shown.
+  useEffect(() => onEvent('client', () => {
+    const read = ++libraryReads.current.asked;
+    Effect.runPromise(LauncherApi.getLibrary())
+      .then(async (lib) => showLibrary(read, lib, await readSettings().catch(() => ({}))))
+      .catch(() => {});
+  }), [readSettings, showLibrary]);
   useEffect(() => {
     const apply = (list: Job[], initial = false) => {
       setJobs(list);
@@ -917,10 +941,10 @@ export function AppContent() {
   };
 
   const installedGames = useMemo(() => games.filter((g) => g.is_installed), [games]);
-  const storeCounts = useMemo(
-    () => installedGames.reduce<Record<string, number>>((acc, g) => ((acc[g.store] = (acc[g.store] ?? 0) + 1), acc), {}),
-    [installedGames]
-  );
+  // Installed games by store: the sidebar's and topbar's Sources rows, next to
+  // their installed Library count. The library bar also takes every game's.
+  const storeCounts = useMemo(() => countByStore(installedGames), [installedGames]);
+  const ownedStoreCounts = useMemo(() => countByStore(games), [games]);
   const activeJobs = useMemo(
     () => jobs.filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused'),
     [jobs],
@@ -1328,6 +1352,7 @@ export function AppContent() {
           <DownloadsView
             jobs={jobs}
             games={games}
+            warnings={warnings}
             onAction={jobAction}
             onPauseAll={() => { Effect.runPromise(LauncherApi.pauseAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}
             onResumeAll={() => { Effect.runPromise(LauncherApi.resumeAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}
@@ -1447,6 +1472,8 @@ export function AppContent() {
         search={search}
         onSearch={setSearch}
         storeCounts={storeCounts}
+        ownedStoreCounts={ownedStoreCounts}
+        plugins={plugins}
         onPickSource={(s) => { setSource(s); setSelectedStores(s === 'all' ? [] : [s]); setView({ name: 'library' }); }}
         sourceLogos={sourceLogos}
         gameCount={installedGames.length}

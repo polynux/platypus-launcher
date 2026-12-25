@@ -13,7 +13,8 @@ import { cx } from './ui';
 import { heroImages, lastPlayedAgo } from '../lib/games';
 import { missingNames } from '../lib/collections';
 import { filterLibrary } from '../lib/libraryFilter';
-import { sortGames, defaultDir, type Sort, type StatusFilter } from './LibraryView';
+import { noticeText } from '../lib/coreError';
+import { LibraryReading, sortGames, defaultDir, type Sort, type StatusFilter } from './LibraryView';
 import { AtlasActiveChips, AtlasGameBadges } from './AtlasLibraryViews';
 import type { TierFilter } from '../lib/compat';
 
@@ -138,6 +139,8 @@ export function LibraryListDetail(p: ListDetailProps) {
   const [sort, setSort] = useState<ListSort>('recent');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
   const [warnDismissed, setWarnDismissed] = useState(false);
+  const warnings = (p.warnings ?? []).filter((w) => !w.refreshing);
+  const loggedOut = warnings.find((w) => w.needs_auth);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // The row menu needs a reason to exist: collections, settings or install.
   const hasMenu = !!(p.onManageCollections || p.onOpenSettings || p.onInstall);
@@ -329,17 +332,21 @@ export function LibraryListDetail(p: ListDetailProps) {
           </button>
           </div>
         </div>
-        {(p.warnings ?? []).length > 0 && !warnDismissed && (
-          <div role="status" className="mx-2.5 mb-2 flex items-center gap-2 rounded-[7px] bg-danger/[0.08] px-2.5 py-2 text-[12px] ring-1 ring-danger/25">
-            {(p.warnings ?? []).some((w) => w.needs_auth) ? (
+        <LibraryReading warnings={p.warnings ?? []} className="mx-2.5 mb-2 px-2.5" />
+        {warnings.length > 0 && !warnDismissed && (
+          <div role="status" className={cx('mx-2.5 mb-2 flex items-center gap-2 rounded-[7px] bg-danger/[0.08] px-2.5 py-2 text-[12px] ring-1 ring-danger/25', loggedOut?.notice && 'flex-wrap justify-end')}>
+            {loggedOut ? (
               <>
                 <LogIn className="h-3.5 w-3.5 flex-none text-danger" aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-text-body">
-                  <Trans
-                    i18nKey="library:warningLoggedOut"
-                    values={{ name: (p.pluginName ?? ((id: string) => id))((p.warnings ?? []).find((w) => w.needs_auth)!.source) }}
-                    components={{ name: <span className="font-bold text-danger" /> }}
-                  />
+                {/* The core's own words are whole sentences: they take the row, the actions the next one. */}
+                <span className={cx('min-w-0 flex-1 text-text-body', loggedOut.notice ? 'basis-[80%]' : 'truncate')}>
+                  {loggedOut.notice ? noticeText(loggedOut.notice) : (
+                    <Trans
+                      i18nKey="library:warningLoggedOut"
+                      values={{ name: (p.pluginName ?? ((id: string) => id))(loggedOut.source) }}
+                      components={{ name: <span className="font-bold text-danger" /> }}
+                    />
+                  )}
                 </span>
                 <button
                   type="button"
@@ -352,7 +359,7 @@ export function LibraryListDetail(p: ListDetailProps) {
             ) : (
               <>
                 <CircleAlert className="h-3.5 w-3.5 flex-none text-danger" aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-text-body">{t('library:listDetail.warnings', { count: (p.warnings ?? []).length })}</span>
+                <span className="min-w-0 flex-1 truncate text-text-body">{t('library:listDetail.warnings', { count: warnings.length })}</span>
                 <button
                   type="button"
                   onClick={() => p.onOpenPlugins?.()}

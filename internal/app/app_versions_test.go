@@ -73,7 +73,7 @@ func versionsApp(t *testing.T, protocols, caps string) *versionsEnv {
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
 	a.jobs.SetOnEnded(a.autoEnded)
-	a.jobs.SetGameRunning(a.isRunning)
+	a.jobs.SetWaits(a.jobWaits)
 	runCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); a.jobs.Run(runCtx) }()

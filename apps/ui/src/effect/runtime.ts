@@ -166,6 +166,11 @@ export const LauncherApi = {
   // client session so a later game launch reuses the running client.
   openClient: (source: string) => call<string>('OpenClient', () => App.OpenClient(source)),
 
+  // Runs a store's client once, hidden, so its plugin reads the library again
+  // (protocol 1.27). It answers once the client is asked to start; "client"
+  // events say when to read the client state and the library again.
+  refreshClientLibrary: (source: string) => call<void>('RefreshClientLibrary', () => App.RefreshClientLibrary(source)),
+
   // Graceful stop (SIGTERM, then SIGKILL after a few seconds); progress arrives
   // as session events ("stopping", then "stopped").
   stopGame: (gameId: string) => call<void>('StopGame', () => App.StopGame(gameId)),

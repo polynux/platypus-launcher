@@ -37,7 +37,14 @@ type Plugin struct {
 	// moved says where core moved a game's folder, when it did (see
 	// WithRelocations). Nil means core moved nothing.
 	moved func(gameID string) (types.Relocation, bool)
+	// refreshedAt is the last listing's (see RefreshedAt).
+	refreshedAt *int64
 }
+
+// RefreshedAt is when the store's client last read the library that the last
+// Library call listed, in Unix seconds (protocol 1.27); nil when the plugin
+// doesn't say.
+func (s *Plugin) RefreshedAt() *int64 { return s.refreshedAt }
 
 // installFolders are where the plugin's games may live: its folders and,
 // for a wine-client plugin, its client prefix, where the client installs
@@ -105,6 +112,7 @@ func (s *Plugin) Library(ctx context.Context) ([]types.Game, error) {
 	if err := s.m.Call(ctx, s.ID(), "library.list", nil, &res); err != nil {
 		return nil, err
 	}
+	s.refreshedAt = res.RefreshedAt
 	folders := s.installFolders()
 	games := make([]types.Game, 0, len(res.Games))
 	seen := map[string]bool{}
