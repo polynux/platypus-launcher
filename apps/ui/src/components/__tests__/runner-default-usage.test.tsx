@@ -1,5 +1,4 @@
-import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { Game, ProtonVersion } from '../../types';
 import { SystemView } from '../SystemView';

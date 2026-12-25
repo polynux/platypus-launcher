@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CopyComparison, Game, GameCopy } from '../types';
 import { Modal, ModalFoot, ModalHead } from './Modal';

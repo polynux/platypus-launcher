@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -177,6 +176,24 @@ describe('Version dialog', () => {
     api.getGameVersions.mockRejectedValue(new Error('Echo is down'));
     render(<VersionsDialog game={game()} plugin={plugin} onClose={() => {}} onChanged={() => {}} onNotify={() => {}} />);
     expect((await screen.findByRole('alert')).textContent).toMatch(/Echo is down/);
+  });
+});
+
+describe('versions embedded in the game settings', () => {
+  it('shows the new state after a switch, without closing the settings around it', async () => {
+    api.getGameVersions.mockResolvedValue(info());
+    const onClose = vi.fn();
+    const page = (g: Game) => <VersionsDialog embedded game={g} plugin={plugin} onClose={onClose} onChanged={() => {}} onNotify={() => {}} />;
+    const { rerender } = render(page(game()));
+    fireEvent.click(await screen.findByRole('radio', { name: '2.0.0' }));
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull(); // it would close the settings
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to this version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch anyway' }));
+    await waitFor(() => expect(api.updateGameVersion).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.getGameVersions).toHaveBeenCalledTimes(2));
+    rerender(page(game({ version: '2.0.0' }))); // the queued switch finished
+    await waitFor(() => expect(api.getGameVersions).toHaveBeenCalledTimes(3));
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 

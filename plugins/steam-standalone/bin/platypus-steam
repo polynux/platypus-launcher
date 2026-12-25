@@ -34,8 +34,6 @@ import urllib.parse
 import urllib.request
 import zlib
 
-import sys
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import steam_cm  # the CM session module, next to this file
 
@@ -541,7 +539,7 @@ def migrate_token(token, account):
 # sharing one session.
 qr_lock = threading.Lock()
 qr_start_lock = threading.Lock()
-qr_proc = {"proc": None, "rc": None, "ready": None}
+qr_proc = {"proc": None, "ready": None}
 qr_art = {"text": None}                      # latest block-art, for auth.status
 qr_state = {"state": "idle", "error": None}  # idle|pending|ok|failed
 
@@ -631,10 +629,9 @@ def start_qr_login():
                             qr_art["text"] = msg["qr_art"]
                         ready.set()
                 elif t == "result":
-                    rc = _reap(mine)
+                    _reap(mine)
                     if ours():
                         with qr_lock:
-                            qr_proc["rc"] = rc
                             qr_state.update(state="ok", error=None)
                             qr_proc["proc"] = None
                         ready.set()
@@ -644,10 +641,9 @@ def start_qr_login():
                         pass
                     return
                 elif t == "error":
-                    rc = _reap(mine)
+                    _reap(mine)
                     if ours():
                         with qr_lock:
-                            qr_proc["rc"] = rc
                             qr_state.update(state="failed", error=msg.get("message") or "login failed")
                             qr_proc["proc"] = None
                         ready.set()
@@ -656,10 +652,9 @@ def start_qr_login():
             # EOF without a result: the binary died. Reap it, and only
             # fail the shared state when this helper is still the owner —
             # a superseded helper must never touch it.
-            rc = _reap(mine)
+            _reap(mine)
             if ours():
                 with qr_lock:
-                    qr_proc["rc"] = rc
                     if qr_state["state"] == "pending":
                         qr_state.update(state="failed",
                                         error="the login helper ended without logging in")
@@ -686,7 +681,6 @@ def start_qr_login():
 def stop_qr_login():
     with qr_lock:
         proc = qr_proc.pop("proc", None)
-        qr_proc["rc"] = None
         qr_state.update(state="idle", error=None)
         qr_art["text"] = None
         ready = qr_proc.pop("ready", None)
@@ -2056,7 +2050,7 @@ def family_reset_account():
     on logout and when a new account logs in, so one account's in-use
     list or warnings never leak into another's. Bumps the generation: a
     fetch started before the switch doesn't write the cache."""
-    global family_cache, family_generation, family_warned, family_borrow_seen
+    global family_cache, family_generation
     with family_lock:
         family_cache = None
         family_generation += 1
@@ -2325,9 +2319,8 @@ def drop_beta_password(app, channel):
 
 def drop_refused_password(app, req, branch=""):
     """Drop the stored beta password when Steam refused the one this
-    install tried: the explicit branch_password when set, else the stored
-    one for the channel. An explicitly typed password that failed leaves
-    the store alone, and so does a channel that sent nothing. The compare
+    install tried for the channel. A stored password that changed since
+    stays, and so does the one of a channel that sent nothing. The compare
     and the delete hold installed_lock together, so a concurrent unlock
     can't slip a new secret between them."""
     channel = branch
@@ -2340,7 +2333,7 @@ def drop_refused_password(app, req, branch=""):
     if not channel or channel == "public":
         return
     sent = req.get("branch_passwords") or {}
-    tried = req.get("branch_password") or sent.get(channel)
+    tried = sent.get(channel)
     if tried is None:
         return
     with installed_lock:
@@ -2363,11 +2356,6 @@ def dl_request(params, extra=None):
         raise RPCError(tr("need_login"), CODE_AUTH_REQUIRED)
     req = {"refresh_token": token, "app_id": int(params["id"]),
            "branch": params.get("branch") or "public"}
-    # A password-protected beta branch. Stdin only, like the token: never
-    # argv, never logged.
-    pw = params.get("branchPassword") or params.get("branch_password")
-    if pw:
-        req["branch_password"] = pw
     # A version target (protocol 1.3): the channel, build, typed manifests
     # or install-history reference the downloader resolves against PICS.
     # Stored beta passwords ride along keyed by branch; the downloader uses
@@ -2382,8 +2370,9 @@ def dl_request(params, extra=None):
         elif stored and not channel:
             req["branch_passwords"] = dict(stored)
     # A branch naming no target (the DLC catalog on a beta channel): the
-    # stored password unlocks it when no password was typed.
-    if params.get("branch") and params["branch"] != "public" and not pw and not params.get("target"):
+    # stored password unlocks it. Stdin only, like the token: never argv,
+    # never logged.
+    if params.get("branch") and params["branch"] != "public" and not params.get("target"):
         stored = (beta_passwords().get(str(params["id"])) or {})
         if params["branch"] in stored:
             req["branch_passwords"] = {params["branch"]: stored[params["branch"]]}
@@ -3330,25 +3319,18 @@ def workshop_subscriptions(app, session):
     return out
 
 
-def workshop_details(app, ids, session=None):
+def workshop_details(app, ids, session):
     """Published file details by id, batched. An item Steam no longer returns
     (delisted, private) is simply absent."""
     ids = [i for i in dict.fromkeys(str(x) for x in ids if x)]
     if not ids:
         return {}
-    own = session is None
-    if own:
-        session = cm_workshop_session()
-    try:
-        out = {}
-        for start in range(0, len(ids), WORKSHOP_PAGE):
-            for d in session.published_file_details(int(app), ids[start:start + WORKSHOP_PAGE]):
-                if d.get("id"):
-                    out[d["id"]] = d
-        return out
-    finally:
-        if own:
-            session.logoff()
+    out = {}
+    for start in range(0, len(ids), WORKSHOP_PAGE):
+        for d in session.published_file_details(int(app), ids[start:start + WORKSHOP_PAGE]):
+            if d.get("id"):
+                out[d["id"]] = d
+    return out
 
 
 def workshop_placement(app):
@@ -3764,11 +3746,8 @@ def verify_version(app):
         # dl_request adds the stored password for the target's channel.
         return {"target": target}
     if channel:
-        version = {"branch": channel}
-        stored = (beta_passwords().get(app) or {})
-        if channel in stored:
-            version["branchPassword"] = stored[channel]
-        return version
+        # dl_request adds the stored password for the branch.
+        return {"branch": channel}
     return {}
 
 
@@ -3917,23 +3896,20 @@ def start_job(params, kind):
     write_job_meta(job_id, {"app": app, "kind": kind, "dir": game_dir, "installDir": install_dir})
     os.makedirs(game_dir, exist_ok=True)
     dl_kind = "update" if kind == "update" else "install"
-    version = {k: params[k] for k in ("branch", "branchPassword", "branch_password", "target") if params.get(k)}
+    version = {"target": params["target"]} if params.get("target") else {}
     version["dlc"] = dlc_selection
     # The global download speed cap (protocol 1.21, issue #207): the core
     # sends it to plugins that speak 1.21. Absent means unlimited.
     if params.get("downloadLimit"):
         version["downloadLimit"] = int(params["downloadLimit"])
-    if kind == "update" and "target" not in version and "branch" not in version:
+    if kind == "update" and "target" not in version:
         # An unpinned game stays on the channel it was installed from
         # (like the Steam client), never silently back to public. The
-        # stored password unlocks it; without one the downloader refuses
-        # with the locked-branch error.
+        # stored password (dl_request adds it) unlocks it; without one the
+        # downloader refuses with the locked-branch error.
         channel = (load_state("installed.json", {}).get(app) or {}).get("channel") or ""
         if channel:
             version["branch"] = channel
-            stored = (beta_passwords().get(app) or {})
-            if channel in stored and "branchPassword" not in version and "branch_password" not in version:
-                version["branchPassword"] = stored[channel]
     threading.Thread(target=follow_install, args=(job_id, app, game_dir, dl_kind, version), daemon=True).start()
     return {}
 
@@ -4039,7 +4015,7 @@ def shader_dir_for(game_dir, app):
 
 def shader_staging_drop(app):
     """Delete the helper's shader staging for an app: jobs/shader-<app>-*
-    checkpoints and chunk dirs. The shader download runs after the install
+    chunk dirs, and the .json files older builds left. The shader download runs after the install
     is recorded, so a canceled run's staging outlives the plugin job id
     whose discard must clean it (that id only names the job's own files)."""
     app = str(app or "")
@@ -4910,11 +4886,8 @@ def game_details(params):
 
 # --- uninstall -------------------------------------------------------------
 
-def follow_uninstall(job_id, app, ev=None):
-    if ev is not None:
-        ev.wait(0.5)
-    else:
-        time.sleep(0.1)
+def follow_uninstall(job_id, app, ev):
+    ev.wait(0.5)
     with jobs_lock:
         job = jobs.get(job_id, {})
         if job.get("canceled"):
@@ -4988,7 +4961,7 @@ def job_cancel(params):
 
 
 # --- discarding a canceled job's data ---------------------------------------
-# Staging lives under $PLATYPUS_PLUGIN_DATA/jobs/<jobId>.{json,chunks} (written by
+# Staging lives under $PLATYPUS_PLUGIN_DATA/jobs/<jobId>.chunks (written by
 # platypus-steam-dl); start_job also leaves <jobId>.meta.json with the folder the
 # job installs into, so job.discard knows what to delete after a restart.
 
@@ -5075,7 +5048,8 @@ def job_discard(params):
     # A canceled shader run's staging (jobs/shader-<app>-*) outlives the
     # plugin job id, so it drops here rather than with the job's own files.
     shader_staging_drop(params.get("id", meta.get("app")))
-    # Staging: only these three names under jobs/, built from the validated id.
+    # Staging: only these names under jobs/, built from the validated id (older
+    # builds also wrote <jobId>.json).
     base = jobs_dir()
     shutil.rmtree(os.path.join(base, job_id + ".chunks"), ignore_errors=True)
     for suffix in (".json", ".json.new", ".meta.json"):
@@ -5471,7 +5445,7 @@ def initialize(params):
                 "1.19" if "1.19" in offered else
                 "1.18" if "1.18" in offered else
                 "1.17" if "1.17" in offered else "1.14")
-    return {"name": "Steam (standalone)", "version": "0.33.0", "api": API,
+    return {"name": "Steam (standalone)", "version": "0.33.1", "api": API,
             "protocol": protocol,
             "capabilities": ["library", "install", "launch", "auth", "discard", "save-context", "terms", "versions", "family",
                              "verify", "achievements", "playtime", "cloud-saves", "social", "chat", "settings", "install-options", "workshop", "redeem"],

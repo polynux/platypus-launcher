@@ -2,10 +2,10 @@
 // render under atlas with real-shaped data.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { act, cleanup, render as rtlRender, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TooltipProvider } from '../ds/tooltip';
-import { AtlasLibraryGrid, AtlasLibraryTable, AtlasLibraryPage, AtlasActiveChips, AtlasGameBadges, AtlasSkeleton, AtlasWarnings } from '../AtlasLibraryViews';
+import { AtlasLibraryGrid, AtlasLibraryTable, AtlasLibraryPage, AtlasActiveChips, AtlasGameBadges, AtlasWarnings } from '../AtlasLibraryViews';
 import { LibraryListDetail } from '../LibraryListDetail';
 import type { Game, Job, SessionEvent } from '../../types';
 import '../../lib/i18n';
@@ -111,7 +111,7 @@ describe('atlas table (issue #136)', () => {
     const onOpen = vi.fn();
     const onSort = vi.fn();
     render(
-      <AtlasLibraryTable games={gamesList} runners={[]} sort={null} onSort={onSort} jobs={jobsById([])} onOpen={onOpen} />,
+      <AtlasLibraryTable games={gamesList} sort={null} onSort={onSort} jobs={jobsById([])} onOpen={onOpen} />,
     );
     return { onOpen, onSort };
   }
@@ -122,7 +122,6 @@ describe('atlas table (issue #136)', () => {
     render(
       <AtlasLibraryTable
         games={games()}
-        runners={[]}
         sort={null}
         onSort={(k) => seen.push(k)}
         jobs={jobsById([])}
@@ -136,7 +135,7 @@ describe('atlas table (issue #136)', () => {
 
   it('sorts by title through the shared predicate', () => {
     const { rerender } = rtlRender(
-      <AtlasLibraryTable games={games()} runners={[]} sort={null} onSort={() => {}} jobs={jobsById([])} onOpen={() => {}} />,
+      <AtlasLibraryTable games={games()} sort={null} onSort={() => {}} jobs={jobsById([])} onOpen={() => {}} />,
       { wrapper: TooltipProvider },
     );
     const order = () =>
@@ -144,7 +143,7 @@ describe('atlas table (issue #136)', () => {
     expect(order()).toEqual(['alpha', 'beta', 'gamma']);
     cleanup();
     render(
-      <AtlasLibraryTable games={games()} runners={[]} sort={{ key: 'title', dir: 'desc' }} onSort={() => {}} jobs={jobsById([])} onOpen={() => {}} />,
+      <AtlasLibraryTable games={games()} sort={{ key: 'title', dir: 'desc' }} onSort={() => {}} jobs={jobsById([])} onOpen={() => {}} />,
     );
     expect(order()).toEqual(['gamma', 'beta', 'alpha']);
     void rerender;
@@ -152,7 +151,7 @@ describe('atlas table (issue #136)', () => {
   });
 
   it('keeps row actions available to keyboard focus', () => {
-    const { container } = rtlRender(<AtlasLibraryTable games={games()} runners={[]} sort={null} onSort={() => {}} jobs={jobsById([])} onOpen={() => {}} />, { wrapper: TooltipProvider });
+    const { container } = rtlRender(<AtlasLibraryTable games={games()} sort={null} onSort={() => {}} jobs={jobsById([])} onOpen={() => {}} />, { wrapper: TooltipProvider });
     const actions = container.querySelector('tr.group > td:last-child span.relative');
     expect(actions).toHaveClass('group-focus-within:opacity-100');
     expect(actions).not.toHaveClass('hidden');
@@ -177,7 +176,6 @@ describe('atlas page (issue #136)', () => {
     pluginName: (id: string) => (id === 'epic' ? 'Epic Games' : id),
     onOpenPlugins: () => {},
     jobs: [],
-    runners: [],
     onOpen: () => {},
     ...extra,
   });
@@ -226,7 +224,7 @@ describe('atlas page (issue #136)', () => {
   });
 });
 
-describe('atlas badges and skeletons (issue #136)', () => {
+describe('atlas badges (issue #136)', () => {
   it('shows update and lent badges', () => {
     const { unmount } = render(<AtlasGameBadges game={games()[0]} />);
     expect(screen.getByLabelText('Update available')).toBeInTheDocument();
@@ -258,18 +256,6 @@ describe('atlas badges and skeletons (issue #136)', () => {
     expect(screen.queryByLabelText('Update available')).toBeNull();
   });
 
-  it('renders a skeleton per view', () => {
-    const { unmount } = render(<AtlasSkeleton view="grid" />);
-    expect(screen.getByLabelText('Loading')).toBeInTheDocument();
-    unmount();
-    cleanup();
-    render(<AtlasSkeleton view="table" />);
-    expect(screen.getByLabelText('Loading')).toBeInTheDocument();
-    cleanup();
-    render(<AtlasSkeleton view="list" />);
-    expect(screen.getByLabelText('Loading')).toBeInTheDocument();
-  });
-
   it('list rows carry badges and removable chips', async () => {
     const user = userEvent.setup();
     const onTierChange = vi.fn();
@@ -286,6 +272,8 @@ describe('atlas badges and skeletons (issue #136)', () => {
         onStatusChange={() => {}}
         lendingValue="all"
         onLendingChange={() => {}}
+        queryValue=""
+        onQueryChange={() => {}}
         jobs={[]}
       />,
     );

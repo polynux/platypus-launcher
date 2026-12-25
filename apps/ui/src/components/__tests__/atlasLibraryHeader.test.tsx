@@ -46,7 +46,6 @@ const pageProps = (extra: Record<string, unknown> = {}) => ({
   pluginName: (id: string) => id,
   onOpenPlugins: () => {},
   jobs: [],
-  runners: [],
   onOpen: () => {},
   ...extra,
 });

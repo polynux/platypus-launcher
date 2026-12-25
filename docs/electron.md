@@ -73,18 +73,7 @@ bun run dev:sandbox --vnc    # also x11vnc + noVNC, prints the browser URL
 bun run dev:sandbox --clean  # delete the sandbox dir on exit (kept by default)
 ```
 
-The sandbox (`apps/desktop/scripts/sandbox.sh`) installs echo from the
-working tree, approves it and logs it in (code `letmein`), puts `testbin/`
-first on PATH, registers the fake Proton build as a runner
-(`compatibilitytools.d/FakeProton-Sandbox`) and seeds the library
-(`ECHO_GAMES=30`, `ECHO_SEED=7`, one `ECHO_FIXTURES` game per behaviour:
-run / clean exit / fail / crash). Vite listens on 5193, remote debugging
-(loopback only) on a free port from 9233 — both print at startup, and the
-debugging port answers `/json/list` for CDP scripts. Two sandboxes started
-together claim distinct displays and ports, so both run at once. Ctrl-C or
-app exit stops everything it started, by PID; the sandbox dir stays for
-inspection unless `--clean` was given. Details (env knobs, CDP driving,
-port claiming): `docs/testing.md`.
+What it sets up and how to drive it: [testing.md](testing.md).
 
 Ubuntu 24.04 restricts unprivileged user namespaces, so Electron under
 ~/dev needs an AppArmor profile with `userns`, e.g.
@@ -170,11 +159,10 @@ UI extension point).
 
 - One allowlist per surface: `apps/desktop/src/allowlist.ts` holds the app
   page's list — exactly the methods `apps/ui/src` calls (`allowlist.test.ts`
-  fails when the two drift apart) — instead of `core.methods`, which is what
-  the core serves, not what a caller may use. A future surface (another
-  WebContents, e.g. a theme or plugin-defined UI view) gets its own list
-  here, starting empty. Methods the UI never calls (`GetGameStatus`,
-  `RefreshSavePaths`, `SetSystemLanguages`, `Locale`) stay off the page's
+  fails when the two drift apart), not everything the core serves. A future
+  surface (another WebContents, e.g. a theme or plugin-defined UI view) gets
+  its own list here, starting empty. Methods the UI never calls (`GetGameStatus`,
+  `SetSystemLanguages`, `Locale`) stay off the page's
   list; they remain core methods (main calls `SetSystemLanguages` straight at
   the core, `GetGameStatus` backs its setters in Go).
 - Trust-granting goes through the main process: `ApprovePlugin` from the page
@@ -240,36 +228,11 @@ change applies from the next launch.
   pages) runs right away; library listings are already on-demand, so there
   is no rescan timer to gate.
 
-### Measurements
+Not checked on a real GPU: under software rendering, the window uses 230 MB
+more while it is hidden in the tray.
 
-Xvfb 1280×800 with software rendering (no GPU: absolute RSS is higher than
-on a real desktop; the deltas are what matter), scratch HOME, the echo
-plugin's Echo Tiny with `ECHO_GAME_SECONDS=300`, mean of 10 rounds 2 s
-apart after ~8 s settle:
+## Window and store view
 
-| state | Electron CPU / RSS | core CPU / RSS |
-|---|---|---|
-| idle, focused, before (1e174d8, fresh HOME) | 0.74% / 680 MB | 1.96% / 126 MB |
-| idle, focused, after (switch off, fresh HOME) | 0.40% / 676 MB | 1.07% / 98 MB |
-| idle, unfocused (xterm focused) | 0.50% / 692 MB | 0.87% / 47 MB |
-| game running, window open | 0.31% / 693 MB | 0.74% / 47 MB |
-| game running, hidden to tray | 0.50% / 925 MB | 0.61% / 39 MB |
-| after exit, window back | 0.45% / 696 MB | 0.50% / 39 MB |
-
-Idle is at parity with before when the switch is off; CPU stays flat in
-every state. The hidden window's +230 MB sits in the browser process and is
-released when the window shows again (696 MB after exit, no leak) — under
-SwiftShader this looks like a software-compositing artifact; worth
-re-checking on real GPU hardware, where hiding should release surfaces
-instead. Core RSS differences between runs are Go scavenger age (the longer
-a core has run, the lower), not workload.
-
-## What the shell does not do yet
-
-- Types: the bridge is typed by `go run ./cmd/gen-ts` (or `bun run gen-ts`
-  from the root), which reflects over the App's exported methods and the
-  structs they exchange (`internal/gents`) into `apps/ui/src/gen/` (checked
-  in; a Go test fails when it is stale).
 - Desktop polish: the window remembers size/position/maximized
   (`window-state.json` in userData, clamped to the displays now attached), the
   window and the AppImage/`.desktop` use `packaging/icons`, a second launch
@@ -281,9 +244,10 @@ a core has run, the lower), not workload.
 - Store view: each embedded store view and store popup answers F12 /
   Ctrl+Shift+I with DevTools for its own contents (detached), under the same
   conditions as the main window (development with `PLATYPUS_DEVTOOLS=1`).
-- Packaging (electron-builder / AppImage), auto-update.
+- Chromium logs `'--ozone-platform=wayland' is not compatible with Vulkan`.
+  It is harmless: GPU compositing and rasterization stay on.
+
+## What the shell does not do yet
+
+- Auto-update.
 - Event delivery when no window is open (events are dropped).
-- `GPU`: history — `PLATYPUS_GPU` and the DMA-BUF switch concerned only
-  WebKitGTK, the previous shell. Chromium logs
-  `'--ozone-platform=wayland' is not compatible with Vulkan` (harmless:
-  GPU compositing and rasterization report "enabled", Vulkan off).

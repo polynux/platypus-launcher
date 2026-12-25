@@ -22,16 +22,24 @@ var (
 	echoErr  error
 )
 
+// sharedBinDir holds the binary a test run builds once; runTests removes it.
+var sharedBinDir string
+
+func runTests(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "platypus-test-bin-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	sharedBinDir = dir
+	return m.Run()
+}
+
 // buildEcho compiles plugins/echo once per test run.
 func buildEcho(t *testing.T) string {
 	t.Helper()
 	echoOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "platypus-echo-")
-		if err != nil {
-			echoErr = err
-			return
-		}
-		echoBin = filepath.Join(dir, "platypus-echo")
+		echoBin = filepath.Join(sharedBinDir, "platypus-echo")
 		out, err := exec.Command("go", "build", "-o", echoBin, "platypus/plugins/echo").CombinedOutput()
 		if err != nil {
 			echoErr = errors.New(string(out))

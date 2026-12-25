@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("p", "bin/platypus-epic")
 p = importlib.util.module_from_spec(importlib.util.spec_from_loader("p", loader))
 loader.exec_module(p)
+p.installed_games = lambda: {}
 
 def run(name, before, after, resumed=False):
     base = os.path.join(tmp, name)

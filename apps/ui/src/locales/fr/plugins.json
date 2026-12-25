@@ -9,7 +9,6 @@
   "section": {
     "store": "plugins de boutique",
     "data": "plugins de données · pas de code, toujours actifs",
-    "builtIn": "intégrés",
     "builtInAtlas": "Intégrés"
   },
   "empty": {
@@ -25,8 +24,7 @@
     "invalid": "invalide",
     "needsNewer": "exige un Platypus plus récent",
     "tooOld": "trop ancien pour ce Platypus",
-    "data": "données",
-    "builtIn": "intégré"
+    "data": "données"
   },
   "card": {
     "running": "en cours",
@@ -135,11 +133,9 @@
     "title": "Désinstaller {{name}} ?",
     "detail": "Supprime le plugin et ses données enregistrées (approbation, réglages, connexion). Les jeux installés restent sur le disque et dans la bibliothèque, marqués « boutique manquante ».",
     "removeGames": "Supprimer aussi ses jeux de la bibliothèque",
-    "confirm": "Désinstaller",
-    "actionFailed": "Platypus n'a pas pu désinstaller {{name}}."
+    "confirm": "Désinstaller"
   },
   "install": {
-    "actionFailed": "Platypus n'a pas pu installer ce plugin.",
     "notAZip": "Ce fichier n'est pas un zip de plugin.",
     "replaceTitle": "Remplacer {{name}} ?",
     "replaceDetail": "La version {{current}} est installée. Installer {{new}} à la place ? L'ancien dossier est remplacé, jamais fusionné.",

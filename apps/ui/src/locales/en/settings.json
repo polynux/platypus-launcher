@@ -173,7 +173,7 @@
   "modeHint": {
    "destructive": "Back up before removing, deleting or uninstalling.",
    "all": "Also back up after each session ends.",
-   "off": "Never back up automatically."
+   "off": "Only backs up the games set to always back up."
   },
   "afterSessionLabel": "Back up after each session",
   "atlasAutoLabel": "Back up saves automatically",

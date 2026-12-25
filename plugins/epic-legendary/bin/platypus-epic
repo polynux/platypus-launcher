@@ -194,10 +194,9 @@ def custom_attr(meta, name):
 
 
 def installed_games():
-    try:
-        games = legendary_json("list-installed", "--json", timeout=120)
-    except RPCError:
-        return {}
+    """The installed games by app name. A failed list raises: an empty answer
+    would show every game as not installed, and let a discard delete them."""
+    games = legendary_json("list-installed", "--json", timeout=120)
     return {g["app_name"]: g for g in games if g.get("app_name") and not g.get("is_dlc")}
 
 
@@ -615,6 +614,8 @@ def start_job(params, kind):
     app, job_id = params["id"], params["jobId"]
     manifest, meta = target_manifest(app, params.get("target")) if kind != "uninstall" else (None, {})
     if kind == "install":
+        # legendary reuses the folder of an existing install, whatever
+        # --base-path says.
         platform = str(meta.get("platform") or "Windows")
         args = ["-y", "install", app, "--base-path", params["installDir"], "--skip-sdl",
                 "--platform", platform]
@@ -709,7 +710,11 @@ def installed_after(app, kind):
     except Exception as e:
         log("warn", f"couldn't archive {app} after {kind}: {e}")
         ref = None
-    build = str((installed_games().get(app) or {}).get("version") or "")
+    try:
+        build = str((installed_games().get(app) or {}).get("version") or "")
+    except RPCError as e:
+        log("warn", f"couldn't read the installed version of {app}: {e}")
+        return {}
     if not build:
         return {}
     installed = {"build": build, "versionName": build}
@@ -848,7 +853,11 @@ def note_job_dir(job_id):
         if m is None or m.get("noted"):
             return  # an update makes none; a resumed job had its chance
         m["noted"] = True
-        new = new_dirs(meta, m)
+        try:
+            new = new_dirs(meta, m)
+        except RPCError as e:
+            log("warn", f"couldn't tell which folder job {job_id} made: {e}")
+            new = []
         if len(new) == 1:
             m["dirs"] = new
         try:
@@ -1252,7 +1261,7 @@ def initialize(params):
     capabilities = ["library", "install", "launch", "auth", "discard", "verify", "playtime", "versions"]
     if achievements_supported():
         capabilities.append("achievements")
-    return {"name": "Epic Games (legendary)", "version": "0.4.1", "api": API,
+    return {"name": "Epic Games (legendary)", "version": "0.4.2", "api": API,
             "capabilities": capabilities, "missing": []}
 
 

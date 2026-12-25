@@ -2,16 +2,15 @@
 // The /22 Storage page (issue #138): drive cards + panels.
 // Moved out of StorageView.tsx (issue #156) so each file holds one presentation.
 import { useTranslation } from 'react-i18next';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FolderInput, FolderOpen, HardDrive, Loader2, RefreshCw, ScanLine, Trash2, TriangleAlert } from 'lucide-react';
 import type { DiskUsage, Game, Job } from '../types';
 import { ATLAS_PAGE, Cover, EmptyState } from './ui';
 import { Button } from './ds/button';
-import { RemoveFirstRow, RemoveConfirmPanel, parentFolder, useRemoveCheck } from './MaintenanceTab';
+import { parentFolder } from './MaintenanceTab';
 import { MoveDialog } from './MoveDialog';
-import { Modal } from './Modal';
 import { saveSkippedNote } from '../lib/plainError';
-import { formatBytes, heroImages, isPluginGame, lastPlayedAgo } from '../lib/games';
+import { heroImages, isPluginGame, lastPlayedAgo } from '../lib/games';
 import { figure, deviceFacts, isWithinFolder, PrefixBackups, RemoveFlow } from './StorageView';
 import type { StorageData } from './useStorageData';
 
@@ -120,7 +119,7 @@ export function AtlasDriveCard({ drive: d, rows, data, defaultFolder }: { drive:
         {known && total > 0 && rows.map((r, i) => (
           <div
             key={r.game_id}
-            className="shrink-0 bg-[color-mix(in_srgb,var(--color-accent)_75%,var(--color-surface-strong))] transition-[width]"
+            className="shrink-0 transition-[width]"
             style={{ width: `${Math.max(0, ((r.size_bytes + r.prefix_bytes) / d.total_bytes) * 100)}%`, minWidth: i === 0 ? 3 : undefined, backgroundColor: `color-mix(in srgb, var(--color-accent) ${i % 2 ? 55 : 75}%, var(--color-surface-strong))` }}
             title={`${r.title} · ${figure(r.size_bytes + r.prefix_bytes)}`}
           />

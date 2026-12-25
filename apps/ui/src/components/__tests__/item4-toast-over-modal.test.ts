@@ -8,7 +8,7 @@ const src = (p: string) => fs.readFileSync(path.join(__dirname, '../..', p), 'ut
 // Item 4: the toast must sit above an open modal. Issue #64 moved the toast
 // to Sonner (top-right, ds/sonner.tsx): Sonner's own z-index (999999999)
 // beats the modal overlay's z-50 wherever the toast mounts, and the toast's
-// DESIGN §6.6 shape lives in the Sonner wrapper + style.css.
+// shape lives in the Sonner wrapper + style.css.
 const zValue = (cls) => {
   const m = cls.match(/z-\[(\d+)\]|z-(\d+)/);
   return m ? Number(m[1] ?? m[2]) : NaN;

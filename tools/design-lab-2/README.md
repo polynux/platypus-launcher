@@ -7,7 +7,7 @@ bun install
 bun run dev   # http://localhost:5176
 ```
 
-The index page lists every round (`/1` to `/24`). **`/22` (Atlas, top bar) is the main design**: `/21` with every feature of the launcher placed.
+**`/22` (Atlas, top bar) is the main design**: `/21` with every feature of the launcher placed.
 
 - top bar: Home, Library and Store; the command palette; downloads (progress ring), needs attention, friends and a menu for Activity, Runners, Plugins, Storage, Settings, Redeem and Add a game
 - library bar: All / Installed, one tab per store plus Sideloaded, collections, filters, and the list / covers / table views
@@ -17,7 +17,7 @@ The index page lists every round (`/1` to `/24`). **`/22` (Atlas, top bar) is th
 - game colour (off, accent, whole app) and the theme (dark, black, light) live in Settings > Appearance
 - the footer's States button previews loading, offline, core unreachable, empty library and the after-update notice (lab only)
 
-`/21` is the previous reference; `/23` and `/24` are the other layouts tried for the whole app. The other routes are kept for the history of decisions.
+`/21` is the game page `/22` is built on. `/16` and `/18` may be built as secondary themes. The other rounds were removed; they are in the git history.
 
 Shared code lives in `src/core`:
 

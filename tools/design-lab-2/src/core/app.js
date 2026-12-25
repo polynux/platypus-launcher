@@ -132,7 +132,6 @@ export const SEED_COLLECTIONS = [
   { id: 'deck', name: 'Steam Deck verified', kind: 'smart', rule: { tier: ['native', 'platinum'] }, ruleText: 'Runs natively or rated Platinum', pinned: false },
   { id: 'rpg', name: 'Long RPGs', kind: 'manual', ids: ['bg3', 'witcher3', 'kcd2', 'cyberpunk', 'starfield', 'fallout3'], pinned: false },
 ];
-export const GHOSTS = { portal2: { title: 'Portal 2', why: 'Removed from your library on Steam' } };
 export const DEFAULT_FAVS = ['bg3', 'factorio', 'hades2', 'stardew'];
 
 export const OWN_STATUS = [
@@ -411,5 +410,3 @@ export function tintVars(tone, tint, theme, { vivid, toneAt }) {
 }
 
 export const gb = (n) => (n >= 1000 ? `${(n / 1000).toFixed(2)} TB` : `${n < 10 ? n.toFixed(1) : Math.round(n)} GB`);
-export const tierRank = (t) => TIER_ORDER.indexOf(t);
-export const copySize = (g) => parseFloat(activeCopy(g).size) || 0;

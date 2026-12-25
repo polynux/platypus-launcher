@@ -1,25 +1,11 @@
-import type { LedgerEntry, VersionBuild, VersionBuildSource, VersionChannel, VersionInfo, VersionPin, VersionTarget } from '../types';
+import type { TFunction } from 'i18next';
+import type { LedgerEntry, VersionBuild, VersionChannel, VersionInfo, VersionPin, VersionTarget } from '../types';
 
 /** What the user picked in the version dialog. */
 export type VersionChoice =
   | { kind: 'channel'; id: string }
   | { kind: 'build'; id: string }
   | { kind: 'manual'; text: string };
-
-/** Shown before installing a version other than the one the user has. A
- *  downgrade can corrupt saves, and online play may refuse a mismatched build;
- *  Platypus backs nothing up itself. */
-export const VERSION_WARNING =
-  'Cloud saves and online play may not match this version. An older build can corrupt saves made by a newer one, and Platypus backs nothing up itself.';
-
-export const SOURCE_LABEL: Record<VersionBuildSource, string> = {
-  store: 'from the store',
-  archive: 'from your install history',
-  manual: 'typed by you',
-};
-
-export const sourceLabel = (s: string | undefined): string =>
-  s === 'archive' ? SOURCE_LABEL.archive : s === 'manual' ? SOURCE_LABEL.manual : SOURCE_LABEL.store;
 
 /** The target the backend queues. Typed text rides in manual.input, as typed. */
 export function targetOf(choice: VersionChoice): VersionTarget {
@@ -50,13 +36,15 @@ export function isCurrent(info: VersionInfo, choice: VersionChoice | null): bool
   return info.builds.some((b) => b.id === choice.id && b.current);
 }
 
-export function pinLabel(pin: VersionPin, info?: Pick<VersionInfo, 'channels' | 'builds'>): string {
+/** The pinned version as the UI names it ("channel Beta", "build 2.0.0").
+ *  The names themselves come from the plugin; only the kind word translates. */
+export function pinText(t: TFunction, pin: VersionPin, info?: Pick<VersionInfo, 'channels' | 'builds'>): string {
   if (pin.kind === 'channel') {
     const c = info?.channels.find((x) => x.id === pin.id);
-    return `channel ${c?.name ?? pin.id}`;
+    return t('gameOps:versions.pinChannel', { name: c?.name ?? pin.id });
   }
   const b = info?.builds.find((x) => x.id === pin.id);
-  return `build ${b?.name ?? pin.id}`;
+  return t('gameOps:versions.pinBuild', { name: b?.name ?? pin.id });
 }
 
 export function buildTitle(b: VersionBuild): string {

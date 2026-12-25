@@ -119,24 +119,22 @@ describe('tone variables', () => {
 
   it('takes only the accent pair in accent mode', () => {
     const vars = toneVariables('accent', tone);
-    expect(vars['--color-accent']).toBe(vars['--primary']);
+    expect(vars['--color-accent']).toBeTruthy();
     expect(vars['--color-accent-strong']).toBeTruthy();
-    expect(vars['--color-on-accent']).toBe(vars['--primary-foreground']);
+    expect(vars['--color-on-accent']).toBeTruthy();
     // Surfaces, lines and text keep the theme's values.
     expect(vars['--color-ground']).toBeUndefined();
-    expect(vars['--border']).toBeUndefined();
+    expect(vars['--color-hairline']).toBeUndefined();
     expect(vars['--color-text']).toBeUndefined();
   });
 
   it('takes the surfaces, lines and text in whole mode', () => {
     const vars = toneVariables('whole', tone);
-    for (const name of ['--color-ground', '--background', '--card', '--popover', '--color-raised', '--color-surface',
-      '--color-surface-strong', '--color-hairline', '--border', '--input', '--color-text', '--color-text-body',
+    for (const name of ['--color-ground', '--color-popover', '--color-raised', '--color-surface',
+      '--color-surface-strong', '--color-hairline', '--color-text', '--color-text-body',
       '--color-text-muted', '--color-text-faint', '--color-accent', '--color-accent-strong', '--color-on-accent']) {
       expect(vars[name], name).toMatch(/^rgb\(\d+ \d+ \d+\)$/);
     }
-    expect(vars['--color-ground']).toBe(vars['--background']);
-    expect(vars['--color-text']).toBe(vars['--card-foreground']);
   });
 
   it('paints the new tokens in whole mode so the light scheme has no gaps', () => {
@@ -175,7 +173,7 @@ describe('schemes x tints (issue #134: 3 schemes, 3 tints)', () => {
 
   it('whole sets every surface and text token per scheme', () => {
     const expected = ['--color-ground', '--color-ground-2', '--color-raised', '--color-surface',
-      '--color-surface-strong', '--color-hairline', '--color-hairline-strong', '--popover',
+      '--color-surface-strong', '--color-hairline', '--color-hairline-strong', '--color-popover',
       '--color-text', '--color-text-body', '--color-text-muted', '--color-text-faint',
       '--color-accent', '--color-accent-dim'];
     for (const scheme of ['dark', 'light', 'black'] as const) {
@@ -351,7 +349,6 @@ describe('the theme\'s own colours come back', () => {
     // Back to the Dashboard: the tone clears, and the theme stays what it was.
     applyGameTone('off', null);
     expect(css('--color-ground')).toBe('#070a10');
-    expect(css('--background')).toBe('#070a10');
     expect(css('--color-accent')).toBe('#7dd3fc');
     expect(css('--color-text')).toBe('#f4efe9');
   });

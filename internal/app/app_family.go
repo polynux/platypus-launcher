@@ -14,8 +14,8 @@ import (
 	"platypus/internal/types"
 )
 
-// Family (the `family` capability, protocol 1.8, docs/plans/launcher-parity.md
-// §2.5): the store's family group, the games members lend (LibraryGame.sharedBy,
+// Family (the `family` capability, protocol 1.8, docs/plugins/protocol.md
+// "Family"): the store's family group, the games members lend (LibraryGame.sharedBy,
 // marked by the store adapter), and the warning a plugin raises while a
 // borrowed game is in use. Platypus shows members and warnings; it never enforces
 // exclusions or parental limits, those are the store's rules.

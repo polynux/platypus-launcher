@@ -68,17 +68,6 @@ func TestVersionSetJSON(t *testing.T) {
 				t.Errorf("%s: Contains(%s) = %v, want %v", name, ver, !want, want)
 			}
 		}
-		// Round trip keeps the meaning.
-		out, _ := json.Marshal(s)
-		var back VersionSet
-		if err := json.Unmarshal(out, &back); err != nil {
-			t.Errorf("%s: re-reading %s: %v", name, out, err)
-		}
-		for ver, want := range c.contains {
-			if back.Contains(v(t, ver)) != want {
-				t.Errorf("%s: after a round trip Contains(%s) = %v", name, ver, !want)
-			}
-		}
 	}
 }
 

@@ -1,13 +1,13 @@
 // i18n: converted
 import { useTranslation } from 'react-i18next';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { Effect } from 'effect';
 import type { Game, Job, ProtonVersion } from '../types';
 import type { types as gen } from '../gen/models';
 import { LauncherApi } from '../effect/runtime';
 import { coreErrMsg } from '../lib/coreError';
-import { Cover, EmptyState, ListRow, Section, ViewHeader } from './ui';
+import { EmptyState, ListRow, Section, ViewHeader } from './ui';
 import { Button } from './ds/button';
 import { Badge } from './ds/badge';
 import { formatBytes } from '../lib/games';
@@ -27,9 +27,6 @@ export interface SystemViewProps {
   /** Reports install/remove failures (issue #142, M7). */
   onNotify?: (msg: string, kind: 'err') => void;
 }
-
-/** The picker's value for "no default": Radix needs a non-empty item value. */
-const AUTOMATIC = 'automatic';
 
 export function SystemView({ runners, onRefresh, scanning, games, onDefaultRunner, jobs, onNotify }: SystemViewProps) {
   const { t } = useTranslation(['nav', 'runners', 'errors']);

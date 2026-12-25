@@ -542,7 +542,7 @@ func TestManifestETag304And200(t *testing.T) {
 func TestIndexRoundTripThroughGzip(t *testing.T) {
 	t.Parallel()
 	cache := filepath.Join(t.TempDir(), "cache")
-	idx, err := BuildIndex([]byte(fixtureYAML), `"e"`, cache)
+	idx, err := BuildIndex([]byte(fixtureYAML), cache)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +564,7 @@ func TestIndexRoundTripThroughGzip(t *testing.T) {
 	if err := json.NewDecoder(gz).Decode(&back); err != nil {
 		t.Fatal(err)
 	}
-	if back.Etag != `"e"` || back.Version != IndexVersion {
+	if back.Version != IndexVersion {
 		t.Errorf("meta = %+v", back)
 	}
 }

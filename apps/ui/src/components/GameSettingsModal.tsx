@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, ArrowLeft } from 'lucide-react';
 import type { Game, GameJobKind, GameSettings, Job, ProtonVersion, RemoveOptions, StorePlugin, Tweak } from '../types';
@@ -135,7 +135,6 @@ export function GameSettingsModal(p: GameSettingsModalProps) {
     <>
       {game.store === 'custom' && <CustomGameYear game={game} onChanged={p.onCustomized} />}
       <GeneralSettings
-        embedded
         game={game}
         runners={p.runners}
         onClose={p.onClose}

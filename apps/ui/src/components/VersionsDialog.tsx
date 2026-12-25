@@ -14,10 +14,9 @@ import { LauncherApi } from '../effect/runtime';
 import { ensureTerms } from '../lib/termsRequest';
 import { openExternal } from '../lib/external';
 import {
-  buildTitle, channelLocked, choiceIsEmpty, isCurrent, lastInstall, pinOf, samePin, shortDate, targetOf,
+  buildTitle, channelLocked, choiceIsEmpty, isCurrent, lastInstall, pinOf, pinText, samePin, shortDate, targetOf,
   type VersionChoice,
 } from '../lib/versions';
-import type { VersionPin } from '../types';
 import { ErrorNotice } from './ErrorNotice';
 import { coreErrMsg } from '../lib/coreError';
 import { notify } from '../lib/notify';
@@ -25,19 +24,6 @@ import { loginActionFor } from '../lib/storeLogin';
 
 /** Reloading the channel list after an unlock: sync or async. */
 type ReloadChannels = Promise<void> | void;
-
-/** The pinned version as the dialog names it ("channel Beta", "build 2.0.0").
- *  The names themselves come from the plugin; only the kind word translates.
- *  (lib/versions' pinLabel stays as the game page's English source until the
- *  game-area conversion owns it.) */
-function pinText(t: TFunction, pin: VersionPin, info?: Pick<VersionInfo, 'channels' | 'builds'>): string {
-  if (pin.kind === 'channel') {
-    const c = info?.channels.find((x) => x.id === pin.id);
-    return t('gameOps:versions.pinChannel', { name: c?.name ?? pin.id });
-  }
-  const b = info?.builds.find((x) => x.id === pin.id);
-  return t('gameOps:versions.pinBuild', { name: b?.name ?? pin.id });
-}
 
 /** Where a build comes from, as the builds list names it. */
 function sourceText(t: TFunction, s: string | undefined): string {
@@ -80,7 +66,16 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
       (e) => setError(coreErrMsg(e)),
     );
   }, [game.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { void load(); }, [load]);
+  // The version changes under an open page when a queued switch finishes.
+  useEffect(() => { void load(); }, [load, game.version]);
+
+  // Closing an embedded page would close the settings around it, with whatever
+  // else is unsaved there: it shows the new state instead.
+  const finished = async () => {
+    if (!embedded) return onClose();
+    setStep('pick');
+    await load();
+  };
 
   const select = (c: VersionChoice) => { setChoice(c); setStep('pick'); };
   const type = (text: string) => { setTyped(text); setChoice({ kind: 'manual', text }); setStep('pick'); };
@@ -117,7 +112,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
         else onNotify(t('gameOps:versions.installQueued', { title: game.title }), 'busy');
       }
       onChanged();
-      onClose();
+      await finished();
     } catch (e) {
       const action = loginActionFor(e, game.source, t('gameOps:install.logIn'));
       if (action) notify.error(coreErrMsg(e), { action });
@@ -159,7 +154,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
       await Effect.runPromise(LauncherApi.updateGame(game));
       onNotify(t('gameOps:versions.updateQueued', { title: game.title }), 'busy');
       onChanged();
-      onClose();
+      await finished();
     } catch (e) {
       const action = loginActionFor(e, game.source, t('gameOps:install.logIn'));
       if (action) notify.error(coreErrMsg(e), { action });
@@ -325,7 +320,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
                 </span>
               </label>
               <div className="mt-4 flex justify-end gap-2.5">
-                <Button variant="neutral" onClick={onClose} disabled={busy}>{t('common:close')}</Button>
+                {!embedded && <Button variant="neutral" onClick={onClose} disabled={busy}>{t('common:close')}</Button>}
                 <Button
                   variant="primary"
                   disabled={!ready || busy}
@@ -338,7 +333,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
           )}
         </>
       )}
-      {error && (
+      {error && !embedded && (
         <div className="mt-5 flex justify-end">
           <Button variant="neutral" onClick={onClose}>{t('common:close')}</Button>
         </div>

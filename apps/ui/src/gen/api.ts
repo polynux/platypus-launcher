@@ -43,7 +43,6 @@ export interface CoreApi {
   DeleteSaveBackup(gameID: string, backupID: string): Promise<void>;
   DetectGameExecutable(path: string): Promise<types.DetectResult>;
   DiscardJob(id: string): Promise<void>;
-  DismissMigrationNotice(): Promise<void>;
   ForceStopGame(gameID: string): Promise<void>;
   GameCrashHints(game: types.Game): Promise<types.CrashHints | null>;
   GetAutoBackupState(game: types.Game): Promise<types.AutoBackupState>;
@@ -57,7 +56,6 @@ export interface CoreApi {
   GetGameAutoUpdate(gameID: string): Promise<boolean>;
   GetGameCompat(game: types.Game): Promise<types.Compat>;
   GetGameDetails(game: types.Game): Promise<types.GameDetails | null>;
-  GetGameFix(game: types.Game): Promise<types.GameFixInfo | null>;
   GetGameFolders(): Promise<types.GameFolder[]>;
   GetGameOptions(game: types.Game): Promise<types.GameOptions>;
   GetGameSaveBackup(gameID: string): Promise<string>;
@@ -79,7 +77,6 @@ export interface CoreApi {
   GetRunnerOptions(game: types.Game): Promise<types.SettingsSchema>;
   GetSavePaths(game: types.Game): Promise<types.SavePath[]>;
   GetTheme(id: string): Promise<types.ThemeTokens>;
-  GetThemeCatalog(): Promise<types.ThemeCatalogEntry[]>;
   GetThemeLayout(view: string): Promise<types.ThemeLayout | null>;
   GetTweaks(): Promise<types.Tweak[]>;
   InstallGame(game: types.Game): Promise<types.Job>;
@@ -108,7 +105,6 @@ export interface CoreApi {
   Locale(): Promise<string>;
   MakeDefaultGameFolder(path: string): Promise<types.GameFolder[]>;
   MakeGameExecutable(gameID: string): Promise<types.Game>;
-  MigrationNotice(): Promise<types.MigrationNotice | null>;
   MoveGame(game: types.Game, parent: string): Promise<types.Job>;
   MoveJobToFront(id: string): Promise<void>;
   OpenClient(source: string): Promise<string>;
@@ -135,7 +131,6 @@ export interface CoreApi {
   RedeemCode(source: string, code: string): Promise<types.RedeemResult>;
   RefreshDiskUsage(): Promise<types.DiskUsage>;
   RefreshSaveManifest(): Promise<void>;
-  RefreshSavePaths(game: types.Game): Promise<types.SavePath[]>;
   RememberCollectionTitles(titles: Record<string, string>): Promise<types.Collection[]>;
   RemoveCollectionGame(id: string, gameID: string): Promise<types.Collection[]>;
   RemoveCustomGame(id: string): Promise<void>;
@@ -256,7 +251,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'DeleteSaveBackup',
   'DetectGameExecutable',
   'DiscardJob',
-  'DismissMigrationNotice',
   'ForceStopGame',
   'GameCrashHints',
   'GetAutoBackupState',
@@ -270,7 +264,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'GetGameAutoUpdate',
   'GetGameCompat',
   'GetGameDetails',
-  'GetGameFix',
   'GetGameFolders',
   'GetGameOptions',
   'GetGameSaveBackup',
@@ -292,7 +285,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'GetRunnerOptions',
   'GetSavePaths',
   'GetTheme',
-  'GetThemeCatalog',
   'GetThemeLayout',
   'GetTweaks',
   'InstallGame',
@@ -321,7 +313,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'Locale',
   'MakeDefaultGameFolder',
   'MakeGameExecutable',
-  'MigrationNotice',
   'MoveGame',
   'MoveJobToFront',
   'OpenClient',
@@ -348,7 +339,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'RedeemCode',
   'RefreshDiskUsage',
   'RefreshSaveManifest',
-  'RefreshSavePaths',
   'RememberCollectionTitles',
   'RemoveCollectionGame',
   'RemoveCustomGame',

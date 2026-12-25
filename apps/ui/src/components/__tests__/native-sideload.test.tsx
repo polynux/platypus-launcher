@@ -1,9 +1,8 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Effect } from 'effect';
-import type { Game, StorePlugin } from '../../types';
+import type { Game } from '../../types';
 
 const api = vi.hoisted(() => ({
   pickGameExecutable: vi.fn(),
@@ -59,7 +58,7 @@ const custom = (o: Partial<Game> = {}): Game => ({
 }) as Game;
 
 const base = {
-  runners: [], activity: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+  runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {}, jobs: [],
 };
 
@@ -95,7 +94,6 @@ describe('AddGameModal run with (issue #47)', () => {
   }
 
   it('shows the detected value as the default and hides the prefix for native games', async () => {
-    const user = userEvent.setup();
     open();
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: '/games/gem/gem' } });
     await waitFor(() => expect(api.detectGameExecutable).toHaveBeenCalledWith('/games/gem/gem'));

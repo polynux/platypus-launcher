@@ -64,37 +64,6 @@ export function viewToLocation(view: View): ViewLocation {
   }
 }
 
-// Pathname + validated search/params → View. Unknown paths fall back to the
-// dashboard; an invalid game `from` defaults to dashboard like openGame does.
-export function locationToView(
-  pathname: string,
-  search: Record<string, unknown> = {},
-  params: Record<string, string> = {},
-): View {
-  if (pathname === '/') return { name: 'dashboard' };
-  if (pathname === '/library') {
-    const collection = typeof search.collection === 'string' ? search.collection : undefined;
-    return collection === undefined ? { name: 'library' } : { name: 'library', collection };
-  }
-  if (pathname === '/activity') return { name: 'activity' };
-  if (pathname === '/fixes') return { name: 'fixes' };
-  if (pathname === '/runners') return { name: 'runners' };
-  if (pathname === '/storage') return { name: 'storage' };
-  if (pathname === '/plugins') return { name: 'plugins' };
-  if (pathname === '/downloads') return { name: 'downloads' };
-  if (pathname === '/settings') return { name: 'settings' };
-  if (pathname.startsWith('/game/')) {
-    const id = params.id ?? decodeURIComponent(pathname.slice('/game/'.length).split('/')[0] ?? '');
-    return { name: 'game', id, from: parseGameFrom(search.from) };
-  }
-  if (pathname.startsWith('/store/')) {
-    const plugin = params.plugin ?? decodeURIComponent(pathname.slice('/store/'.length).split('/')[0] ?? '');
-    const url = typeof search.url === 'string' ? search.url : undefined;
-    return url === undefined ? { name: 'store', plugin } : { name: 'store', plugin, url };
-  }
-  return { name: 'dashboard' };
-}
-
 // Matched route → View (what useView maps through).
 export function matchToView(
   routeId: string,
@@ -232,5 +201,3 @@ declare module '@tanstack/react-router' {
 export function createTestRouter(AppComponent: React.ComponentType, initialPath: string) {
   return createAppRouter(AppComponent, createMemoryHistory({ initialEntries: [initialPath] }));
 }
-
-export { createMemoryHistory, createHashHistory };

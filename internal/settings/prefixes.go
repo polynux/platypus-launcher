@@ -5,18 +5,8 @@ import (
 	"strings"
 )
 
-// DefaultPrefixesFolder is where Wine prefixes are created unless the user
-// chose another folder: <data>/prefixes, one folder per game inside it.
-func DefaultPrefixesFolder() string {
-	data, err := DataDir()
-	if err != nil {
-		return ""
-	}
-	return DefaultPrefixesFolderFor(data)
-}
-
-// DefaultPrefixesFolderFor is the default prefixes folder under dataDir
-// (issue #41: the App passes its configured data dir).
+// DefaultPrefixesFolderFor is where Wine prefixes are created unless the user
+// chose another folder: <dataDir>/prefixes, one folder per game inside it.
 func DefaultPrefixesFolderFor(dataDir string) string {
 	if dataDir == "" {
 		return ""
@@ -25,7 +15,7 @@ func DefaultPrefixesFolderFor(dataDir string) string {
 }
 
 // PrefixesFolder is where Wine prefixes are created: the user's choice, or
-// "" for the default (DefaultPrefixesFolder).
+// "" for the default (DefaultPrefixesFolderFor).
 func (s *Store) PrefixesFolder() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

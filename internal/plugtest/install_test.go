@@ -166,3 +166,23 @@ func TestInstallScriptCopiesASubfolderThemeRecursively(t *testing.T) {
 		}
 	}
 }
+
+// A file that can't be copied fails the install: it must not say "installed".
+func TestInstallScriptFailsWhenACopyFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	e := newInstallEnv(t)
+	e.write("plugins/facts/plugin.json", `{"id":"facts","name":"Facts","version":"1.0.0","manifestVersion":1,"kind":"data","data":["facts.json"],"icon":"icon.svg"}`)
+	e.write("plugins/facts/facts.json", "{}")
+	e.write("plugins/facts/icon.svg", "<svg/>")
+	if out, err := e.install("facts"); err != nil {
+		t.Fatalf("a good install failed: %v\n%s", err, out)
+	}
+	if err := os.Chmod(e.path("plugins/facts/facts.json"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := e.install("facts"); err == nil || strings.Contains(out, "installed facts") {
+		t.Fatalf("a failed copy passed as installed: %v\n%s", err, out)
+	}
+}

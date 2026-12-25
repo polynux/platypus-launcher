@@ -60,17 +60,27 @@ func (c *Client) getWithTimeouts(ctx context.Context, url string, headerTimeout,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, headerTimeout)
+	// The first limit ends with the answer: a context timeout would go on
+	// counting while the body downloads.
+	parent := ctx
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	answer := time.AfterFunc(headerTimeout, cancel)
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
 	resp, err := c.http.Do(req)
+	timedOut := !answer.Stop()
+	if err == nil {
+		defer resp.Body.Close()
+	}
+	if timedOut && parent.Err() == nil {
+		return nil, &HostError{Timeout: true, Msg: fmt.Sprintf("host didn't answer within %v", headerTimeout)}
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		return nil, &HostError{Status: resp.StatusCode, Msg: fmt.Sprintf("host answered %d", resp.StatusCode)}
 	}

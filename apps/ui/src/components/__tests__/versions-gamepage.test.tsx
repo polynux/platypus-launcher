@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -29,7 +28,7 @@ vi.mock('../../effect/runtime', () => ({
 import { GamePage } from '../GamePage';
 import type { Game, StorePlugin } from '../../types';
 
-const base = { runners: [], activity: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
+const base = { runners: [], activity: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {}, launching: false, tweaks: [],
   onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {} };
 const plugin = (caps: string[]): StorePlugin => ({ id: 'echo', name: 'Echo', status: 'ready', capabilities: caps, declared: ['install', 'versions'], install_folder: '/g' }) as StorePlugin;
 const game = (o: Partial<Game> = {}): Game => ({

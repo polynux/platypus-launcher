@@ -20,7 +20,6 @@ import (
 type EventKind string
 
 const (
-	EvStarted  EventKind = "started"
 	EvDone     EventKind = "done"
 	EvFailed   EventKind = "failed"
 	EvManifest EventKind = "manifest"
@@ -39,10 +38,6 @@ type Event struct {
 	Message  string    `json:"message,omitempty"`
 }
 
-// GameLookup resolves a game id to its game (the App passes this so the
-// service stays free of the library).
-type GameLookup func(gameID string) (types.Game, bool)
-
 // Service orchestrates manifest refreshes, backups and restores.
 type Service struct {
 	settings *settings.Store
@@ -54,11 +49,8 @@ type Service struct {
 	client      *http.Client
 	emit        func(Event)
 
-	lookup GameLookup
-
 	mu       sync.Mutex
 	fetching bool
-	now      func() time.Time
 }
 
 // Options configures a Service.
@@ -70,7 +62,6 @@ type Options struct {
 	ManifestURL string
 	Client      *http.Client
 	Emit        func(Event)
-	Lookup      GameLookup
 }
 
 // New makes a Service. It cleans stale .tmp files at startup.
@@ -81,8 +72,7 @@ func New(o Options) *Service {
 	}
 	s := &Service{
 		settings: o.Settings, dataDir: o.DataDir, cacheDir: o.CacheDir, home: o.Home,
-		manifestURL: url, client: o.Client, emit: o.Emit, lookup: o.Lookup,
-		now: time.Now,
+		manifestURL: url, client: o.Client, emit: o.Emit,
 	}
 	CleanStaleTmp(s.backupsRoot())
 	return s
@@ -118,9 +108,6 @@ func (s *Service) MaybeRefresh(ctx context.Context) {
 	if ManifestFetchedAt(s.cacheDir) != 0 && time.Since(time.Unix(ManifestFetchedAt(s.cacheDir), 0)) < ManifestRefreshInterval {
 		return
 	}
-	if LoadIndex(s.cacheDir) == nil {
-		// No cache at all: still refresh, games fall back to user paths meanwhile.
-	}
 	go s.Refresh(ctx)
 }
 
@@ -147,7 +134,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 	}
 	if !changed {
 		// Touch the meta so the next MaybeRefresh waits another interval.
-		StoreManifestTouch(s.cacheDir, etag)
+		touchManifest(s.cacheDir)
 		s.emitEv(Event{Kind: EvManifest, Message: "up to date"})
 		return nil
 	}
@@ -159,9 +146,9 @@ func (s *Service) Refresh(ctx context.Context) error {
 	return nil
 }
 
-// StoreManifestTouch refreshes the fetch timestamp without new data (304).
-func StoreManifestTouch(cacheDir, etag string) {
-	meta := manifestMeta{Etag: etag, FetchedAt: time.Now().Unix()}
+// touchManifest records that the manifest was fetched now, new data or not (304).
+func touchManifest(cacheDir string) {
+	meta := manifestMeta{FetchedAt: time.Now().Unix()}
 	_ = os.MkdirAll(savesCacheDir(cacheDir), 0o755)
 	b, _ := json.Marshal(meta)
 	_ = os.WriteFile(metaPath(cacheDir), b, 0o644)
@@ -214,12 +201,11 @@ func (s *Service) ResolveFor(game types.Game, steamID, gogID string, prefix Pref
 
 // BackupOptions tunes one backup run.
 type BackupOptions struct {
-	Prefix      Prefix
-	UserPaths   []string
-	SteamID     string
-	GogID       string
-	ManifestTag string // ETag override for tests; "" uses the stored one
-	Now         time.Time
+	Prefix    Prefix
+	UserPaths []string
+	SteamID   string
+	GogID     string
+	Now       time.Time
 	// Restoring is the version a queued or running restore reads: pruning
 	// never deletes it, whatever the keep limit.
 	Restoring string
@@ -239,7 +225,7 @@ var ErrNothingRestored = errors.New("nothing was restored: none of this backup's
 func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*types.SaveBackup, bool, int, int, error) {
 	now := o.Now
 	if now.IsZero() {
-		now = s.now()
+		now = time.Now()
 	}
 	ctx := NewContextFor(game, s.home, o.Prefix)
 	ctx.SteamID, ctx.GogID = o.SteamID, o.GogID
@@ -253,12 +239,9 @@ func (s *Service) Backup(game types.Game, trigger string, o BackupOptions) (*typ
 	if len(files) == 0 {
 		return nil, false, skipped, unresolved, ErrNothingFound
 	}
-	tag := o.ManifestTag
+	tag := StoredEtag(s.cacheDir)
 	if tag == "" {
-		tag = StoredEtag(s.cacheDir)
-		if tag == "" {
-			tag = "user"
-		}
+		tag = "user"
 	}
 	// Dedupe: path+size+mtime equal the newest backup → return it unchanged.
 	if newest := newestBackup(s.backupsRoot(), game.ID); newest != nil {
@@ -338,16 +321,17 @@ func (s *Service) Restore(game types.Game, backupID string, ctx Context, safety 
 	return Restore(s.backupsRoot(), game.ID, backupID, ctx)
 }
 
-// BackupsApplies says whether backups apply to a game: the global mode is
-// not off and the per-game override is not off.
+// BackupsApplies says whether backups apply to a game: its own setting wins,
+// and a game that follows the global mode is backed up unless that is off.
 func BackupsApplies(st *settings.Store, gameID string) bool {
 	if st == nil {
 		return true
 	}
-	if st.BackupsMode() == settings.BackupsOff {
+	switch st.GameSaveBackup(gameID) {
+	case "on":
+		return true
+	case "off":
 		return false
 	}
-	return st.GameSaveBackup(gameID) != "off"
+	return st.BackupsMode() != settings.BackupsOff
 }
-
-var _ = context.Background

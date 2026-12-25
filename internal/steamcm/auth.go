@@ -49,6 +49,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"math/big"
 	"strings"
 	"time"
@@ -64,7 +65,6 @@ const (
 	// ESessionPersistence_Persistent.
 	AuthPersistencePersistent = 1
 	// EAuthSessionGuardType values.
-	GuardNone               = 1
 	GuardEmailCode          = 2
 	GuardDeviceCode         = 3
 	GuardDeviceConfirmation = 4
@@ -83,8 +83,6 @@ type QRBegin struct {
 	ChallengeURL string
 	RequestID    []byte
 	Interval     float32
-	Version      int32
-	Allowed      []AllowedConfirmation
 }
 
 // CredentialsBegin is the answer to BeginAuthSessionViaCredentials.
@@ -98,13 +96,10 @@ type CredentialsBegin struct {
 
 // PollStatus is the answer to PollAuthSessionStatus.
 type PollStatus struct {
-	NewClientID          uint64
-	NewChallengeURL      string
-	RefreshToken         string
-	AccessToken          string
-	HadRemoteInteraction bool
-	AccountName          string
-	NewGuardData         string
+	NewClientID     uint64
+	NewChallengeURL string
+	RefreshToken    string
+	AccountName     string
 }
 
 // DialUnauth connects to a CM with ClientHello only (no logon) for the
@@ -245,11 +240,9 @@ func (s *Session) BeginQR(timeout time.Duration) (*QRBegin, error) {
 		ClientID:     m.Int(1),
 		ChallengeURL: string(m.Bytes(2)),
 		RequestID:    append([]byte{}, m.Bytes(3)...),
-		Version:      int32(m.Int(6)),
-		Allowed:      parseAllowed(m.AllBytes(5)),
 	}
 	if f := m.AllInts(4); len(f) > 0 {
-		out.Interval = float32FromBits(uint32(f[0]))
+		out.Interval = math.Float32frombits(uint32(f[0]))
 	}
 	if out.Interval <= 0 {
 		out.Interval = 5
@@ -287,7 +280,7 @@ func (s *Session) BeginCredentials(account, encryptedPassword string, timestamp 
 		Allowed:  parseAllowed(m.AllBytes(4)),
 	}
 	if f := m.AllInts(3); len(f) > 0 {
-		out.Interval = float32FromBits(uint32(f[0]))
+		out.Interval = math.Float32frombits(uint32(f[0]))
 	}
 	if out.Interval <= 0 {
 		out.Interval = 5
@@ -313,13 +306,10 @@ func (s *Session) PollStatus(clientID uint64, requestID []byte, timeout time.Dur
 		return nil, &CMError{Msg: fmt.Sprintf("Steam CM connection dropped: %v", err)}
 	}
 	return &PollStatus{
-		NewClientID:          m.Int(1),
-		NewChallengeURL:      string(m.Bytes(2)),
-		RefreshToken:         string(m.Bytes(3)),
-		AccessToken:          string(m.Bytes(4)),
-		HadRemoteInteraction: m.Int(5) != 0,
-		AccountName:          string(m.Bytes(6)),
-		NewGuardData:         string(m.Bytes(7)),
+		NewClientID:     m.Int(1),
+		NewChallengeURL: string(m.Bytes(2)),
+		RefreshToken:    string(m.Bytes(3)),
+		AccountName:     string(m.Bytes(6)),
 	}, nil
 }
 

@@ -39,7 +39,6 @@
   },
   "move": {
     "title": "Déplacer {{title}}",
-    "kicker": "déplacement",
     "description": "Le dossier du jeu est déplacé dans le dossier que vous choisissez. Si le disque change, Platypus le copie, vérifie la copie et ne supprime l'ancien dossier qu'ensuite. Annuler laisse le jeu où il est.",
     "from": "De",
     "to": "Vers",
@@ -52,7 +51,6 @@
   },
   "verify": {
     "title": "Vérifier {{title}}",
-    "kicker": "vérification des fichiers",
     "starting": "Démarrage du contrôle…",
     "checking": "Contrôle des fichiers{{progress}}",
     "repairing": "Réparation des fichiers{{progress}}",

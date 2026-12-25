@@ -42,7 +42,7 @@ func TestMain(m *testing.M) {
 		}
 		select {} // killed by the job close or TerminateProcess
 	}
-	os.Exit(m.Run())
+	os.Exit(runTests(m))
 }
 
 func readPluginHelperPid(t *testing.T, file string) int {

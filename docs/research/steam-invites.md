@@ -1,7 +1,7 @@
 # Research: Steam friend game invites and join (#206)
 
-Status: research only, written 2026-11-17 on `research/steam-invites-206`. Nothing
-here changes code. One read-only live probe ran against the logged-in account on
+Status: built in #206 (see section 4). The research is from 2026-11-17. One
+read-only live probe ran against the logged-in account on
 msi (CM logon, friends list and persona state; no status change, no message, no
 invite). No token, account name, steamid, friend name or address is printed
 below; probe output is aggregate only.
@@ -199,120 +199,11 @@ API alternative (`ISteamUser/GetPlayerSummaries` exposes `lobbysteamid`,
 `gameextrainfo` — the StackOverflow answer above) needs an API key and is not
 acceptable here.
 
-## 4. Implementation proposal for this repo
+## 4. Implementation
 
-### 4a. Plugin and helper (no protocol change to launch)
-
-1. `internal/steamcm/steamcm.go`: add `EMsgClientChatInvite = 800`,
-   `EMsgClientInviteToGame = 7005`. Both arrive as ordinary protobuf EMsgs, so
-   `hdr.Int(3)` is the routing app id (`internal/depot.Msg`).
-2. `cmd/platypus-steam-dl/social.go`:
-   - register `onChatInvite` (800) and `onInviteToGame` (7005) in `OnPush`
-     (`social.go:208-216`). 7005: skip `remote_play != ""`, take
-     `steam_id_src` as inviter, `connect_string` as the join fragment, and the
-     header's `routing_appid` as the game. 800: require `chatroom_type == 3`,
-     `game_id>>24 == 0`, inviter = `steam_id_patron`, lobby = `steam_id_chat`,
-     app = `game_id & 0xFFFFFF`.
-   - extend `onService` (`:741`): for `IncomingMessage#1`, accept entry type 3
-     (and 1) and parse the **BBCode field 4** with a small `parseChatInvite`
-     (first `[lobbyinvite]`/`[gameinvite]` tag, `appid`/`lobbyid`/`connect`/
-     `remoteplay` attributes, quotes and backslash escapes, `appid != 0`).
-     Do it before the `message_no_bbcode` substitution (`:762-765`).
-   - dedupe: keep `{friend, app, kind, connect|lobby}` with a 120 s repeat
-     window and one invite per friend; never emit for `local_echo`, for a
-     non-individual `steam_id_src`, or for a `0` app id. Never log the connect
-     string (it carries server addresses).
-   - `onPersonaState` (`:576`): decode field 71 KVs and field 73 into
-     `friendInfo` (`:112-121`) and `renderFriend` (`:542`), exposing
-     `game.connect`, `game.lobbyId`, `game.joinable` (either present) — the
-     same mapping for `self` so a later send feature can read its own state.
-   - emit `{"event":"invite","params":{friendId, appId, kind, connect|lobbyId, at}}`
-     and include the current invites in the `state` reply so a UI restart does
-     not lose them.
-3. `bin/platypus-steam`: `social_notify_event` (`:4755`) maps the helper's
-   `invite` event to `notify("social.invite", …)`, resolving the friend through
-   the existing friends map and the game through `social_game` (`:4644`,
-   `:4660-4676`). `social_state` returns the helper's invites mapped the same
-   way. Version `0.29.0` → `0.30.0`; manifest `protocol.versions` += `1.24`.
-
-### 4b. Protocol 1.24 (small; 1.23 is taken)
-
-New optional notifications/keys only, so an older core simply ignores them
-(`internal/app/app.go:541-558` routes `social.*` to the manager, which drops
-unknown names at `internal/social/social.go:271-334`):
-
-```
-social.invite { from: { id, name }, game: { id?, title?, storeId },
-                kind: "connect" | "lobby", connect?, lobbyId?, at }
-Friend.game += { storeId, joinable, connect?, lobbyId? }      (all optional)
-social.state += { invites: [Invite] }                          (optional)
-```
-
-`storeId` is the store's raw game id (`620`) and is what the core needs even
-when the game is not in the library; `game.id` stays the Platypus key and is
-only present when the game is in the library (protocol convention,
-`docs/plugins/protocol.md:1064-1104`). Core clamps the new strings like the rest
-(`internal/social/limits.go`: 256 for `connect`, 64 for `storeId`/`lobbyId`,
-`at` is unix seconds) and keeps the newest invite per friend.
-
-The alternative (reuse `chat.message` carrying the invite) is rejected: chat
-messages already have a defined shape and a dedupe/read path, and an invite is
-not a conversation message.
-
-### 4c. Core and UI
-
-- `internal/social`: `Friend.Game` gains the four fields above; `View` gains
-  `Invites`; `Notify` handles `NoteInvite = "social.invite"` with the caps and
-  one-per-friend rule; the existing `Emit` of the view (`app_social.go:36-40`)
-  is what the UI redraws from.
-- `internal/app`: a new `LaunchWithArgs(gameID string, extraArgs []string)` next
-  to `launchGame` (`app.go:1305`), threading `extraArgs` into
-  `prepareLaunch` (`:1107`). `stores.Plugin.Launch` (`internal/stores/plugin.go:331`)
-  appends them **after** the plugin answered `game.launchSpec`: direct spec →
-  `spec.Args`; store-client spec → `spec.Command` after the app id (`steam
-  -silent -applaunch <appid> +connect_lobby <id>`, exactly what Steam's own
-  `steam://run/<appid>//<args>` does). This is core-owned argv, not a plugin
-  capability: validate `len(args) <= 16`, each `<= 256` bytes, no NUL/CR/LF,
-  and show them in the command preview. No protocol bump, no plugin change for
-  launching.
-- UI: the toast lib already carries an action (`NotifyOptions.action`,
-  `apps/ui/src/lib/notify.ts:23-31`), so "**Ana invited you to play PEAK** — Join"
-  is one option on the existing `notify` call (`apps/ui/src/App.tsx:298-313`,
-  which needs to pass `action` through); "Dismiss" is the toast's own close. A
-  "Join game" verb also goes on any friend row where `game.joinable` in
-  `apps/ui/src/components/AtlasFriendsPanel.tsx` (its rows already show
-  `f.game.title`, `:107`). Join calls `LaunchWithArgs`; if the game is not
-  installed the toast says so and opens the game page.
-- Join routing (core):
-
-  | Invite `kind` | Game launch mode | Action |
-  |---|---|---|
-  | `connect` | direct (native/wine) | `LaunchWithArgs(game, split(connect))` |
-  | `connect` | client (`mode == "client"`) | `LaunchWithArgs` too: args land after `-applaunch` |
-  | `lobby` | client-capable (`CloudStatus.client.canLaunch`) | `LaunchWithArgs(game, ["+connect_lobby", lobbyId])` in client mode |
-  | `lobby` | client not available | disable Join, explain: the lobby needs the Steam client; offer "Open in Steam" (`steam://joinlobby/<appid>/<lobby>/<friend>`) only when the client is running |
-  | any | not installed | "Install to join" |
-  | `remote_play` | — | not surfaced as a join |
-
-- Splitting the connect fragment: whitespace split honouring double quotes and
-  backslashes (the Obelisk/SteamInRust rule above), never through a shell, cap
-  at 16 tokens; a fragment that fails to parse disables Join (no guessed argv).
-
-### 4d. Verification
-
-- Helper: table tests for `parseChatInvite` (quoted `]`, escapes, missing
-  `appid`, `remoteplay`, case-insensitive tag); fake-CM tests pushing 7005 (with
-  and without `routing_appid`), 800 (lobby, non-lobby `chatroom_type`, mod
-  `game_id`), and `IncomingMessage#1` entry 3 / entry 1 with the tag, plus the
-  120 s dedupe and the `local_echo` drop — `internal/steamcm/steamcmtest`
-  already supports arbitrary pushes (`internal/steamcm/steamcmtest/fake.go:119`).
-- Plugin: `social.invite` mapping and the friends mapping with `game.connect`
-  (the Python suite under `plugins/steam-standalone/tests`).
-- Core: `internal/social` caps/dedupe/one-per-friend, `internal/app` launch-args
-  threading for both spec kinds, and a UI test for the toast → Join.
-- Live (needs the user): one friend sends an invite to a game we own. That is
-  the only way to confirm 7005/800 reach a social-role CM session at all
-  (see §5) and that the chat entry type is 3 or 1 in practice.
+Built in #206. The contract is "Game invites (1.24)" in
+[protocol.md](../plugins/protocol.md) and `internal/social/joins.go`. Only
+allowlisted join shapes launch: the friend controls the connect string.
 
 ## 5. Read-only live probe (msi, 2026-11-17)
 

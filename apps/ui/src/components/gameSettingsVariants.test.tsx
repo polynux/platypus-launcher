@@ -87,8 +87,6 @@ import { GameSettingsModal } from './GameSettingsModal';
 
 expect.extend(matchers);
 afterEach(() => { cleanup(); });
-// Radix attaches its outside-pointer listener on the next tick.
-const tick = () => new Promise((r) => setTimeout(r, 10));
 // Radix defers outside-dismiss to the click that follows the primary pointerdown.
 const clickBackdrop = (el: Element) => {
   fireEvent.pointerDown(el, { pointerType: 'mouse', button: 0 });

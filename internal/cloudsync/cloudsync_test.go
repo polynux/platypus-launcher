@@ -708,7 +708,7 @@ func TestAnInterruptedPushIsResentWithTheSameJobIDButAFailedOneIsNot(t *testing.
 		t.Fatalf("an interrupted push must be resent under its job id: %v", pushes)
 	}
 	owed := next.PendingPushes()
-	if len(owed) != 1 || owed[0].JobID == pushes[1] || owed[0].Started {
+	if len(owed) != 1 || owed[0].JobID == pushes[1] {
 		t.Fatalf("a push that ended offline needs a fresh job id next time: %+v (used %v)", owed, pushes)
 	}
 }

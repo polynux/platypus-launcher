@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { AlertTriangle, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpDown, Download, FolderPlus, LayoutGrid, Play, Search, Settings2, SlidersHorizontal, Table2, Users, X } from 'lucide-react';
-import type { ActivityEvent, Collection, Game, Job, ProtonVersion, SessionEvent, StoreType } from '../types';
+import type { ActivityEvent, Collection, Game, Job, SessionEvent, StoreType } from '../types';
 import { Cover, cx, relTime } from './ui';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ds/select';
 import { PluginLogo } from './PluginLogo';
@@ -646,9 +646,8 @@ const TIER_TEXT: Record<string, string> = {
 };
 
 /** Atlas table with sortable columns (D22 `LibraryTable`) on real data. */
-export function AtlasLibraryTable({ games, runners, sort, onSort, jobs, sessions, onOpen, onPlay, onInstall, onOpenSettings, onManageCollections, sourceLogos }: {
+export function AtlasLibraryTable({ games, sort, onSort, jobs, sessions, onOpen, onPlay, onInstall, onOpenSettings, onManageCollections, sourceLogos }: {
   games: Game[];
-  runners: ProtonVersion[];
   sort: AtlasTableSort;
   onSort: (k: SortKey) => void;
   jobs: Map<string, Job>;
@@ -662,7 +661,6 @@ export function AtlasLibraryTable({ games, runners, sort, onSort, jobs, sessions
   sourceLogos?: Record<string, string | undefined>;
 }) {
   const { t } = useTranslation(['library', 'game']);
-  void runners;
   const rows = useMemo(() => sortGames(games, sort), [games, sort]);
   // Sentence case for the app's lowercase status words.
   const cap = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -761,49 +759,6 @@ export function AtlasLibraryTable({ games, runners, sort, onSort, jobs, sessions
   );
 }
 
-/** Loading skeletons per Atlas view (D22 `Skeleton` rows/grid). */
-export function AtlasSkeleton({ view }: { view: 'list' | 'grid' | 'table' }) {
-  const { t } = useTranslation('library');
-  if (view === 'grid') {
-    return (
-      <ul aria-busy="true" aria-label={t('loading')} className="grid gap-x-4 gap-y-[22px] [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
-        {Array.from({ length: 8 }, (_, i) => (
-          <li key={i} className="animate-pulse rounded-xl bg-surface ring-1 ring-hairline motion-reduce:animate-none">
-            <span className="block aspect-[3/4] rounded-xl bg-surface-strong" />
-            <span className="mx-2 mb-1 mt-2 block h-3.5 rounded bg-surface-strong" />
-            <span className="mx-2 mb-2 block h-3 w-2/3 rounded bg-surface-strong" />
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (view === 'table') {
-    return (
-      <div aria-busy="true" aria-label={t('loading')} className="overflow-hidden rounded-xl ring-1 ring-hairline">
-        {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="flex animate-pulse items-center gap-3 border-b border-hairline/60 px-3 py-2.5 last:border-0 motion-reduce:animate-none">
-            <span className="h-7 w-[52px] flex-none rounded bg-surface-strong" />
-            <span className="h-3.5 w-40 rounded bg-surface-strong" />
-            <span className="ml-auto h-3 w-16 rounded bg-surface-strong" />
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return (
-    <ul aria-busy="true" aria-label={t('loading')} className="grid gap-1.5 px-1.5">
-      {Array.from({ length: 9 }, (_, i) => (
-        <li key={i} className="flex animate-pulse items-center gap-2.5 rounded-lg px-2 py-[5px] pl-[5px] motion-reduce:animate-none">
-          <span className="h-7 w-[60px] flex-none rounded-[5px] bg-surface-strong" />
-          <span className="grid flex-1 gap-1.5">
-            <span className="h-3.5 w-2/3 rounded bg-surface-strong" />
-            <span className="h-3 w-1/3 rounded bg-surface-strong" />
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 /** One region's frame in a library-header layout (issue #118): the bar row
  *  keeps the lib-bar's flex row, so search and sort sit exactly as today;
  *  the sub region stacks warnings over chips with the page's gap, like the
@@ -939,7 +894,6 @@ export function AtlasLibraryPage(p: {
   jobs: Job[];
   /** Live sessions by game id, for the playing dot (R4-13). */
   sessions?: Record<string, SessionEvent>;
-  runners: ProtonVersion[];
   activity?: ActivityEvent[];
   sourceLogos?: Record<string, string | undefined>;
   view: AtlasPageView;
@@ -1046,7 +1000,6 @@ export function AtlasLibraryPage(p: {
           ) : (
             <AtlasLibraryTable
               games={filtered}
-              runners={p.runners}
               sort={tableSort}
               onSort={toggleTableSort}
               jobs={jobsById}

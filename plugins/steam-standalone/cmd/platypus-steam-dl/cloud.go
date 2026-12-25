@@ -1833,8 +1833,8 @@ func (e *cloudEnv) pullFiles(ctx context.Context, req request, files []cloudPlan
 	return len(want), nil
 }
 
-// applyChoices validates resolve choices like the echo plugin does (a path
-// nobody listed is -32602) and settles them: remote downloads with a backup,
+// applyChoices checks the choices parseChoices read against the listed
+// conflicts (a path nobody listed is -32602) and settles them: remote downloads with a backup,
 // local records "keep this device's copy" and uploads it with the push path.
 func (e *cloudEnv) applyChoices(files []cloudPlanFile, choices map[string]string) (remote map[string]bool, err error) {
 	byRel := map[string]int{}
@@ -1845,9 +1845,6 @@ func (e *cloudEnv) applyChoices(files []cloudPlanFile, choices map[string]string
 	}
 	remote = map[string]bool{}
 	for path, side := range choices {
-		if side != "local" && side != "remote" {
-			return nil, fmt.Errorf("invalid params: choice for %q must be local or remote", path)
-		}
 		i, ok := byRel[path]
 		if !ok {
 			return nil, fmt.Errorf("invalid params: %q is not a conflict", path)
@@ -1875,7 +1872,7 @@ func (e *cloudEnv) applyChoices(files []cloudPlanFile, choices map[string]string
 
 // runCloudPull downloads what changed only in the cloud. Conflicts are never
 // overwritten; resolve carries remote choices for the listed ones.
-func runCloudPull(ctx context.Context, req request, rawCtx json.RawMessage, rawChoices json.RawMessage) error {
+func runCloudPull(ctx context.Context, req request, rawCtx json.RawMessage) error {
 	if raw, ok := loadJobResult(req.AppID, req.JobID); ok {
 		emit(map[string]any{"type": "result", "status": json.RawMessage(raw)})
 		return nil
@@ -1897,19 +1894,8 @@ func runCloudPull(ctx context.Context, req request, rawCtx json.RawMessage, rawC
 		return finishJob(req, offlineStatus(err, detectSteamClient()))
 	}
 	env.noteSame(files)
-	var only map[string]bool
-	if len(rawChoices) > 0 && string(rawChoices) != "null" {
-		var choices map[string]string
-		if err := json.Unmarshal(rawChoices, &choices); err != nil {
-			return fmt.Errorf("invalid params: choices must be an object")
-		}
-		only, err = env.applyChoices(files, choices)
-		if err != nil {
-			return err
-		}
-	}
 	reportProgress(req.AppID, req.JobID, "check", 0, 1)
-	if _, err := env.pullFiles(ctx, req, files, only); err != nil {
+	if _, err := env.pullFiles(ctx, req, files, nil); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -2557,7 +2543,7 @@ func runCloud(ctx context.Context, req request, op string, rawCtx, rawChoices js
 	case "status":
 		return runCloudStatus(ctx, req, rawCtx)
 	case "pull":
-		return runCloudPull(ctx, req, rawCtx, rawChoices)
+		return runCloudPull(ctx, req, rawCtx)
 	case "push":
 		return runCloudPush(ctx, req, rawCtx)
 	case "resolve":

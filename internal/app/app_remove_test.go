@@ -587,8 +587,8 @@ func TestDiscardRefusesARemove(t *testing.T) {
 	t.Parallel()
 	games := t.TempDir()
 	j := types.Job{ID: "j", Kind: jobs.KindRemove, Source: "custom", GameID: "custom-1"}
-	if _, err := discardParams(j, games); !errors.Is(err, jobs.ErrNoData) {
-		t.Fatalf("discardParams = %v, want ErrNoData", err)
+	if _, err := discardParamsFor(j, games, t.TempDir()); !errors.Is(err, jobs.ErrNoData) {
+		t.Fatalf("discardParamsFor = %v, want ErrNoData", err)
 	}
 	if err := func() error {
 		q, err := jobs.Open(filepath.Join(t.TempDir(), "jobs.json"), nil, nil)

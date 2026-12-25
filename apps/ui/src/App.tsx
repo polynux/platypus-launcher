@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Effect } from 'effect';
 import { Shell, SourceFooter } from './components/Shell';
 import { AtlasFriendsPanel, AtlasChatView } from './components/AtlasFriendsPanel';
@@ -30,7 +30,6 @@ import { collectionCounts, staleTitles } from './lib/collections';
 import { ChatPanel } from './components/ChatPanel';
 import { FamilyWarningHost } from './components/FamilyWarningHost';
 import { TermsHost } from './components/TermsHost';
-import { MigrationNotice as MigrationBanner } from './components/MigrationNotice';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
 import { TooltipProvider } from './components/ds/tooltip';
@@ -45,7 +44,7 @@ import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
 import { optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
 import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
-import type { ActivityEvent, Collection, Game, GameSettings, Job, MigrationNotice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
+import type { ActivityEvent, Collection, Game, GameSettings, Job, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
 import { loadTheme } from './lib/theme';
@@ -224,6 +223,8 @@ export function AppContent() {
     },
     [],
   );
+  // While a game has the focus, its pad presses are not for the launcher.
+  const gameRuns = useRef(false);
   useGamepad((action) => {
     if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
       dispatchPadArrow(action);
@@ -239,7 +240,7 @@ export function AppContent() {
     } else {
       stepSection(1);
     }
-  });
+  }, () => gameRuns.current && !document.hasFocus());
   const {
     ownership, setOwnership,
     source, setSource,
@@ -262,7 +263,8 @@ export function AppContent() {
   // and videos pause while the page is hidden, or while blurred with a game
   // running. Polling loops check document.hidden before scheduling (see
   // PluginsView's QR poll); backgroundThrottling stays on in the shell.
-  usePauseWhileGameRuns(Object.keys(sessions).length > 0);
+  gameRuns.current = Object.keys(sessions).length > 0;
+  usePauseWhileGameRuns(gameRuns.current);
   const [tweaks, setTweaks] = useState<Tweak[]>([]);
   const [dismissedHero, setDismissedHero] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -291,9 +293,6 @@ export function AppContent() {
     return onActivity((e) => setFeed((prev) => [...prev, e].slice(-500)));
   }, []);
 
-  // The one-time Hydra→Platypus migration notice (issue #14). Null when there
-  // is nothing to show; dismissing persists it in the core and hides it here.
-  const [migration, setMigration] = useState<MigrationNotice | null>(null);
   // A refused install's "Log in" toast action (issue #175): the store whose
   // login flow the Plugins page should open for the user.
   const [loginRequestId, setLoginRequestId] = useState<string | null>(null);
@@ -533,7 +532,6 @@ export function AppContent() {
     Effect.runPromise(LauncherApi.getTweaks()).then(setTweaks).catch(() => {});
     // A null list (a Go nil slice over the bridge) reads as none.
     Effect.runPromise(LauncherApi.listCollections()).then((l) => setCollections(l ?? [])).catch(() => {});
-    Effect.runPromise(LauncherApi.migrationNotice()).then(setMigration).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1003,13 +1001,6 @@ export function AppContent() {
   // the chat only shows inside the modal, so the modal opens with it.
   useEffect(() => { if (chat.target) setFriendsOpen(true); }, [chat.target]);
 
-  // Dismissing the migration notice persists it in the core (it never
-  // returns) and hides the banner at once, without waiting for a relaunch.
-  const dismissMigration = () => {
-    setMigration(null);
-    Effect.runPromise(LauncherApi.dismissMigrationNotice()).catch((err) => notify(coreErrMsg(err), 'err'));
-  };
-
   // Atlas list-detail (issue #126): the library is the list plus the stage.
   // The staged game in the library list-detail (for the game tone and the
   // palette's actions): tracked whenever the stage shows, whatever opened
@@ -1060,7 +1051,6 @@ export function AppContent() {
         settingsWrites.current = Promise.resolve();
         setGames((prev) => prev.map((x) => (x.id === game.id ? { ...x, settings: st } : x)));
       }}
-      onPlay={() => launch(game)}
       onStop={() => stop(game.id, false)}
       onForceStop={() => stop(game.id, true)}
       launching={launchingId === game.id}
@@ -1187,6 +1177,7 @@ export function AppContent() {
             }}
             onInstall={(g) => { setInstallIntentId(g.id); openGame(g.id); }}
             onStop={(id) => stop(id, false)}
+            onForceStop={(id) => stop(id, true)}
             onJobAction={jobAction}
             onJob={(kind, game) => runJob(kind, game)}
             onRetryJob={(id) => jobAction('retry', id)}
@@ -1222,7 +1213,6 @@ export function AppContent() {
               onOpenPlugins={() => setView({ name: 'plugins' })}
               jobs={activeJobs}
               sessions={sessions}
-              runners={runners}
               activity={allActivity}
               sourceLogos={sourceLogos}
               view={atlasView}
@@ -1330,6 +1320,8 @@ export function AppContent() {
             jobs={jobs}
             games={games}
             onAction={jobAction}
+            onPauseAll={() => { Effect.runPromise(LauncherApi.pauseAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}
+            onResumeAll={() => { Effect.runPromise(LauncherApi.resumeAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}
             onClear={() => {
               // Optimistic clear so the button feels instant even when the
               // next jobs event is slow (FE-9); reconcile afterwards.
@@ -1398,17 +1390,6 @@ export function AppContent() {
   const isStorefronts = storePresentation === 'storefronts';
   const fixesPresentation = useVariant('fixes.presentation');
   const hasBorrowed = useMemo(() => games.some((g) => g.shared_by != null), [games]);
-  // The /22 banners (D22 Banners): between the top bar and the library bar.
-  // Other themes keep the banner in the main column.
-  const banner = migration ? (
-    <div className="border-b border-hairline bg-ground px-4 py-3 [&>div]:mb-0">
-      <MigrationBanner
-        notice={migration}
-        onOpenPlugins={() => setView({ name: 'plugins' })}
-        onDismiss={dismissMigration}
-      />
-    </div>
-  ) : undefined;
   const chatTarget = chat.target;
   const chatFriend = chatTarget ? social.find((v) => v.plugin === chatTarget.plugin)?.friends.find((f) => f.id === chatTarget.friendId) : undefined;
   const chatPlugin = chatTarget ? plugins.find((x) => x.id === chatTarget.plugin) : undefined;
@@ -1449,7 +1430,7 @@ export function AppContent() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <div className={cx('flex h-screen overflow-hidden text-foreground', view.name === 'game' ? 'app-wash-game' : 'app-wash', (shellNavigation === 'topbar' || shellNavigation === 'sourcebar') && 'flex-col', isSourcebar && 'text-[13.5px]')}>
+    <div className={cx('flex h-screen overflow-hidden text-text', view.name === 'game' ? 'app-wash-game' : 'app-wash', (shellNavigation === 'topbar' || shellNavigation === 'sourcebar') && 'flex-col', isSourcebar && 'text-[13.5px]')}>
       <Shell
         view={view}
         onNavigate={setView}
@@ -1472,7 +1453,6 @@ export function AppContent() {
         friendLabels={socialLabels}
         onOpenFriends={() => setFriendsOpen((v) => !v)}
         friendsOpen={friendsOpen}
-        banner={isSourcebar ? banner : undefined}
         onAddGame={() => setAddOpen(true)}
         tier={atlasTier}
         onTier={setAtlasTier}
@@ -1512,21 +1492,10 @@ export function AppContent() {
 
       {/* The friends panel sits beside the stage (issue #156: friends
           presentation, not the shell); other themes keep main alone and
-          use the modal below. The migration banner lives in main whenever
-          the shell isn't the sourcebar (issue #156 finding 1): independent
-          of the friends branch, so mixed themes show it exactly once. */}
+          use the modal below. */}
       {isFriendsPanel ? (
         <div className="flex min-h-0 flex-1">
           <main ref={main} data-scroll-root className={cx('min-h-0 min-w-0 flex-1', listDetailActive ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden', !listDetailActive && view.name !== 'store' && '[scrollbar-gutter:stable]')}>
-            {!isSourcebar && migration && (
-              <div className="px-7 pt-7">
-                <MigrationBanner
-                  notice={migration}
-                  onOpenPlugins={() => setView({ name: 'plugins' })}
-                  onDismiss={dismissMigration}
-                />
-              </div>
-            )}
             {renderView()}
           </main>
           {friendsOpen && (
@@ -1561,15 +1530,6 @@ export function AppContent() {
         </div>
       ) : (
         <main ref={main} data-scroll-root className={cx('min-h-0 min-w-0 flex-1', listDetailActive ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden', !listDetailActive && view.name !== 'store' && '[scrollbar-gutter:stable]')}>
-          {!isSourcebar && migration && (
-            <div className="px-7 pt-7">
-              <MigrationBanner
-                notice={migration}
-                onOpenPlugins={() => setView({ name: 'plugins' })}
-                onDismiss={dismissMigration}
-              />
-            </div>
-          )}
           {renderView()}
         </main>
       )}

@@ -56,6 +56,8 @@ export type AtlasDownloadsProps = {
   jobs: Job[];
   games: Game[];
   onAction: (action: 'cancel' | 'retry' | 'pause' | 'resume' | 'discard', id: string) => void;
+  onPauseAll: () => void;
+  onResumeAll: () => void;
   onClear: () => void;
   onOpenGame: (gameId: string) => void;
 };
@@ -64,7 +66,7 @@ export type AtlasDownloadsProps = {
  *  art and progress, then the finished jobs as a recent table. Same jobs and
  *  actions; only the markup is /22. There is no separate background-work
  *  feed in the app: every job is a queue job, so that lab row has no card. */
-export function AtlasDownloads({ jobs, games, onAction, onClear, onOpenGame }: AtlasDownloadsProps) {
+export function AtlasDownloads({ jobs, games, onAction, onPauseAll, onResumeAll, onClear, onOpenGame }: AtlasDownloadsProps) {
   const { t } = useTranslation(['downloads', 'nav', 'common']);
   const active = jobs.filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused');
   const finished = jobs.filter((j) => !active.includes(j)).sort((a, b) => b.updated_at - a.updated_at);
@@ -107,12 +109,12 @@ export function AtlasDownloads({ jobs, games, onAction, onClear, onOpenGame }: A
             </div>
             <div className="flex items-center gap-2">
               {active.some((j) => j.state === 'running' || j.state === 'queued') && (
-                <Button variant="neutral" onClick={() => active.forEach((j) => onAction('pause', j.id))}>
+                <Button variant="neutral" onClick={onPauseAll}>
                   <Pause className="h-3.5 w-3.5" /> {t('downloads:atlas.pauseAll')}
                 </Button>
               )}
               {active.some((j) => j.state === 'paused') && (
-                <Button variant="neutral" onClick={() => active.filter((j) => j.state === 'paused').forEach((j) => onAction('resume', j.id))}>
+                <Button variant="neutral" onClick={onResumeAll}>
                   {t('downloads:header.resumeAll')}
                 </Button>
               )}

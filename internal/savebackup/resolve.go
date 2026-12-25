@@ -1,9 +1,11 @@
 package savebackup
 
 import (
+	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -483,7 +485,7 @@ type resolvedPattern struct {
 
 func rootLabelFor(path string, ctx Context) string {
 	best, bestLen := "", -1
-	for _, label := range sortedKeys(ctx.Roots) {
+	for _, label := range slices.Sorted(maps.Keys(ctx.Roots)) {
 		root := ctx.Roots[label]
 		if root == "" {
 			continue

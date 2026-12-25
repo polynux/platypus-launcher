@@ -6,7 +6,6 @@ import {
   activateFocused,
   closeTopmostLayer,
   controllerKeyHandler,
-  focusFirstInView,
   getFocusableElements,
   getScopeRoot,
   handleBackAction,

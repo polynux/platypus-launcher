@@ -1,7 +1,7 @@
 {
   "id": "gog-gogdl",
   "name": "GOG (gogdl)",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "author": "Platypus",
   "description": "Your GOG library through gogdl: install and launch DRM-free games you own, no GOG Galaxy needed.",
   "manifestVersion": 1,

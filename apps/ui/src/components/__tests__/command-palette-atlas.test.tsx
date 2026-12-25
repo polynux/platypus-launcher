@@ -2,7 +2,6 @@
 // Running, Open and Go to game groups, the collection sub-mode, and the
 // Running group when sessions exist. Behaviour only; the other
 // themes keep the generic palette (command-palette.test.tsx).
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '../../lib/i18n';

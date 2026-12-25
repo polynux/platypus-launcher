@@ -116,10 +116,6 @@ func (a *App) saveService() *savebackup.Service {
 		Emit: func(e savebackup.Event) {
 			a.host.Emit("backups", e)
 		},
-		Lookup: func(gameID string) (types.Game, bool) {
-			g, err := a.findGame(gameID)
-			return g, err == nil
-		},
 	})
 	return a.savebk
 }
@@ -552,13 +548,6 @@ func (a *App) GetGameSaveBackup(gameID string) (string, error) {
 		return "", apperr.New("settings.unavailable", "settings are not ready", nil)
 	}
 	return a.settings.GameSaveBackup(gameID), nil
-}
-
-// RefreshSavePaths refreshes the save list in the background and returns the
-// game's current save locations.
-func (a *App) RefreshSavePaths(game types.Game) ([]types.SavePath, error) {
-	go a.saveService().Refresh(a.ctx)
-	return a.GetSavePaths(game)
 }
 
 // RefreshSaveManifest refreshes the save list now (the Settings "Update save

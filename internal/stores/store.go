@@ -140,7 +140,3 @@ func (r *Registry) Get(source string) (Store, bool) {
 	}
 	return nil, false
 }
-
-// SetLocale is kept for callers: store locales now travel with the plugins
-// (initialize {locale}, locale.changed). No built-in store remains.
-func (r *Registry) SetLocale(locale string) {}

@@ -97,7 +97,7 @@ function freshGame(): Game {
 }
 
 const baseProps = {
-  runners: [], backLabel: 'Library', onBack() {}, onPlay() {}, onStop() {}, onForceStop() {},
+  runners: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {},
   launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {},
   onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
 };

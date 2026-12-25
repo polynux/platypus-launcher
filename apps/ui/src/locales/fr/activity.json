@@ -20,13 +20,6 @@
   "title": "Activité",
   "fullLog": "journal complet →"
  },
- "migration": {
-  "label": "Données déplacées de Hydra vers Platypus",
-  "welcome": "Bienvenue dans Platypus.",
-  "moved": "Vos données ont été déplacées de l'ancien dossier Hydra vers Platypus.",
-  "copied": "Vos données ont été copiées de l'ancien dossier Hydra vers Platypus. L'ancien dossier a été conservé tel quel.",
-  "setAside": "Ces plugins étaient faits pour Hydra et ont été mis de côté — réinstallez chacun puis approuvez-le à nouveau dans Plugins : <mono>{{names}}</mono>. Leurs connexions et réglages ont été gardés."
- },
  "log": {
   "scan_one": "Analyse de la bibliothèque · {{count}} jeu installé",
   "scan_other": "Analyse de la bibliothèque · {{count}} jeux installés",
@@ -38,11 +31,6 @@
   "warnUnavailable": "{{source}} : indisponible pour l'instant",
   "warnLibrary": "{{source}} : bibliothèque indisponible",
   "scanErrors": "L'analyse de la bibliothèque a rencontré des erreurs",
-  "fixData_one": "Données de compatibilité pour {{count}} titre",
-  "fixData_other": "Données de compatibilité pour {{count}} titres",
-  "fixMetaCurated_one": "{{count}} correctif suivi",
-  "fixMetaCurated_other": "{{count}} correctifs suivis",
-  "fixMetaProtondb": "protondb",
   "sessionStarted": "{{title}} démarré",
   "sessionStopped": "{{title}} arrêté",
   "sessionFailed": "{{title}} n'a pas démarré",
@@ -60,7 +48,6 @@
   "jobVerbSynced": "Synchronisé",
   "jobDone": "{{title}} {{action}}",
   "jobFailed": "{{kind}} de {{title}} a échoué",
-  "sideloaded": "{{title}} ajouté manuellement",
   "removed": "{{title}} retiré de la bibliothèque",
   "added": "{{title}} ajouté",
   "cloudConflict": "Conflit cloud pour {{title}}",

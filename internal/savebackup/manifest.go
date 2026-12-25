@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,8 +38,6 @@ type GameEntry struct {
 // files:, holding title, aliases, steam/gog ids and the file entries.
 type Index struct {
 	Version int         `json:"version"`
-	Etag    string      `json:"etag,omitempty"`
-	BuiltAt int64       `json:"built_at"`
 	Games   []GameEntry `json:"games"`
 }
 
@@ -56,10 +52,9 @@ func indexPath(cacheDir string) string {
 	return filepath.Join(savesCacheDir(cacheDir), "index.json.gz")
 }
 
-// manifestMeta remembers when the manifest was last fetched and its ETag.
+// manifestMeta remembers when the manifest was last fetched.
 type manifestMeta struct {
-	Etag      string `json:"etag"`
-	FetchedAt int64  `json:"fetched_at"`
+	FetchedAt int64 `json:"fetched_at"`
 }
 
 // FetchManifest fetches the manifest with ETag / If-None-Match into the cache
@@ -117,9 +112,8 @@ func StoreManifest(cacheDir string, data []byte, etag string) (*Index, error) {
 	if err := os.WriteFile(etagPath(cacheDir), []byte(etag), 0o644); err != nil {
 		return nil, err
 	}
-	meta, _ := json.Marshal(manifestMeta{Etag: etag, FetchedAt: time.Now().Unix()})
-	_ = os.WriteFile(metaPath(cacheDir), meta, 0o644)
-	return BuildIndex(data, etag, cacheDir)
+	touchManifest(cacheDir)
+	return BuildIndex(data, cacheDir)
 }
 
 // ManifestState reports the visible manifest state: ready (fresh index),
@@ -183,7 +177,7 @@ func rebuildIndex(cacheDir string) *Index {
 	if err != nil {
 		return nil
 	}
-	idx, err := BuildIndex(data, StoredEtag(cacheDir), cacheDir)
+	idx, err := BuildIndex(data, cacheDir)
 	if err != nil {
 		return nil
 	}
@@ -193,12 +187,12 @@ func rebuildIndex(cacheDir string) *Index {
 // BuildIndex parses the manifest YAML into the compact derived index and
 // writes index.json.gz. It never decodes the whole YAML at once: the file is
 // split on column-0 top-level keys and each chunk is parsed with yaml.v3.
-func BuildIndex(data []byte, etag, cacheDir string) (*Index, error) {
+func BuildIndex(data []byte, cacheDir string) (*Index, error) {
 	games, err := ParseManifest(data)
 	if err != nil {
 		return nil, err
 	}
-	idx := &Index{Version: IndexVersion, Etag: etag, BuiltAt: time.Now().Unix(), Games: games}
+	idx := &Index{Version: IndexVersion, Games: games}
 	if err := WriteIndex(cacheDir, idx); err != nil {
 		return nil, err
 	}
@@ -406,10 +400,4 @@ func whenStores(w map[string]any) []string {
 	out = append(out, strList(w["store"])...)
 	out = append(out, strList(appendOne(w["steam"], w["gog"]))...)
 	return out
-}
-
-// IndexHash is a short content hash for tests and logs (never paths).
-func IndexHash(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:8])
 }

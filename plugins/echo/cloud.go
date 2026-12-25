@@ -14,10 +14,8 @@ package main
 //	                     runs and can't; unset: not running
 //	ECHO_CLOUD_DELAY_MS  pause between the four steps of pull, push and resolve (default 0), so a
 //	                     cancel has something to stop
-//	ECHO_CLOUD_CHURN     the first n cloud.status answers carry a different stamp each time, like
-//	                     a game that is still writing
 //
-// `config` takes {cloud, cloudClient, cloudDelayMs, cloudChurn}; setting `cloud` forgets every record.
+// `config` takes {cloud, cloudClient, cloudDelayMs}; setting `cloud` forgets every record.
 
 import (
 	"encoding/json"
@@ -67,7 +65,6 @@ type cloudKnobs struct {
 	State   string `json:"cloud"`
 	Client  string `json:"cloudClient"`
 	DelayMs int    `json:"cloudDelayMs"`
-	Churn   int    `json:"cloudChurn"`
 }
 
 var (
@@ -81,7 +78,6 @@ var (
 func loadCloud() {
 	cloudKn = cloudKnobs{State: os.Getenv("ECHO_CLOUD"), Client: os.Getenv("ECHO_CLOUD_CLIENT")}
 	cloudKn.DelayMs, _ = strconv.Atoi(os.Getenv("ECHO_CLOUD_DELAY_MS"))
-	cloudKn.Churn, _ = strconv.Atoi(os.Getenv("ECHO_CLOUD_CHURN"))
 	if p := cloudPath(); p != "" {
 		if data, err := os.ReadFile(p); err == nil {
 			_ = json.Unmarshal(data, &cloudData)
@@ -124,9 +120,6 @@ func configureCloud(raw json.RawMessage) {
 	if v, ok := present["cloudDelayMs"]; ok {
 		_ = json.Unmarshal(v, &cloudKn.DelayMs)
 	}
-	if v, ok := present["cloudChurn"]; ok {
-		_ = json.Unmarshal(v, &cloudKn.Churn)
-	}
 }
 
 func seedCloud(state string) *cloudRecord {
@@ -166,7 +159,7 @@ var stickyMessages = map[string]string{
 }
 
 // cloudStatus builds the answer for a record. Callers hold cloudMu.
-func cloudStatus(id string, r *cloudRecord, churn bool) map[string]any {
+func cloudStatus(id string, r *cloudRecord) map[string]any {
 	state := "synced"
 	switch {
 	case r.Sticky != "":
@@ -181,10 +174,6 @@ func cloudStatus(id string, r *cloudRecord, churn bool) map[string]any {
 		counts = cloudCounts{}
 	}
 	stamp := fmt.Sprintf("%s-%d", id, r.Changes)
-	if churn && cloudKn.Churn > 0 {
-		stamp += fmt.Sprintf("-churn%d", cloudKn.Churn)
-		cloudKn.Churn--
-	}
 	st := map[string]any{"state": state, "counts": counts, "checkedAt": cloudNow().Unix(), "stamp": stamp}
 	if msg := stickyMessages[r.Sticky]; msg != "" {
 		st["message"] = msg
@@ -235,7 +224,7 @@ func cloudCall(method string, p params) (any, error) {
 	if method == "cloud.status" {
 		cloudMu.Lock()
 		defer cloudMu.Unlock()
-		return cloudStatus(p.ID, cloudRec(p.ID), true), nil
+		return cloudStatus(p.ID, cloudRec(p.ID)), nil
 	}
 
 	cloudMu.Lock()
@@ -301,7 +290,7 @@ func cloudCall(method string, p params) (any, error) {
 		}
 	}
 	saveCloud()
-	st, _ := json.Marshal(cloudStatus(p.ID, r, false))
+	st, _ := json.Marshal(cloudStatus(p.ID, r))
 	cloudDone[p.JobID] = st
 	return json.RawMessage(st), nil
 }

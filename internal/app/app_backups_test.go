@@ -291,7 +291,7 @@ func TestGetSavePathsListsManifestGlobFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	yaml := "Rivage:\n  files:\n    <home>/Games/Rivage/SaveGames/**/*.sav:\n      tags: [save]\n      when:\n        - store: steam\n"
-	if _, err := savebackup.BuildIndex([]byte(yaml), `"t"`, filepath.Join(e.root, "cache")); err != nil {
+	if _, err := savebackup.BuildIndex([]byte(yaml), filepath.Join(e.root, "cache")); err != nil {
 		t.Fatal(err)
 	}
 	paths, err := e.a.GetSavePaths(game)

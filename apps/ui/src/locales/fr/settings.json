@@ -173,7 +173,7 @@
   "modeHint": {
    "destructive": "Sauvegarde avant suppression ou désinstallation.",
    "all": "Sauvegarde aussi à la fin de chaque session.",
-   "off": "Jamais de sauvegarde automatique."
+   "off": "Sauvegarde seulement les jeux réglés sur « toujours sauvegarder »."
   },
   "afterSessionLabel": "Sauvegarder après chaque session",
   "atlasAutoLabel": "Sauvegarder automatiquement les parties",

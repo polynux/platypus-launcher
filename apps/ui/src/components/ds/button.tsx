@@ -1,10 +1,9 @@
 import * as React from 'react';
-import { Slot } from 'radix-ui';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
-/** Per-variant look only (no layout/size); ui.tsx derives the legacy btnPrimary/btnNeutral strings from these. */
-export const buttonVariantClass = {
+/** Per-variant look only (no layout/size). */
+const buttonVariantClass = {
   primary: 'rounded-xl bg-accent-strong font-extrabold text-on-accent transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60',
   neutral: 'rounded-xl bg-surface-strong font-bold text-text-body transition hover:bg-hairline',
   ghost: 'rounded-xl font-bold text-text-muted hover:bg-surface-strong hover:text-text',
@@ -24,7 +23,7 @@ export const buttonVariants = cva(
         md: 'h-9 px-4 text-[13px]',
         lg: 'h-11 px-6 text-[14px]',
         icon: 'size-9 text-[13px]',
-        /** No size classes: the caller sizes it (used by the legacy btn* strings). */
+        /** No size classes: the caller sizes it. */
         none: '',
       },
     },
@@ -36,11 +35,8 @@ export const buttonVariants = cva(
   },
 );
 
-export interface ButtonProps extends React.ComponentProps<'button'>, VariantProps<typeof buttonVariants> {
-  asChild?: boolean;
-}
+export interface ButtonProps extends React.ComponentProps<'button'>, VariantProps<typeof buttonVariants> {}
 
-export function Button({ className, variant, size, asChild = false, type, ...props }: ButtonProps) {
-  const Comp = asChild ? Slot.Root : 'button';
-  return <Comp data-slot="button" type={asChild ? undefined : (type ?? 'button')} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+export function Button({ className, variant, size, type, ...props }: ButtonProps) {
+  return <button data-slot="button" type={type ?? 'button'} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }

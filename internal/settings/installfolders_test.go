@@ -29,15 +29,12 @@ func TestRecentInstallFoldersAreNewestFirstWithoutRepeatsAndCapped(t *testing.T)
 	if err := s.AddRecentInstallFolder("/g/x/../y"); err == nil {
 		t.Error("an unclean path was remembered")
 	}
-	if err := s.ForgetRecentInstallFolder("/g/e"); err != nil {
-		t.Fatal(err)
-	}
 	// It survives a restart.
 	again, err := Open(s.path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := again.RecentInstallFolders(), []string{"/g/f", "/g/d", "/g/a", "/g/c"}; !slices.Equal(got, want) {
+	if got := again.RecentInstallFolders(); !slices.Equal(got, want) {
 		t.Fatalf("reopened recent = %v, want %v", got, want)
 	}
 }

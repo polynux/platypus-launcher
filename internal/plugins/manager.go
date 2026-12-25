@@ -650,18 +650,6 @@ func (m *Manager) Plugin(id string) (Plugin, bool) {
 	return *p, true
 }
 
-// DataPlugins returns every valid data plugin from the last Discover, sorted
-// by id.
-func (m *Manager) DataPlugins() []Plugin {
-	var out []Plugin
-	for _, p := range m.Plugins() {
-		if p.Manifest.IsData() && p.Data != nil {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 // InstallFolder is where the plugin installs games: the user's override, or
 // <gamesFolder>/<install_dir>. It also returns the default.
 func (m *Manager) InstallFolder(id, gamesFolder string) (folder, def string) {
@@ -717,13 +705,6 @@ func (m *Manager) AllowFolder(id, path string) error {
 	return m.trust.SetPluginState(id, st)
 }
 
-// No system folder can be allowed as a game folder: launching "games" from
-// there would let a plugin run any system binary.
-func checkAllowable(path string) error {
-	home, _ := os.UserHomeDir()
-	return checkAllowableFor(path, home)
-}
-
 // AllowDenyReasonFor reports why path can never be allowed as a game folder:
 // "root", "home" or "system"; "" means AllowFolder would accept it. The same
 // rules AllowFolder enforces, so the library can tell the UI per game whether
@@ -742,7 +723,8 @@ func AllowDenyReasonFor(path, home string) string {
 	return ""
 }
 
-// checkAllowableFor is checkAllowable with an explicit home (issue #41).
+// checkAllowableFor refuses system folders as game folders: launching "games"
+// from there would let a plugin run any system binary.
 func checkAllowableFor(path, home string) error {
 	switch AllowDenyReasonFor(path, home) {
 	case "root":

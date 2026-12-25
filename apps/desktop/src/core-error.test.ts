@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -21,8 +21,9 @@ rl.on('line', (line) => {
 `;
 }
 
-test("a coded core error keeps its message and its data across the shell bridge", async () => {
+test("a coded core error keeps its message and its data across the shell bridge", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "platypus-core-error-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fake = path.join(dir, "fake-core.cjs");
   writeFileSync(fake, fakeCoreSource());
   const core = new Core(process.execPath, [fake]);

@@ -4,16 +4,14 @@ import { cn } from '@/lib/utils';
 import { Inbox } from 'lucide-react';
 import { coverMisses } from '../lib/coverMisses';
 import { useVariant } from '../lib/theme';
-import { buttonVariantClass } from './ds/button';
 import { Badge } from './ds/badge';
 import { ToggleGroup, ToggleGroupItem } from './ds/toggle-group';
 import { TIER_MEANING } from '../lib/compat';
 
 /*
- * App-level primitives and legacy helpers. src/components/ds/ (shadcn/Radix, restyled to
+ * App-level primitives and legacy helpers. src/components/ds/ (shadcn/Radix, see
  * DESIGN.md) is the source of truth for controls: Button, Input, Select, NumberField, Switch,
- * ToggleGroup, ScrollArea, Dialog, Badge, Tooltip. Prefer those in new code; the btn* strings,
- * SegRow, TogglePill and TierBadge below are thin adapters kept so existing surfaces keep working.
+ * ToggleGroup, ScrollArea, Dialog, Badge, Tooltip. Prefer those in new code; SegRow, TogglePill and TierBadge below are thin adapters kept so existing surfaces keep working.
  */
 
 export const cx = cn;
@@ -34,15 +32,6 @@ export function MonoLabel({ children, className, as: Tag = 'div' }: { children: 
     return <Tag className={cx('text-[12px] font-bold text-text-faint', className)}>{children}</Tag>;
   }
   return <Tag className={cx('font-mono text-micro uppercase tracking-[0.16em] text-text-muted', className)}>{children}</Tag>;
-}
-
-export function SectionTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
-  return (
-    <div className="mb-3 flex items-baseline justify-between gap-4">
-      <h2 className="text-[16px] font-bold tracking-tight">{children}</h2>
-      {right}
-    </div>
-  );
 }
 
 export function LinkButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
@@ -133,10 +122,6 @@ export function TweakDot({ className }: { className?: string }) {
     />
   );
 }
-
-// Derived from ds/Button variants (look only: callers size and lay these out themselves).
-export const btnPrimary = buttonVariantClass.primary;
-export const btnNeutral = buttonVariantClass.neutral;
 
 export const EVENT_TEXT: Record<ActivityType, string> = {
   session: 'text-ok',

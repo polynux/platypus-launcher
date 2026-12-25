@@ -49,15 +49,13 @@ afterEach(() => {
 });
 
 describe('theme variables', () => {
-  it('maps the tokens onto the @theme names and the shadcn variables the ds/ components read', () => {
+  it('maps the tokens onto the @theme names', () => {
     const v = themeVariables(warm);
     expect(v['--color-ground']).toBe('#130f0a');
-    expect(v['--background']).toBe('#130f0a');
-    expect(v['--primary']).toBe('oklch(82.8% 0.189 84.429)');
     expect(v['--color-accent']).toBe('oklch(82.8% 0.189 84.429)');
-    expect(v['--muted-foreground']).toBe('rgba(255, 255, 255, 0.55)');
-    expect(v['--ring']).toBe('oklch(87.9% 0.169 91.605)');
-    expect(v['--destructive']).toBe('oklch(63.7% 0.237 25.331)');
+    expect(v['--color-text-muted']).toBe('rgba(255, 255, 255, 0.55)');
+    expect(v['--color-focus']).toBe('oklch(87.9% 0.169 91.605)');
+    expect(v['--color-danger']).toBe('oklch(63.7% 0.237 25.331)');
   });
 
   it('maps the radius tokens onto the classes Tailwind compiles rounded-xl/2xl/3xl to', () => {
@@ -139,8 +137,7 @@ describe('theme variables', () => {
     const css = readFileSync(path.join(__dirname, '../style.css'), 'utf8');
     const toml = readFileSync(path.join(__dirname, '../../../../internal/themes/builtin/warm/theme.toml'), 'utf8');
     for (const token of ['ground', 'ground-2', 'raised', 'surface', 'surface-strong', 'hairline', 'hairline-strong', 'popover', 'glass', 'text', 'text-body', 'text-muted', 'text-faint', 'accent', 'accent-strong', 'accent-dim', 'on-accent', 'ok', 'attention', 'info', 'dl', 'danger', 'focus']) {
-      const cssName = token === 'popover' ? '--popover' : `--color-${token}`;
-      const cssValue = new RegExp(`${cssName}:\\s*([^;]+);`).exec(css)?.[1].trim();
+      const cssValue = new RegExp(`--color-${token}:\\s*([^;]+);`).exec(css)?.[1].trim();
       const tomlValue = new RegExp(`^${token}\\s*=\\s*"([^"]+)"`, 'm').exec(toml)?.[1];
       expect(cssValue, `style.css ${token}`).toBe(tomlValue);
     }
@@ -304,7 +301,6 @@ describe('colour schemes (issue #134)', () => {
     expect(v['--color-ground-2']).toBe('#191410');
     expect(v['--color-hairline-strong']).toBe('rgba(255, 255, 255, 0.12)');
     expect(v['--color-glass']).toBe('rgba(25, 20, 16, 0.82)');
-    expect(v['--popover']).toBe('#191410');
     expect(v['--color-popover']).toBe('#191410');
   });
 
@@ -312,7 +308,7 @@ describe('colour schemes (issue #134)', () => {
     expect(themeVariables(atlas, 'dark')['--color-ground']).toBe('#13161b');
     expect(themeVariables(atlas, 'light')['--color-ground']).toBe('#e9ecf0');
     expect(themeVariables(atlas, 'light')['--color-ground-2']).toBe('#f1f3f6');
-    expect(themeVariables(atlas, 'light')['--popover']).toBe('#ffffff');
+    expect(themeVariables(atlas, 'light')['--color-popover']).toBe('#ffffff');
     expect(themeVariables(atlas, 'black')['--color-ground']).toBe('#000000');
     expect(themeVariables(atlas, 'black')['--color-accent-dim']).toBe('#0e1016');
     // A theme without the scheme falls back to dark.

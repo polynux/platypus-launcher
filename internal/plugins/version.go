@@ -146,24 +146,6 @@ func (s *VersionSet) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (s VersionSet) MarshalJSON() ([]byte, error) {
-	if s.Min != nil || s.Max != nil {
-		rng := map[string]string{}
-		if s.Min != nil {
-			rng["min"] = s.Min.String()
-		}
-		if s.Max != nil {
-			rng["max"] = s.Max.String()
-		}
-		return json.Marshal(rng)
-	}
-	list := make([]string, len(s.List))
-	for i, x := range s.List {
-		list[i] = x.String()
-	}
-	return json.Marshal(list)
-}
-
 // SupportedProtocols are the protocol versions this Platypus speaks, oldest
 // first. The first entry is the oldest major kept alive; Platypus keeps
 // supporting the previous major for a deprecation period after a new one.

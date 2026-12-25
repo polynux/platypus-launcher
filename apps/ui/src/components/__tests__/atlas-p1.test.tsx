@@ -1,6 +1,5 @@
 // Atlas parity scroll guard (issue #132, gap 1): App's main clips only on the
 // library/game views in list-detail mode; every other view scrolls like warm.
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -17,7 +16,6 @@ vi.mock('../../effect/runtime', () => {
     getSessions: [],
     getTweaks: [],
     listCollections: [],
-    migrationNotice: null,
     socialViews: [],
     chatUnread: [],
     listJobs: [],

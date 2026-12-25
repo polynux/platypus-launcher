@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import type { ActivityEvent, CloudPrompt, CloudStatus, Game } from '../types';

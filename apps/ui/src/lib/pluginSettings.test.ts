@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { SettingField } from '../types';
-import { effectiveValue, fieldsOf } from './pluginSettings';
+import { effectiveValue } from './pluginSettings';
 
 const field = (o: Partial<SettingField> & Pick<SettingField, 'id' | 'kind'>): SettingField =>
   ({ label: o.id, scope: 'plugin', default: null, ...o }) as SettingField;
@@ -25,16 +25,5 @@ describe('effectiveValue', () => {
     expect(effectiveValue(field({ id: 'v', kind: 'number', min: 2 }), {})).toBe(2);
     expect(effectiveValue(field({ id: 'v', kind: 'number' }), {})).toBe(0);
     expect(effectiveValue(field({ id: 'v', kind: 'number', default: 7 }), {})).toBe(7);
-  });
-});
-
-describe('fieldsOf', () => {
-  const groups = [
-    { id: 'a', label: 'A', fields: [field({ id: 'eos', kind: 'bool', default: true }), field({ id: 'note', kind: 'text' })] },
-    { id: 'b', label: 'B', fields: [field({ id: 'volume', kind: 'number', default: 5 })] },
-  ];
-
-  it('lists the fields in the order the plugin sent them', () => {
-    expect(fieldsOf(groups).map((f) => f.id)).toEqual(['eos', 'note', 'volume']);
   });
 });

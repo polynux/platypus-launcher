@@ -160,7 +160,7 @@ describe('downloads layouts', () => {
     mkJob({ id: 'b', game_id: 'alpha', title: 'Alpha', kind: 'install', state: 'done', updated_at: 2 }),
   ];
   const view = (over: Partial<Job>[] = []) => render(
-    <AtlasDownloads jobs={over.length ? over.map((o) => mkJob(o)) : jobs()} games={[mkGame('alpha', { title: 'Alpha' })]} onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+    <AtlasDownloads jobs={over.length ? over.map((o) => mkJob(o)) : jobs()} games={[mkGame('alpha', { title: 'Alpha' })]} onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
   );
 
   it('renders the built-in arrangement: header, queue, finished', async () => {
@@ -192,7 +192,7 @@ describe('downloads layouts', () => {
 
   it('renders the empty state through the built-in layout', () => {
     const { container } = render(
-      <AtlasDownloads jobs={[]} games={[]} onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+      <AtlasDownloads jobs={[]} games={[]} onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
     );
     expect(regions(container)).toEqual(['top', 'main']);
     expect(screen.getByText('Nothing downloading')).toBeTruthy();

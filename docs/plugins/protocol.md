@@ -5,8 +5,7 @@ A store plugin is a folder in `~/.local/share/platypus/plugins/<id>/` with a
 JSON-RPC 2.0 over its stdin/stdout, one JSON object per line. Anything the plugin
 writes to stderr goes to `~/.local/share/platypus/logs/plugin-<id>.log`.
 
-The protocol is still a draft: it can change until GOG and Amazon plugins work
-without core changes (plan milestone 4). Working examples: `plugins/echo` (Go, a
+The protocol is a draft: it can still change. Working examples: `plugins/echo` (Go, a
 fake store) and `plugins/epic-legendary` (Python, wraps legendary).
 
 Plugins with no executable — fix recipes and tweak packs — use the same folder
@@ -63,7 +62,7 @@ layout with `"kind": "data"` and need no approval; see
   that isn't reported as missing: the plugin starts without it. A launch spec
   that uses a helper still needs it declared and on `PATH` (see [Launching](#launching)).
 - `permissions` are shown to the user before approval. They aren't enforced yet
-  (bubblewrap sandbox, plan milestone 8).
+  (the bubblewrap sandbox isn't built).
 - `storefront` declares the store's official website for the embedded store
   view (issue #17): `{ "url": "https://store.example/", "domains":
   ["store.example", "www.example"] }`. `url` must be https and its host inside
@@ -229,25 +228,16 @@ entry's art and title only.
 }
 ```
 
-The media and richer facts (`descriptionHtml`, `website`, `storeUrl`,
-`languages`, `controller`, `requirements`, `ageRating`, `tags`, `videos`) are
-protocol 1.12 (see [Media](#media-112)): Platypus reads them only from a
-plugin that negotiated 1.12 or later. An older plugin's answer carries none.
-The game's news links (`news`) are protocol 1.19 (see [News](#news-119)).
+The media and richer facts (`descriptionHtml` to `videos`) are described in
+[Media](#media-112), the news links in [News](#news-119).
 
 For an id the store doesn't know, `game.details` fails with an error; a game the
 store knows but has no metadata for gets `{}`. (Steam's store answers
 `success: false` for delisted games and unknown ids alike, so it returns `{}` for
 both.)
 
-Every URL must be http(s); Platypus drops others. Media URLs (`videos[].url`,
-`videos[].thumbnail`) must be https, except the local art server's loopback
-http URLs; `website` and `storeUrl` must be https. HTML from stores is
-untrusted: `descriptionHtml` and `requirements` are sanitized in core to a
-small allowlist (`p`, `br`, `ul`, `ol`, `li`, `b`, `strong`, `i`, `em`,
-`h2`-`h4`, `a[href https]`) — no `img`/`iframe`/`style`/`script` — and the UI
-renders only that. Lists and lengths are bounded (screenshots 30, videos 20,
-languages/tags 100). `achievements` describes what
+Every URL must be http(s); Platypus drops others. Lists are bounded
+(screenshots 30, videos 20, languages/tags 100). `achievements` describes what
 the store shows about the game — if the plugin can't see the user's progress,
 leave it out rather than guess. Keep `list` short (a highlight, say 10) and let
 `total` carry the real count; Platypus notes the truncation. `storeUrl` is the
@@ -731,6 +721,8 @@ that doesn't know it.
   that speaks 1.5. **Major** versions may break. New required behaviour comes only
   with a new major, and Platypus keeps speaking the previous major for a deprecation
   period.
+- **Plugin version.** `version` in the answer to `initialize` is optional; when
+  given, it is the manifest's `version`.
 - **Negotiation.** The manifest declares the versions the plugin speaks
   (`protocol.versions`). `initialize` carries the versions Platypus speaks
   (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25"]`, and the legacy `api: 1`); the plugin answers with
@@ -748,51 +740,19 @@ that doesn't know it.
   (Platypus probes optional methods once per plugin run and remembers the answer).
   Unknown capability names are ignored with a warning; use `needs` for the ones
   that are hard requirements.
-- **Revisions.** 1.0: the first plugin releases. 1.1: the capability registry, runtime `capabilities` and
-  `features` in `initialize`, `-32002`. 1.2: the `cloud.*` methods, `cloud.progress` and the `via` parameter of
-  `game.launchSpec` (cloud saves). 1.3: the `versions.*` methods, `target` on installs and updates, and
-  `installed` on `job.done` (versions). 1.4: the `verify` and `move` capabilities (`game.verify`, `game.move`), `verify`
-  on `job.done`, and the optional `game.relocated`. 1.5: `game.options`, and `options` on installs, updates and
-  `game.installSize` (install options and DLC). 1.6: the `social` capability (`social.*`: friends and own status).
-  1.7: `achievements.list`, `playtime.list` and `redeem.submit` (achievements, playtime and redeem, see
-  [Achievements, playtime and redeem](#achievements-playtime-and-redeem-17)). 1.8: the `family` and `settings`
-  capabilities (`family.members`, `family.setPreferredCopy`, `settings.schema`, `settings.apply`), `sharedBy`,
-  `copies` and `preferredCopy` on library entries and the `family.warning` notification (see [Family](#family-18) and
-  [Plugin settings](#plugin-settings-18)). 1.9: the `chat` capability (`chat.history`, `chat.send`, `chat.markRead`) and
-  the `chat.*` notifications (see [Chat](#chat-19)). 1.10: the compat fields of `game.details` (`steamAppId`,
-  `platforms`, `drm`; see [Compat](#compat-110)). 1.11: the `terms` capability (`terms` on `game.details`, the optional
-  `game.acceptTerms`, see [Terms](#terms-111)), and the DLC `kind` and copy `exclude` of `copies` (see [Family](#family-18)).
-  1.12: the media and richer facts of `game.details` (`descriptionHtml`, `website`, `storeUrl`, `languages`,
-  `controller`, `requirements` (`minimum`, `recommended`), `ageRating`, `tags`, `videos` (`url`, `thumbnail`,
-  `title`, `mime`); see [Media](#media-112)). 1.13: the unread snapshot of chat (`chat.unreadCounts`, see
-  [Chat](#chat-19)). 1.14: the user's locale (`initialize` `{locale}`, the `locale.changed` notification;
-  see [Locale](#locale-114)). 1.15: offline launches (`offline`, `cloudSync`, the `local-art` capability,
-  `gameIdPrefix`, the `executable` param of `game.launchSpec`, optional `requires`; see
-  [Offline launches](#offline-launches-115)). 1.16: per-game status and notes
-  (`LibraryGame.status`, `LibraryGame.userNotes`, a store's suggestion only; see
-  [Per-game status and notes](#per-game-status-and-notes-116)). 1.17: the
-  `compat-facts` capability (`compat.lookup`, batched compatibility facts) and
-  the `runner` capability (`runner.list`, `runner.options`, `runner.wrap`,
-  `runner.actions`, `runner.runAction`, `runner.crashHints`), the
-  `save-context` capability (`game.saveContext`), and
-  `LibraryGame.clientLaunch`; 1.18: the split ratings and protection state of
-  `compat.lookup` (`protectionOnline`, see [Compat facts](#compat-facts-117))
-  and `game.clientStatus` (see [Client launch status](#client-launch-status-118)); 1.19: the game's
-  news links on `game.details` (`news`, see [News](#news-119)); 1.20: the
-  wine-client launch delegate and the `client.setup` job (a store client in a
-  Platypus-managed prefix; see [Wine clients](#wine-clients-120)); 1.21: the optional `downloadLimit` param of
-  `game.install` and `game.update` (see [Download limit](#download-limit-121)); 1.22: the `workshop` capability
-  (`workshop.list`, `workshop.sync`, see [Workshop](#workshop-122)); 1.23: the `clientRun` answer of
-  `game.install`, `game.update` and `game.uninstall` (the core runs a client command in the pinned
-  prefix as part of the plugin's job) and the `signin` clientStatus state (the client waits for the user,
-  see [Client-run commands](#client-run-commands-123)); 1.24: game invites (the `social.invite`
-  notification, the join fields of `Friend.game`, and the `invites` of `social.state`;
-  see [Game invites](#game-invites-124)); 1.25: the `client.openSpec` method (open a wine-client
-  client by itself from the plugin card; see [Wine clients](#wine-clients-120)); see [Compat facts](#compat-facts-117),
-  [Runner](#runner-117), and [Save context](#save-context-117)).
-  A capability whose `since` is newer than the negotiated protocol is off for that plugin (Platypus drops it from the
-  runtime set and logs it), so a plugin that only agreed to 1.1 never receives a 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9,
-  1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 1.20, 1.21, 1.22, 1.23, 1.24 or 1.25 method.
+- **Revisions.** 1.1: the capability registry, `features` in `initialize`, `-32002`.
+  1.2: [Cloud saves](#cloud-saves-12). 1.3: [Versions](#versions). 1.4: [Verify and move](#verify-and-move-14).
+  1.5: [Install options](#install-options-15). 1.6: [Social](#social-16).
+  1.7: [Achievements, playtime and redeem](#achievements-playtime-and-redeem-17).
+  1.8: [Family](#family-18), [Plugin settings](#plugin-settings-18). 1.9: [Chat](#chat-19).
+  1.10: [Compat](#compat-110). 1.11: [Terms](#terms-111), DLC facts in family copies. 1.12: [Media](#media-112).
+  1.13: `chat.unreadCounts`. 1.14: [Locale](#locale-114). 1.15: [Offline launches](#offline-launches-115).
+  1.16: [Per-game status and notes](#per-game-status-and-notes-116). 1.17: [Runner](#runner-117),
+  [Compat facts](#compat-facts-117), [Save context](#save-context-117), `LibraryGame.clientLaunch`.
+  1.18: `game.clientStatus`, `protectionOnline`. 1.19: [News](#news-119). 1.20: [Wine clients](#wine-clients-120).
+  1.21: [Download limit](#download-limit-121). 1.22: [Workshop](#workshop-122).
+  1.23: [Client-run commands](#client-run-commands-123). 1.24: [Game invites](#game-invites-124). 1.25: `client.openSpec`.
+  A capability newer than the negotiated version is off for that plugin: Platypus never calls its methods.
 - **Transport.** Today the only transport is `jsonrpc-stdio` (this document). It
   is an interface in `internal/plugins`: a future transport is a new
   implementation selected by `protocol.transport`, with the same methods,
@@ -805,38 +765,34 @@ the UI that depends on it. Platypus keeps them in a registry (`internal/plugins`
 `capabilities.go`); the conformance suite and the gate that sits in front of the
 plugin read the same table. Names are lowercase words joined by `-`.
 
-| Capability | Since | Methods | Optional methods | In use |
-|---|---|---|---|---|
-| `library` | 1.0 | `library.list` | `game.details` | yes |
-| `install` | 1.0 | `game.installSize`, `game.install`, `game.update`, `game.uninstall`, `job.cancel` | | yes |
-| `launch` | 1.0 | `game.launchSpec` | `client.setup` (1.20), `client.openSpec` (1.25) | yes |
-| `auth` | 1.0 | `auth.status`, `auth.begin`, `auth.complete`, `auth.logout` | | yes |
-| `discard` | 1.0 | `job.discard` | | yes |
-| `cloud-saves` | 1.2 | `cloud.status`, `cloud.pull`, `cloud.push`, `cloud.resolve` | | yes |
-| `install-options` | 1.5 | `game.options` | | yes |
-| `versions` | 1.3 | `versions.list` | `versions.unlock` | yes |
-| `verify` | 1.4 | `game.verify` | | yes |
-| `move` | 1.4 | `game.move` | | yes |
-| `social` | 1.6 | `social.start`, `social.stop`, `social.state` | `social.setStatus`, `social.setPlaying` | yes |
-| `achievements` | 1.7 | `achievements.list` | | yes |
-| `playtime` | 1.7 | `playtime.list` | | yes |
-| `redeem` | 1.7 | `redeem.submit` | | yes |
-| `family` | 1.8 | `family.members` | `family.setPreferredCopy` | yes |
-| `settings` | 1.8 | `settings.schema`, `settings.apply` | | yes |
-| `chat` | 1.9 | `chat.history`, `chat.send`, `chat.markRead` | `chat.unreadCounts` (1.13) | yes |
-| `terms` | 1.11 | | `game.acceptTerms` | yes |
-| `local-art` | 1.15 | | | yes |
-| `compat-facts` | 1.17 | `compat.lookup` | | yes |
-| `runner` | 1.17 | `runner.list`, `runner.options`, `runner.detectExecutable`, `runner.prefix`, `runner.env`, `runner.migrateSettings`, `runner.clientCrash`, `runner.wrap`, `runner.actions`, `runner.runAction`, `runner.crashHints` | `runner.available`, `runner.remove` | yes |
-| `save-context` | 1.17 | `game.saveContext` | | yes |
-| `workshop` | 1.22 | `workshop.list`, `workshop.sync` | | yes |
+| Capability | Since | Methods | Optional methods |
+|---|---|---|---|
+| `library` | 1.0 | `library.list` | `game.details` |
+| `install` | 1.0 | `game.installSize`, `game.install`, `game.update`, `game.uninstall`, `job.cancel` | |
+| `launch` | 1.0 | `game.launchSpec` | `client.setup` (1.20), `client.openSpec` (1.25) |
+| `auth` | 1.0 | `auth.status`, `auth.begin`, `auth.complete`, `auth.logout` | |
+| `discard` | 1.0 | `job.discard` | |
+| `cloud-saves` | 1.2 | `cloud.status`, `cloud.pull`, `cloud.push`, `cloud.resolve` | |
+| `install-options` | 1.5 | `game.options` | |
+| `versions` | 1.3 | `versions.list` | `versions.unlock` |
+| `verify` | 1.4 | `game.verify` | |
+| `move` | 1.4 | `game.move` | |
+| `social` | 1.6 | `social.start`, `social.stop`, `social.state` | `social.setStatus`, `social.setPlaying` |
+| `achievements` | 1.7 | `achievements.list` | |
+| `playtime` | 1.7 | `playtime.list` | |
+| `redeem` | 1.7 | `redeem.submit` | |
+| `family` | 1.8 | `family.members` | `family.setPreferredCopy` |
+| `settings` | 1.8 | `settings.schema`, `settings.apply` | |
+| `chat` | 1.9 | `chat.history`, `chat.send`, `chat.markRead` | `chat.unreadCounts` (1.13) |
+| `terms` | 1.11 | | `game.acceptTerms` |
+| `local-art` | 1.15 | | |
+| `compat-facts` | 1.17 | `compat.lookup` | |
+| `runner` | 1.17 | `runner.list`, `runner.options`, `runner.detectExecutable`, `runner.prefix`, `runner.env`, `runner.migrateSettings`, `runner.clientCrash`, `runner.wrap`, `runner.actions`, `runner.runAction`, `runner.crashHints` | `runner.available`, `runner.remove` |
+| `save-context` | 1.17 | `game.saveContext` | |
+| `workshop` | 1.22 | `workshop.list`, `workshop.sync` | |
 
-"Not yet" means Platypus recognises the name (no warning, usable in `needs`) but
-has no code that calls it. The shapes of the 1.1 methods are proposals in
-`docs/plans/launcher-parity.md` §2 and become fixed here when each one gets its
-orchestrator; a plugin that declares one must answer it with `-32602` for
-missing params before acting on anything, and must not answer `-32601` for a
-required method.
+A plugin that declares a capability must not answer `-32601` for a required
+method, and must answer `-32602` for missing params before acting on anything.
 
 **The manifest is the promise, `initialize` is the reality.** `initialize`
 returns `capabilities`, the subset of the manifest's that is on right now (leave
@@ -1355,7 +1311,7 @@ drm = { drmFree?, onlineRequired?, launcher?, denuvoLikely?, notes? }
   hint. A value that isn't digits is ignored.
 - **platforms.** The store's platform names: `"linux"`, `"windows"`, `"macos"`. A game with `"linux"` is shown as a
   native Linux game, not with a ProtonDB tier.
-- **drm.** Every field is optional, and a missing field is unknown: Platypus shows no badge for it, and never a guessed
+- **`drm`.** Every field is optional, and a missing field is unknown: Platypus shows no badge for it, and never a guessed
   one. `drmFree` true is "DRM-free"; `onlineRequired` true is "Online required"; `launcher` names the store launcher
   the game runs through (`"ubisoft-connect"`, `"ea-app"`, or any other name, shown as written); `denuvoLikely` true is
   "Denuvo likely", never "Denuvo", because it is an inference. `notes` is free text, shown on the game page.
@@ -1461,8 +1417,7 @@ videos = [{ url, thumbnail?, title?, mime? }]
   `video/webm` (guessed from the suffix when missing). Prefer mp4 480/max or
   webm; HLS-only entries are skipped. The media strip shows thumbnails;
   the lightbox plays with controls, muted, never autoplay with sound.
-- **Gating.** Platypus reads these fields only when the negotiated protocol
-  is 1.12 or later.
+
 ## Terms (1.11)
 
 The `terms` capability (protocol 1.11) lists the agreements a store asks the user to accept before a game is installed:
@@ -1553,7 +1508,7 @@ never stand in the way (issue #44).
   nothing, while a `"network"` game shows a small "Needs a connection to
   <store>" chip while offline — and the plugin's own error is shown verbatim
   if the launch fails. The conformance suite rejects other values.
-- **`LibraryGame.cloudSync`** (bool): the store itself syncs this game's
+- **`cloudSync`** on `LibraryGame` (bool): the store itself syncs this game's
   saves. `gameHasCloudSync` uses it for plugin games, alongside the
   `cloud-saves` capability rule, so automatic backups skip such games.
 - **`LibraryGame.lastPlayed`** (unix seconds, optional): when the store last
@@ -1651,8 +1606,6 @@ news = [{ title, url, date? }]
 - **No account.** News is public store data: the plugin uses no login, token or
   account id for it. Caching and refresh are the plugin's business; the core
   keeps the answer with the rest of the game details.
-- **Gating.** Platypus reads the field only from a plugin that negotiated 1.19
-  or later; an older plugin's game page shows no news.
 
 ## Download limit (1.21)
 
@@ -1759,6 +1712,22 @@ clientRun = { exe, args?, env?, redact? }
   same client waits or is refused with a readable error.
 - **Gating.** Only a plugin that negotiated 1.23 or later may answer
   `clientRun`; an older plugin keeps answering `{}` once its own work starts.
+
+### Client launch status (1.18)
+
+Between a client launch and the game's first process, the core calls
+`game.clientStatus` every 2 seconds (5-second limit per call) so the Play
+button can say what the client is doing. `state` is one of:
+
+| State | Effect on the launch |
+|---|---|
+| `updating`, `shaders`, `downloading`, `validating` | The start deadline moves with the work, up to 2 hours from launch. |
+| `launching`, `running` | Shown; the start deadline keeps running. |
+| `idle` | After any of the working states, the game has 25 seconds to appear before the launch fails with "finished its work but didn't start the game". |
+| `signin` (1.23) | See [Waiting for sign-in](#waiting-for-sign-in-123). |
+
+`progress` is 0 to 1 (a value outside is dropped); `bytes` and `total` are
+optional. An error, or a state not listed here, counts as no answer.
 
 ### Waiting for sign-in (1.23)
 

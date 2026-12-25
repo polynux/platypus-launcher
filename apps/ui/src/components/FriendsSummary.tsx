@@ -1,5 +1,4 @@
 // i18n: converted
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { cx } from './ui';
 import { describeSummary, initials, stateDot, statusLabel } from '../lib/social';

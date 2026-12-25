@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { ActivityEvent, Game, Job, ProtonVersion, SessionEvent, SocialView, ThemeLayout as DashboardLayoutData, View } from '../types';
 import { ActivityPanel } from './ActivityFeed';
-import { Cover, EmptyState, Panel, TierBadge, TweakDot, cardClass, cx } from './ui';
-import { CompatChip, GameCardBody } from './CompatBadges';
+import { Cover, EmptyState, Panel, TierBadge, cx } from './ui';
+import { CompatChip } from './CompatBadges';
 import { GameTile } from './GameTile';
 import { Hero, heroChipClass } from './Hero';
 import { Button } from './ds/button';
@@ -52,6 +52,7 @@ export interface DashboardProps {
   onPlay?: (id: string) => void;
   onInstall?: (game: Game) => void;
   onStop?: (id: string) => void;
+  onForceStop?: (id: string) => void;
   onJobAction?: (action: 'pause' | 'resume' | 'cancel', id: string) => void;
   /** Needs-attention fix actions: the Atlas Home card mirrors the Needs
    *  attention page (same sentence and action per issue), opening the game
@@ -430,10 +431,3 @@ export function RecentList({ games, onOpenGame }: { games: Game[]; onOpenGame: (
     </ul>
   );
 }
-
-/** The /22 Home page (issue #138, Atlas only): greeting, the suggestion card
- *  (the first game needing attention, dismissable), Continue playing cards
- *  with Play, the Recently added strip and the Waiting for you lists. Same
- *  data and handlers as the layout blocks above; only the markup is /22.
- *  The Play button opens the game page, where Play lives: Home gets no new
- *  launch wiring of its own. */

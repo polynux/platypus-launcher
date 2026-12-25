@@ -8,16 +8,8 @@ import (
 	"platypus/internal/types"
 )
 
-// ScanProtonVersions scans Steam, compatibilitytools.d, and Lutris for Proton/Wine runners.
-func ScanProtonVersions() []types.ProtonVersion {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil
-	}
-	return ScanProtonVersionsFor(home, "")
-}
-
-// ScanProtonVersionsFor is ScanProtonVersions with an explicit home (issue #41).
+// ScanProtonVersionsFor scans Steam, compatibilitytools.d, and Lutris under home
+// for Proton/Wine runners.
 // defaultID is the user's default runner (issue #146): it carries IsDefault,
 // unless it is not installed, and then the automatic pick does.
 func ScanProtonVersionsFor(home, defaultID string) []types.ProtonVersion {

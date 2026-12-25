@@ -63,3 +63,22 @@ func TestMediaURL(t *testing.T) {
 		t.Error("HTTPSURL wrong")
 	}
 }
+
+// Lowercasing some letters changes their length in bytes ('Ⱥ' grows), which
+// must not shift where a tag or an attribute is found.
+func TestLettersThatChangeLengthInLowercase(t *testing.T) {
+	grow := strings.Repeat("Ⱥ", 40)
+	if got := HTML("<script>" + grow + "</script>after"); got != "after" {
+		t.Errorf("after a script: %q", got)
+	}
+	if got := HTML(`<a title="` + grow + `" href="https://example.com/x">x</a>`); !strings.Contains(got, `href="https://example.com/x"`) {
+		t.Errorf("link lost: %q", got)
+	}
+}
+
+func FuzzHTML(f *testing.F) {
+	for _, s := range []string{"<script>Ⱥ</SCRIPT>x", `<a href=Ⱥ`, "<style", "<b>x</b>", `<a HREF='https://a.b'>`} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) { HTML(s) })
+}

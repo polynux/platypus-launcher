@@ -1,6 +1,5 @@
 // Issue #163: the prefix backups a reset left show up in Storage, in the
 // classic presentation too (the Atlas one is covered with its panels).
-import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
