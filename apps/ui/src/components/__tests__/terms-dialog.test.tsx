@@ -1,17 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react';
-import { Effect } from 'effect';
 import type { Game, GameTerm } from '../../types';
 
 const api = vi.hoisted(() => ({ acceptGameTerms: vi.fn(), browserOpen: vi.fn() }));
 
-vi.mock('../../effect/runtime', () => ({
-  LauncherApi: new Proxy(api, {
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+vi.mock('../../effect/runtime', async () => ({
+  LauncherApi: (await import('../../test/effectApi')).effectApi(api),
 }));
 
 import { TermsDialog } from '../TermsDialog';

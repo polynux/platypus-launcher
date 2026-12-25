@@ -5,7 +5,14 @@ import { Effect } from 'effect';
 // Plugin lifecycle UI (issues #147, #161): an "Add a store" header action
 // installs a zip and opens the approval sheet, a replace answer asks before
 // overwriting, and every card offers Uninstall behind a confirmation that
-// lists what goes and what stays. Bundled plugins only disable.
+// lists what goes and what stays. Bundled plugins only disable. Atlas shows a
+// directory with a detail column, the other themes a card each.
+const theme = vi.hoisted(() => ({ presentation: 'cards' }));
+vi.mock('../../lib/theme', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../lib/theme')>();
+  return { ...mod, useVariant: (axis: string) => (axis === 'plugins.presentation' ? theme.presentation : mod.useVariant(axis as never)) };
+});
+
 const calls = {
   chooseZip: 0,
   install: [] as Array<{ path: string; confirm: boolean }>,
@@ -90,8 +97,9 @@ function zippy(): StorePlugin {
   return plugin({ id: 'zippy', name: 'Zippy', version: '1.0.0', status: 'unapproved' });
 }
 
-describe('plugin lifecycle', () => {
+describe.each(['cards', 'directory'])('plugin lifecycle (%s)', (presentation) => {
   beforeEach(() => {
+    theme.presentation = presentation;
     calls.chooseZip = 0;
     calls.install.length = 0;
     calls.uninstall.length = 0;

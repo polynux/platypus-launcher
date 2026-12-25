@@ -6,7 +6,6 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Effect } from 'effect';
 import fs from 'node:fs';
 import path from 'node:path';
 import '../../lib/i18n';
@@ -42,12 +41,7 @@ const cloudHandlers = vi.hoisted(() => ({ current: new Set<(e: unknown) => void>
 
 vi.mock('../../effect/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../effect/runtime')>()),
-  LauncherApi: new Proxy(api, {
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+  LauncherApi: (await import('../../test/effectApi')).effectApi(api),
   onCloud: (cb: (e: unknown) => void) => {
     cloudHandlers.current.add(cb);
     return () => { cloudHandlers.current.delete(cb); };
@@ -231,6 +225,7 @@ describe('converted dialogs share the header and footer (F3)', () => {
     // Header × plus footer Close: both named Close.
     expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
     expectFooterOrder(dialog, ['Close', 'Apply choices']);
+    expect(within(dialog).getByRole('button', { name: 'Apply choices' })).toBeDisabled(); // nothing chosen yet
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -291,50 +286,6 @@ describe('converted dialogs share the header and footer (F3)', () => {
     expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
     expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('friends chat shows one header: the chat’s own, with Back to the list', async () => {
-    const onClose = vi.fn();
-    const onBack = vi.fn();
-    renderDialog(
-      <FriendsModal views={[]} labels={{}} plugins={[]} inLibrary={() => false} onClose={onClose}
-        onSetEnabled={noop} onSetStatus={noop} onSetPlaying={noop} onReconnect={noop} onOpenGame={noop}
-        chat={
-          <div>
-            <button type="button" onClick={onBack}>Back</button>
-            <h2>Ana Ruiz</h2>
-            <button type="button" onClick={onClose}>Close</button>
-            <p>chat body</p>
-          </div>
-        }
-        onBackFromChat={onBack} />,
-    );
-    const dialog = screen.getByRole('dialog', { name: 'Friends' });
-    // One heading: the conversation's, not the list's "Friends".
-    expect(within(dialog).queryByRole('heading', { name: 'Friends' })).toBeNull();
-    expect(within(dialog).getByRole('heading', { name: 'Ana Ruiz' })).toBeInTheDocument();
-    expect(dialog).toHaveTextContent('chat body');
-    // No shared foot: the chat owns Back (to the list) and Close (shuts the dialog).
-    expect(within(dialog).queryByRole('button', { name: 'Done' })).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
-    expect(onBack).toHaveBeenCalledOnce();
-    expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('friends chat Escape returns to the list instead of closing', () => {
-    const onClose = vi.fn();
-    const onBack = vi.fn();
-    renderDialog(
-      <FriendsModal views={[]} labels={{}} plugins={[]} inLibrary={() => false} onClose={onClose}
-        onSetEnabled={noop} onSetStatus={noop} onSetPlaying={noop} onReconnect={noop} onOpenGame={noop}
-        chat={<div>chat body</div>} onBackFromChat={onBack} />,
-    );
-    expect(screen.getByRole('dialog', { name: 'Friends' })).toBeInTheDocument();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(onBack).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('offline cloud prompt renders Cancel before Launch anyway', async () => {

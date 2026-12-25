@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import * as matchers from 'vitest-axe/matchers';
 import 'vitest-axe/extend-expect';
-import { Effect } from 'effect';
 import React, { useState } from 'react';
 import type { Game, StorePlugin, Tweak } from '../types';
 
@@ -43,12 +42,7 @@ vi.mock('../lib/theme', async (importOriginal) => ({
 }));
 vi.mock('../effect/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../effect/runtime')>()),
-  LauncherApi: new Proxy(api, {
-    get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
-      try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
-      catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-    }),
-  }),
+  LauncherApi: (await import('../test/effectApi')).effectApi(api),
 }));
 vi.mock('./SettingsModal', () => ({
   GeneralSettings: () => <div>General fixture</div>,

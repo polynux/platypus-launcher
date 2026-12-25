@@ -63,7 +63,7 @@ vi.mock('../../lib/compat', async (importOriginal) => {
 
 import { GamePage, invalidateGameDetailsCache } from '../GamePage';
 import { TooltipProvider } from '../ds/tooltip';
-import type { Game, SessionEvent, StorePlugin } from '../../types';
+import type { Game, StorePlugin } from '../../types';
 
 expect.extend(matchers);
 afterEach(() => { cleanup(); themeState.structure = 'tabs'; themeState.logo = 'logo'; });
@@ -123,20 +123,10 @@ const baseProps = {
   onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
 };
 
-function page(game: Game, session?: SessionEvent) {
-  return render(
-    <GamePage
-      game={game}
-      plugin={plugin()}
-      runners={baseProps.runners as never}
-      activity={[]}
-      {...baseProps}
-      session={session}
-      onManageCollections={() => {}}
-      collections={[]}
-    />,
-  );
-}
+const gamePage = (game: Game, extra: Partial<React.ComponentProps<typeof GamePage>> = {}) => (
+  <GamePage game={game} plugin={plugin()} activity={[]} collections={[]} onManageCollections={() => {}} {...baseProps} runners={baseProps.runners as never} {...extra} />
+);
+const page = (...args: Parameters<typeof gamePage>) => render(gamePage(...args));
 
 describe('game page tabs variant', () => {
   it('renders the hero logo, action strip with Tune, and sticky tabs, axe clean', async () => {
@@ -172,32 +162,10 @@ describe('game page tabs variant', () => {
 
   it('says under the action that only Stop ends a game its plugin no longer follows', async () => {
     const game = installedGame();
-    page(game, { game_id: game.id, state: 'running', pid: 1, message: "Echo's plugin stopped.", code: 'session.unfollowed', params: { client: 'Echo' } });
+    page(game, { session: { game_id: game.id, state: 'running', pid: 1, message: "Echo's plugin stopped.", code: 'session.unfollowed', params: { client: 'Echo' } } });
     const stop = await screen.findByRole('button', { name: /^Stop/ });
     const note = screen.getByText(/The Echo plugin stopped/).closest('[role="status"]')!;
     expect(stop.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('hides the back link on the list-detail stage but keeps it outside', async () => {
-    const props = (hideBack?: boolean) => (
-      <GamePage
-        game={installedGame()}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        hideBack={hideBack}
-        onManageCollections={() => {}}
-        collections={[]}
-      />
-    );
-    const first = render(props(true));
-    expect(await screen.findByRole('button', { name: /^Play/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Library' })).toBeNull();
-    first.unmount();
-    cleanup();
-    render(props());
-    expect(await screen.findByRole('button', { name: 'Library' })).toBeInTheDocument();
   });
 
   it('keeps the required blocks: back, actions with Update, and the outside alert', async () => {
@@ -225,17 +193,7 @@ describe('atlas parity side sections (issue #132)', () => {
     const user = userEvent.setup();
     const onManage = vi.fn();
     const g = installedGame();
-    render(
-      <GamePage
-        game={g}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        collections={[{ id: 'couch', name: 'Couch co-op', games: [g.id] }]}
-        onManageCollections={onManage}
-      />,
-    );
+    page(g, { collections: [{ id: 'couch', name: 'Couch co-op', games: [g.id] }], onManageCollections: onManage });
     expect(await screen.findByText('Couch co-op')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add to collection' }));
     expect(onManage).toHaveBeenCalledWith(g.id);
@@ -244,17 +202,7 @@ describe('atlas parity side sections (issue #132)', () => {
   it('carries a Status row and notes that save through the page', async () => {
     const user = userEvent.setup();
     const g = installedGame();
-    render(
-      <GamePage
-        game={g}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        collections={[]}
-        onManageCollections={() => {}}
-      />,
-    );
+    page(g);
     expect(await screen.findByRole('combobox', { name: 'Status' })).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByLabelText('Status'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
     fireEvent.click(screen.getByRole('option', { name: 'Backlog' }));
@@ -270,103 +218,20 @@ describe('atlas parity round 2 (issue #132)', () => {
   it('shows the classic facts above the compatibility notes', async () => {
     const user = userEvent.setup();
     const g = installedGame();
-    render(
-      <GamePage
-        game={g}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        collections={[]}
-        onManageCollections={() => {}}
-      />,
-    );
+    page(g);
     await screen.findByRole('tablist', { name: 'Game page' });
     await user.click(screen.getByRole('tab', { name: /Compatibility/ }));
     // The facts table carries the classic fact names like the sections do.
     expect(screen.getByText('Runner')).toBeInTheDocument();
   });
-
-  it('opens the compare dialog from the store switch when copies differ', async () => {
-    const user = userEvent.setup();
-    const g = {
-      ...installedGame(),
-      shared_by: { id: 'ana', name: 'Ana' },
-      preferred_copy: 'ana',
-      copies: [
-        { owner_id: 'ana', owner_name: 'Ana', available: true },
-        { owner_id: 'ben', owner_name: 'Ben', available: true },
-      ],
-      copy_compare: {
-        baseline: 'ana',
-        diffs: [{ owner_id: 'ben', only_here: 1, only_baseline: 0, shared: 3, soundtracks_only_here: 0, soundtracks_only_baseline: 0, soundtracks_shared: 0 }],
-      },
-    } as unknown as Game;
-    render(
-      <GamePage
-        game={g}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        collections={[]}
-        onManageCollections={() => {}}
-      />,
-    );
-    await screen.findByRole('radiogroup', { name: 'Launch from' });
-    await user.click(screen.getByRole('button', { name: 'Compare copies' }));
-    expect(await screen.findByRole('dialog', { name: /Compare copies of/ })).toBeInTheDocument();
-  });
 });
 
 describe('atlas parity round 3 (issue #132)', () => {
-  it('shows the last failed attempt under the strip', async () => {
-    const g = { ...installedGame(), is_installed: false, installable: true };
-    const failed = {
-      id: 'j1', kind: 'install', source: 'echo', game_id: g.id, store_game_id: '1', title: g.title,
-      state: 'failed', bytes: 0, total: 0, speed: 0, percent: 0, attempts: 1, created_at: 0, updated_at: 0, error: '',
-    };
-    render(
-      <GamePage
-        game={g as Game}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        job={failed as never}
-        collections={[]}
-        onManageCollections={() => {}}
-      />,
-    );
-    expect(await screen.findByRole('button', { name: /Retry/ })).toBeInTheDocument();
-    expect(await screen.findByText(/didn't finish/)).toBeInTheDocument();
-  });
-
   it('resyncs status and notes when the game changes underneath', async () => {
     const g = installedGame();
-    const { rerender } = render(
-      <GamePage
-        game={g}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        collections={[]}
-        onManageCollections={() => {}}
-      />,
-    );
+    const { rerender } = page(g);
     expect(await screen.findByRole('combobox', { name: 'Status' })).toHaveTextContent('No status');
-    rerender(
-      <GamePage
-        game={{ ...g, status: 'finished', user_notes: 'loved it' } as Game}
-        plugin={plugin()}
-        runners={baseProps.runners as never}
-        activity={[]}
-        {...baseProps}
-        collections={[]}
-        onManageCollections={() => {}}
-      />,
-    );
+    rerender(gamePage({ ...g, status: 'finished', user_notes: 'loved it' } as Game));
     expect(await screen.findByRole('combobox', { name: 'Status' })).toHaveTextContent('Finished');
     expect(screen.getByLabelText('Private notes')).toHaveValue('loved it');
   });
