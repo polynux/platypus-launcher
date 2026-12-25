@@ -1,5 +1,5 @@
 import type { Game, GameSettings, CloudEvent, Job, ProtonVersion } from '../types';
-import { formatBytes as formatBytesLocale, formatLastPlayed } from './format';
+import { formatBytes as formatBytesLocale } from './format';
 import i18n from './i18n';
 import { ratingBadge } from './compat';
 
@@ -94,21 +94,9 @@ export function isPluginGame(g: Game): boolean {
   return g.source !== 'steam' && g.source !== 'custom' && g.source !== '';
 }
 
-export function greeting(d = new Date()): string {
-  const h = d.getHours();
-  if (h < 5) return 'Up late';
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
 /** Hours played, one decimal, or undefined when Steam has no record. */
 export function hoursPlayed(g: Game): number | undefined {
   return g.playtime_minutes ? Math.round(g.playtime_minutes / 6) / 10 : undefined;
-}
-
-export function lastPlayedLabel(g: Game, now = Date.now()): string | undefined {
-  return formatLastPlayed(g.last_played_at, now);
 }
 
 /** Relative "ago" for the atlas list rows (issue #128), mirroring `ago()` in

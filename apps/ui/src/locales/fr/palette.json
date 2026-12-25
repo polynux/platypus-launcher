@@ -26,7 +26,6 @@
     "addGameAtlas": "Ajouter un jeu…",
     "showCollection": "Afficher une collection…",
     "newCollection": "Nouvelle collection…",
-    "stopNone": "Arrêter le jeu en cours",
     "openStore": "Ouvrir la boutique {{store}}"
   },
   "chip": {
@@ -39,7 +38,6 @@
     "run": "lancer",
     "close": "fermer",
     "back": "retour",
-    "nothingRunning": "aucun jeu en cours",
     "gamesCount": "{{count}} jeux"
   },
   "key": {

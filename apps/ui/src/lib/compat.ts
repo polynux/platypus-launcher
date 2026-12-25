@@ -4,9 +4,6 @@ import type { Compat, CompatBadge, Game } from '../types';
 
 /** Compatibility facts for the library and the game page (internal/compat). */
 
-/** The credit PCGamingWiki asks for under every fact read from it (CC BY-NC-SA 3.0). */
-export const PCGW_ATTRIBUTION = 'Source: PCGamingWiki contributors, CC BY-NC-SA 3.0';
-
 export const TIER_LABEL: Record<string, string> = {
   platinum: 'Platinum',
   gold: 'Gold',
@@ -73,44 +70,15 @@ export function hasBadgeValue(g: Game, kind: string, value: string): boolean {
 export const TIER_FILTERS = ['all', 'native', 'platinum', 'gold', 'silver', 'bronze', 'borked', 'none'] as const;
 export type TierFilter = (typeof TIER_FILTERS)[number];
 
-/** What a Steam Deck verdict means for the player, in one word. */
-export const DECK_LABEL: Record<string, string> = {
-  verified: 'Verified',
-  playable: 'Playable',
-  unsupported: 'Unsupported',
-};
-
-/** The tooltip of a Steam Deck badge: the verdict, its caveats, and the source. */
-export function deckTitle(rating: string, notes?: string[] | null): string {
-  const head = `Steam Deck: ${DECK_LABEL[rating] ?? rating}.`;
-  const body = (notes ?? []).filter(Boolean).join(' ');
-  return `${head}${body ? ` ${body}` : ''} Steam Deck compatibility, from Steam.`;
-}
-
 /** YYYY-MM-DD in UTC for a unix time in seconds: the "as of" and "checked on" dates. */
 export function asOfDate(unix: number): string {
   return new Date(unix * 1000).toISOString().slice(0, 10);
 }
 
-/** One line for a ProtonDB rating: the medal and how many reports, or why there is none. */
 /** The tooltip of a DRM or anti-cheat badge: what it means, who said it, and when. */
 export function badgeTitle(b: CompatBadge): string {
 	const detail = (b.detail || b.label).replace(/[.。]+$/, '');
 	return `${detail}. Source: ${b.source}${b.checked_at ? `, checked ${asOfDate(b.checked_at)}` : ''}.`;
-}
-
-/** Where the Steam AppID of a rating came from, in words for the game page. */
-export function appIdSourceLabel(source?: string): string {
-  switch (source) {
-    case 'user':
-      return 'set by you';
-    case 'plugin':
-      return 'from the store';
-    case 'steam':
-      return 'Steam game';
-    default:
-      return 'none';
-  }
 }
 
 // The compat answer of a game is fetched once and shared by every view that

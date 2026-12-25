@@ -3,8 +3,7 @@ import { currentLocale, formatDate } from './format';
 /**
  * Local display helpers for the game page and library areas (issue #39).
  * lib/format.ts is shared and must stay untouched, but it has no compact
- * decimal and its formatLastPlayed answers in English words — so this area
- * carries its own, and reports it.
+ * decimal and no recency words — so this area carries its own, and reports it.
  */
 
 /** A compact decimal with at most one fraction digit ("2.5" in English,
@@ -14,7 +13,7 @@ export function formatDecimal1(n: number, locale: string = currentLocale()): str
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n);
 }
 
-/** The recency of a timestamp as data, mirroring formatLastPlayed's bands
+/** The recency of a timestamp as data, in bands
  *  ("today", "yesterday", under 30 days, else a calendar date). Components
  *  map the kind to their own catalog keys (game:recency.* / library:recency.*)
  *  so the words translate; dates go through format.ts. */

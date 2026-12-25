@@ -51,7 +51,6 @@
     "store": "Boutique",
     "installed": "Installé",
     "played": "Joué",
-    "deck": "Steam Deck",
     "deckName": {
       "verified": "Vérifié",
       "playable": "Jouable",
@@ -71,7 +70,5 @@
       "note": "Note",
       "platform": "Plateforme"
     }
-  },
-  "inCollections_one": "Dans {{count}} collection",
-  "inCollections_other": "Dans {{count}} collections"
+  }
 }

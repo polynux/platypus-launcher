@@ -51,13 +51,6 @@ export function steamLaunchOptions(game: { settings: GameSettings }, runner: Run
   return [...env, ...wrappers, '%command%', game.settings.launch_arguments].filter(Boolean).join(' ');
 }
 
-/** The runner option label (issue #48): the umu entry is labelled in the UI
- *  language, every other runner keeps the name the core reported. */
-export function runnerDisplayName(t: TFunction, r: { id: string; name: string }): string {
-  if (r.id === 'umu') return t('gameSettings:runner.umuOption');
-  return r.name;
-}
-
 // ---------------------------------------------------------------------------
 // Env rows: editable KEY/value list, invalid keys are flagged and never saved.
 

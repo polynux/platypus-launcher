@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import type { CopyDiff, Game, GameCopy } from '../types';
-import { compareRows, copyDiffSummary, copyStatus, countdownLabel, diffFor, dlcLabel, memberInitial, pickableCopies, playedCopy, roleLabel, sharedWithMe } from './family';
+import i18n from './i18n';
+import { copyDiffSummaryText, copyDlcLabel, copyStatusLabel } from './copyLabels';
+import { compareRows, countdownLabel, diffFor, memberInitial, pickableCopies, playedCopy, roleLabel, sharedWithMe } from './family';
+
+const t = i18n.t.bind(i18n);
 
 describe('family helpers', () => {
   it('names only the roles the store can mean', () => {
@@ -43,11 +47,11 @@ describe('family copies', () => {
   });
 
   it('labels a copy that is unavailable or in use, and names its add-ons', () => {
-    expect(copyStatus(copy('a', { available: false }))).toBe('unavailable');
-    expect(copyStatus(copy('a', { in_use: true }))).toBe('in use');
-    expect(copyStatus(copy('a'))).toBe('');
-    expect(dlcLabel({ dlc: [{ id: 'x', name: 'Soundtrack', kind: 'dlc' }, { id: 'y', name: 'Track pack', kind: 'dlc' }] })).toBe('Soundtrack, Track pack');
-    expect(dlcLabel({ dlc: [] })).toBe('no add-ons');
+    expect(copyStatusLabel(t, copy('a', { available: false }))).toBe('unavailable');
+    expect(copyStatusLabel(t, copy('a', { in_use: true }))).toBe('in use');
+    expect(copyStatusLabel(t, copy('a'))).toBe('');
+    expect(copyDlcLabel(t, { dlc: [{ id: 'x', name: 'Soundtrack', kind: 'dlc' }, { id: 'y', name: 'Track pack', kind: 'dlc' }] })).toBe('Soundtrack, Track pack');
+    expect(copyDlcLabel(t, { dlc: [] })).toBe('no add-ons');
   });
 });
 
@@ -58,14 +62,14 @@ describe('copy comparison', () => {
   });
 
   it('says what a copy has more or fewer of, soundtracks apart', () => {
-    expect(copyDiffSummary('Ben', 'Ana', diff({ only_here: 3 }))).toBe("Ben's copy has 3 more DLC than Ana's.");
-    expect(copyDiffSummary('Ben', 'Ana', diff({ only_here: 3, soundtracks_only_here: 1 }))).toBe("Ben's copy has 3 more DLC and 1 more soundtrack than Ana's.");
-    expect(copyDiffSummary('Ben', 'Ana', diff({ only_baseline: 2, soundtracks_only_baseline: 2 }))).toBe("Ben's copy has 2 fewer DLC and 2 fewer soundtracks than Ana's.");
-    expect(copyDiffSummary('Ben', 'Ana', diff({ only_here: 1, only_baseline: 2 }))).toBe("Ben's copy has 1 more and 2 fewer DLC than Ana's.");
+    expect(copyDiffSummaryText(t, 'Ben', 'Ana', diff({ only_here: 3 }))).toBe("Ben's copy has 3 more DLC than Ana's.");
+    expect(copyDiffSummaryText(t, 'Ben', 'Ana', diff({ only_here: 3, soundtracks_only_here: 1 }))).toBe("Ben's copy has 3 more DLC and 1 more soundtrack than Ana's.");
+    expect(copyDiffSummaryText(t, 'Ben', 'Ana', diff({ only_baseline: 2, soundtracks_only_baseline: 2 }))).toBe("Ben's copy has 2 fewer DLC and 2 fewer soundtracks than Ana's.");
+    expect(copyDiffSummaryText(t, 'Ben', 'Ana', diff({ only_here: 1, only_baseline: 2 }))).toBe("Ben's copy has 1 more and 2 fewer DLC than Ana's.");
   });
 
   it('says so when the add-ons match, a shared soundtrack included', () => {
-    expect(copyDiffSummary('Ben', 'Ana', diff({ shared: 4, soundtracks_shared: 1 }))).toBe("Ben's copy has the same add-ons as Ana's.");
+    expect(copyDiffSummaryText(t, 'Ben', 'Ana', diff({ shared: 4, soundtracks_shared: 1 }))).toBe("Ben's copy has the same add-ons as Ana's.");
   });
 
   it('keeps the add-on rows the table shows: differences only drops the shared ones, soundtracks wait for the toggle', () => {

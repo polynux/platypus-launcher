@@ -16,7 +16,6 @@ export type ThemeTokens = gen.ThemeTokens;
 export type WashLayer = gen.WashLayer;
 // Layouts (issue #96): the validated regions and blocks of one view.
 export type ThemeLayout = gen.ThemeLayout;
-export type ThemeLayoutRegion = gen.ThemeLayoutRegion;
 export type ThemeLayoutNode = gen.ThemeLayoutNode;
 
 /** The runner's choices: plain per-game values under their own names (the core
@@ -63,7 +62,6 @@ export type WorkshopItem = gen.WorkshopItem;
 export type GameDetails = gen.GameDetails;
 export type Tweak = gen.Tweak;
 
-export type SessionState = 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
 export type SessionEvent = gen.SessionEvent;
 
 /** A game as the UI holds it: the bridge's game, with the UI's settings. `features`
@@ -97,9 +95,7 @@ export type InstallFolderCheck = gen.InstallFolderCheck;
 export type GameFolder = gen.GameFolder;
 export type DiskUsage = gen.DiskUsage;
 
-export type SharedBy = gen.SharedBy;
 export type GameCopy = gen.GameCopy;
-export type GameDLC = gen.GameDLC;
 export type CopyComparison = gen.CopyComparison;
 export type CopyDiff = gen.CopyDiff;
 export type GameTerm = gen.GameTerm;
@@ -164,24 +160,20 @@ export type PluginStatus =
   | 'ready' | 'invalid' | 'unapproved' | 'changed' | 'disabled' | 'missing-requirements'
   | 'needs-newer-platypus' | 'too-old';
 
-export type PluginRequirement = gen.PluginRequirement;
 
 /** One declared capability as the Plugins view lists it. */
 export type PluginCapability = gen.PluginCapability;
 export type StorePlugin = gen.StorePlugin;
 
 export type AuthStatus = gen.AuthStatus;
-export type AuthField = gen.AuthField;
 export type AuthPrompt = gen.AuthPrompt;
 
 export type JobKind = 'install' | 'update' | 'uninstall' | 'verify' | 'move' | 'backup' | 'restore' | 'remove' | 'workshop';
 /** The jobs a game page starts from its install panel (the rest have their own actions). */
 export type GameJobKind = 'install' | 'update' | 'uninstall';
-export type JobState = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'canceled';
 export type Job = gen.Job;
 /** Whether a wine-client store's own client is set up and what holds it. */
 export type ClientState = gen.ClientState;
-export type VerifyReport = gen.VerifyReport;
 export type MoveCheck = gen.MoveCheck;
 export type SaveBackup = gen.SaveBackup;
 export type SavePath = gen.SavePath;
@@ -201,8 +193,6 @@ export type PrefixBackup = gen.PrefixBackup;
 /** A named Wine prefix template (issue #52) and what applying it did. */
 export type PrefixPreset = gen.PrefixPreset;
 export type PrefixApplyResult = gen.PrefixApplyResult;
-/** What a backup-before-delete step did (issue #42). */
-export type SaveGate = gen.SaveGate;
 /** Whether after-session automatic backups run for a game and why. */
 export type AutoBackupState = gen.AutoBackupState;
 
@@ -210,7 +200,6 @@ export type VersionTarget = gen.VersionTarget;
 export type VersionChannel = gen.VersionChannel;
 export type VersionBuildSource = 'store' | 'archive' | 'manual';
 export type VersionBuild = gen.VersionBuild;
-export type VersionLink = gen.VersionLink;
 export type VersionPin = gen.VersionPin;
 export type LedgerEntry = gen.LedgerEntry;
 export type VersionInfo = gen.VersionInfo;
@@ -220,7 +209,6 @@ export type LauncherSettings = gen.LauncherSettings;
 export type CompatBadge = gen.CompatBadge;
 export type WikiCredit = gen.WikiCredit;
 export type Compat = gen.Compat;
-export type CrashHint = gen.CrashHint;
 export type CrashHints = gen.CrashHints;
 
 export type ActivityType = 'session' | 'unlock' | 'fix' | 'update' | 'download' | 'add' | 'remove' | 'tweak' | 'cloud' | 'scan';
@@ -256,7 +244,6 @@ export type View =
 export type CloudState = 'synced' | 'pending' | 'conflict' | 'unsupported' | 'offline' | 'error';
 export type CloudMode = 'off' | 'ask' | 'auto';
 
-export type CloudFile = gen.CloudFile;
 export type CloudConflict = gen.CloudConflict;
 export type CloudStatus = gen.CloudStatus;
 export type CloudInfo = gen.CloudInfo;
@@ -318,10 +305,8 @@ export interface GameOptions {
 export type FriendState = 'online' | 'offline' | 'away' | 'busy' | 'snooze' | 'looking' | 'invisible';
 /** The statuses the user can set for themselves on a store. */
 export type SocialStatus = 'online' | 'away' | 'busy' | 'snooze' | 'invisible';
-export type SocialConnState = 'connecting' | 'online' | 'reconnecting' | 'replaced' | 'offline' | 'loggedOut';
 
 export type SocialFriend = social.Friend;
-export type SocialSelf = social.Self;
 export type SocialView = social.View;
 
 // ---- Chat: one-to-one messages with friends (protocol 1.9; docs/plugins/protocol.md "Chat") ----

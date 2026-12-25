@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { agoLabel, cloudNotice, describeCounts, fileSize, modeLabel } from './cloud';
+import { agoLabel, cloudNotice, describeCounts, fileSize } from './cloud';
 import type { CloudEvent } from '../types';
 
 describe('cloud helpers', () => {
@@ -21,11 +21,6 @@ describe('cloud helpers', () => {
     expect(agoLabel(now / 1000 - 300, now)).toBe('5 min ago');
     expect(agoLabel(now / 1000 - 7200, now)).toBe('2 h ago');
     expect(agoLabel(0, now)).toBe('');
-  });
-
-  it('shows the plugin default when the game has no mode of its own', () => {
-    expect(modeLabel({ game_mode: '', plugin_mode: 'ask' })).toBe('follows plugin · ask');
-    expect(modeLabel({ game_mode: 'off', plugin_mode: 'ask' })).toBe('off');
   });
 });
 

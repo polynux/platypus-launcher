@@ -140,25 +140,7 @@ export const notify = {
   error(message: string, options?: NotifyOptions): string | number {
     return show('error', message, options);
   },
-  dismiss(id?: string | number): void {
-    if (id === undefined) toast.dismiss();
-    else toast.dismiss(id);
-  },
 };
-
-/** The old (msg, kind) signature as a thin wrapper over notify (least churn
- *  for the onNotify props): ok → success, err → error, busy → info. */
-export function legacyNotify(msg: string, kind: LegacyKind = 'ok'): string | number {
-  switch (kind) {
-    case 'err':
-      return notify.error(msg);
-    case 'busy':
-      return notify.info(msg);
-    case 'ok':
-    default:
-      return notify.success(msg);
-  }
-}
 
 /** Tests only: drop the coalescing window and dismiss every toast. */
 export function __resetNotifyForTests(): void {
