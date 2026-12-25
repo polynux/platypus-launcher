@@ -168,18 +168,34 @@ function literal(src, i) {
 const blankGo = (src) =>
   src.replace(/\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|`[^`]*`|'(?:\\[^']+|\\'|[^'\\])'/g, (s) => s.replace(/[^\n]/g, ' '));
 
-// The param names a coded call passes, or null when they can't be read here
-// (a variable, a helper): the map literal written in the call, none for nil.
+// The keys of the map literal that opens at i.
+function mapKeys(src, blank, i) {
+  let depth = 0;
+  let end = i;
+  for (; end < blank.length; end++) {
+    if (blank[end] === '{') depth++;
+    else if (blank[end] === '}' && --depth === 0) break;
+  }
+  return [...src.slice(i, end).matchAll(/"([A-Za-z]\w*)"\s*:/g)].map((m) => m[1]);
+}
+
+// The param names a coded call passes: from the map literal in the call, none
+// for nil, from the literal a variable was last set to. Null when unreadable.
 function paramsOf(src, blank, open) {
   let depth = 0;
   let end = open;
+  let last = open + 1; // where the last argument starts
   for (; end < blank.length; end++) {
     if ('([{'.includes(blank[end])) depth++;
     else if (')]}'.includes(blank[end]) && --depth === 0) break;
+    else if (blank[end] === ',' && depth === 1 && blank.slice(end + 1).match(/^\s*[^\s)]/)) last = end + 1;
   }
-  const map = blank.slice(open, end).lastIndexOf('map[string]string{');
-  if (map < 0) return /,\s*nil,?\s*$/.test(blank.slice(open, end)) ? [] : null;
-  return [...src.slice(open + map, end).matchAll(/"([A-Za-z]\w*)"\s*:/g)].map((m) => m[1]);
+  const arg = blank.slice(last, end).trim().replace(/,$/, '');
+  if (arg === 'nil') return [];
+  if (arg.startsWith('map[string]string{')) return mapKeys(src, blank, blank.indexOf('{', last));
+  if (!/^\w+$/.test(arg)) return null;
+  const set = [...blank.slice(0, open).matchAll(new RegExp(`\\b${arg}\\s*:?=\\s*map\\[string\\]string\\{`, 'g'))].at(-1);
+  return set ? mapKeys(src, blank, set.index + set[0].length - 1) : null;
 }
 
 const goCodes = new Set();
@@ -192,8 +208,7 @@ for (const dir of goDirs) {
     for (const m of src.matchAll(/(?:apperr\.(?:New|Wrap)|\bNewNotice)\(\s*"([A-Za-z0-9.]+)"/g)) {
       goCodes.add(m[1]);
       const params = paramsOf(src, blank, m.index + m[0].indexOf('('));
-      if (!params) continue;
-      if (m[0].startsWith('apperr.Wrap')) params.push('error'); // Wrap adds the cause's text itself
+      if (params && m[0].startsWith('apperr.Wrap')) params.push('error'); // Wrap adds the cause's text itself
       goCalls.push({ code: m[1], params, file: path.relative(repoRoot, f) });
     }
     // A notice's code must be readable here: written out in NewNotice, never
@@ -205,6 +220,11 @@ for (const dir of goDirs) {
       ...[...bare.matchAll(/\b(?:Notice|SessionEvent)\{/g)].filter((m) => /\bCode:(?!\s*(?:apperr\.CodeOf\(|[\w.]+\.Code\b))/.test(literal(bare, m.index))),
       ...bare.matchAll(/\.Code\s*=\s*["`]/g),
     ];
+    // Same for errors: apperr.New and apperr.Wrap take the code written out.
+    if (path.basename(path.dirname(f)) !== 'apperr' && /\bapperr\.Error\{/.test(bare)) {
+      console.error(`${path.relative(repoRoot, f)}: make coded errors with apperr.New or apperr.Wrap, so this check can read their code`);
+      badNotices++;
+    }
     for (const _ of bad) {
       console.error(`${path.relative(repoRoot, f)}: a coded notice needs types.NewNotice("the.code", …) with the code written out`);
       badNotices++;
@@ -271,6 +291,11 @@ for (const lang of ['en', 'fr']) {
   for (const { code, params, file } of goCalls) {
     const texts = [...flat].filter(([k]) => baseKey(k) === code).map(([, v]) => String(v)).join(' ');
     const names = new Set([...texts.matchAll(/\{\{\s*(\w+)/g)].map((m) => m[1]));
+    if (!params && names.size > 0) {
+      console.error(`${file}: ${code} shows ${[...names].join(', ')}, but its params can't be read here: write the map out`);
+      unfilled++;
+      continue;
+    }
     for (const name of names) {
       if (params.includes(name)) continue;
       console.error(`${file}: ${code} passes no "${name}", which its ${lang} text shows`);
@@ -304,7 +329,7 @@ for (const lang of langs.sort()) {
 }
 
 if (badNotices > 0) {
-  console.error(`i18n:check failed: ${badNotices} notice code(s) it can't read`);
+  console.error(`i18n:check failed: ${badNotices} code(s) it can't read`);
   process.exit(1);
 }
 if (unfilled > 0) {

@@ -557,7 +557,10 @@ func (a *App) GetGameSaveBackup(gameID string) (string, error) {
 // RefreshSaveManifest refreshes the save list now (the Settings "Update save
 // list" button).
 func (a *App) RefreshSaveManifest() error {
-	return a.saveService().Refresh(a.ctx)
+	if err := a.saveService().Refresh(a.ctx); err != nil {
+		return apperr.Wrap("savebackup.listFailed", err, nil)
+	}
+	return nil
 }
 
 // UninstallGameWithoutBackup queues an uninstall that skips the save backup:

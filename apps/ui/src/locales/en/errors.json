@@ -333,13 +333,15 @@
     "unsupported": "{{name}} doesn't offer version selection."
   },
   "savebackup": {
-    "stopping": "The earlier backup is still stopping. Try again in a moment.",
+    "listFailed": "The save list couldn't be updated: {{error}}",
+    "deleteFailed": "The save backup couldn't be deleted: {{error}}",
+    "stopping": "The earlier run is still stopping. Try again in a moment.",
     "noneFound": "No save files of {{title}} were found on this device, so nothing was backed up.",
-    "tooBig": "The saves take up {{size}} GiB, above the 10 GiB limit. Narrow the save locations, then try again.",
+    "tooBig": "The save backup failed: this game's save files take up more than 10 GiB, the most a backup can hold. Remove large folders you added under Save locations, or set this game's backups to Never back up.",
     "restoreFailed": "The restore failed: {{error}}",
     "unsafe": "This backup holds an unsafe file path, so Platypus stopped the restore.",
     "restoreBlocked": "Nothing was restored: the current saves couldn't be backed up first. {{error}}",
-    "restoreBlockedTooBig": "Nothing was restored: Platypus backs up the current saves first, but they take up {{size}} GiB, above the 10 GiB limit. Narrow the save locations, then try again.",
+    "restoreBlockedTooBig": "Nothing was restored: Platypus backs up the current save files first, and they take up more than 10 GiB, the most a backup can hold. Remove large folders you added under Save locations, then try again.",
     "noPaths": "Platypus knows no save paths for {{title}}; add some or delete without a save backup.",
     "failed": "The save backup failed: {{error}}",
     "running": "{{title}} is running; back up its saves after it exits.",

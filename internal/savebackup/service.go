@@ -305,7 +305,10 @@ func (s *Service) Delete(gameID, backupID string) error {
 	if _, _, ok := readMeta(p); !ok {
 		return unknownBackup(backupID)
 	}
-	return os.Remove(p)
+	if err := os.Remove(p); err != nil {
+		return apperr.Wrap("savebackup.deleteFailed", err, nil)
+	}
+	return nil
 }
 
 // RestorePreview previews a restore.
@@ -330,11 +333,11 @@ func (s *Service) Restore(game types.Game, backupID string, ctx Context, safety 
 // restoreBlocked is a restore that wrote nothing because the backup before it
 // failed. The outermost code is the one shown, so it says both.
 func restoreBlocked(err error) error {
-	code, params := "savebackup.restoreBlocked", map[string]string{"error": err.Error()}
+	blocked := fmt.Errorf("before-restore backup failed, restore blocked: %w", err)
 	if apperr.CodeOf(err) == tooBigCode {
-		code, params = "savebackup.restoreBlockedTooBig", apperr.ParamsOf(err)
+		return apperr.Wrap("savebackup.restoreBlockedTooBig", blocked, nil)
 	}
-	return &apperr.Error{Code: code, Params: params, Msg: "before-restore backup failed, restore blocked: " + err.Error(), Err: err}
+	return apperr.Wrap("savebackup.restoreBlocked", blocked, map[string]string{"error": err.Error()})
 }
 
 // BackupsApplies says whether backups apply to a game: its own setting wins,

@@ -164,9 +164,15 @@ describe('i18n:check', () => {
       expect(r.exit, call).toBe(1);
       expect(r.stderr).toMatch(/x\.failed passes no "(title|error)"/);
     }
-    // Wrap adds the cause itself; params from a variable can't be read here.
+    // Params it can't read may lack a value too, and so may a hand-made error's.
+    for (const call of ['apperr.New("x.failed", "m", params)', 'apperr.New("x.failed", "m", paramsFor(t))']) expect(go(call).stderr, call).toMatch(/can't be read here/);
+    expect(go('&apperr.Error{Code: "x.plain"}').stderr).toMatch(/make coded errors with apperr\.New/);
+    const known = (call) => go(`1\nfunc f() {\n\tabout := map[string]string{"title": t, "error": e}\n\t_ = ${call}\n}`);
+    expect(known('apperr.New("x.failed", "m", about)').exit).toBe(0);
+    expect(known('apperr.New("x.failed", "m", other)').exit).toBe(1);
+    // Wrap adds the cause itself.
     for (const call of ['apperr.Wrap("x.failed", err, map[string]string{"title": t})', 'apperr.New("x.failed", "m", map[string]string{"title": t, "error": e.Error()})',
-      'apperr.New("x.failed", "m", params)', 'apperr.New("x.plain", "m", nil)']) {
+      'apperr.New("x.plain", "m", params)', 'apperr.New("x.plain", "m", nil)']) {
       expect(go(call).exit, call).toBe(0);
     }
   });

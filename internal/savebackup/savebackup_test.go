@@ -756,9 +756,9 @@ func TestOldIndexIsRebuiltFromTheCachedManifest(t *testing.T) {
 func TestRefusalsAreCoded(t *testing.T) {
 	root := t.TempDir()
 	game := types.Game{ID: "g", Title: "Game"}
-	_, _, big := WriteBackup(root, game, "manual", []Enumerated{{Size: RefuseBytes + 1<<29}}, nil, "", 0, 0, time.Now())
-	if apperr.CodeOf(big) != "savebackup.tooBig" || apperr.ParamsOf(big)["size"] != "10.5" {
-		t.Errorf("too big: %v %v", big, apperr.ParamsOf(big))
+	_, _, big := WriteBackup(root, game, "manual", []Enumerated{{Size: RefuseBytes + 1}}, nil, "", 0, 0, time.Now())
+	if apperr.CodeOf(big) != "savebackup.tooBig" {
+		t.Errorf("too big: %v", big)
 	}
 	svc := New(Options{DataDir: root, CacheDir: root, Home: root})
 	restore := func(safety error) error {
@@ -775,11 +775,28 @@ func TestRefusalsAreCoded(t *testing.T) {
 	}{
 		{"unknown", restore(nil), "savebackup.unknown", "", ""},
 		{"blocked", restore(disk), "savebackup.restoreBlocked", "error", "disk full"},
-		{"blocked, too big", restore(big), "savebackup.restoreBlockedTooBig", "size", "10.5"},
+		{"blocked, too big", restore(big), "savebackup.restoreBlockedTooBig", "", ""},
 	} {
 		if apperr.CodeOf(c.err) != c.code || apperr.ParamsOf(c.err)[c.param] != c.want {
 			t.Errorf("%s: %v (%s %v)", c.name, c.err, apperr.CodeOf(c.err), apperr.ParamsOf(c.err))
 		}
+	}
+	// A backup in a folder that can't be written to stays, and says why.
+	src := filepath.Join(root, "a.sav")
+	if err := os.WriteFile(src, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _, _, err := svc.Backup(game, "manual", BackupOptions{UserPaths: []string{src}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := gameBackupDir(svc.backupsRoot(), game.ID)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if err := svc.Delete(game.ID, b.ID); os.Geteuid() != 0 && (apperr.CodeOf(err) != "savebackup.deleteFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], "permission denied")) {
+		t.Errorf("delete: %v (%s)", err, apperr.CodeOf(err))
 	}
 	if !errors.Is(restore(disk), disk) {
 		t.Error("the cause is lost")

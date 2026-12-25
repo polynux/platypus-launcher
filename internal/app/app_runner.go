@@ -143,7 +143,8 @@ func (a *App) gamePrefix(game types.Game) (savebackup.Prefix, error) {
 			params := map[string]any{"game": game, "runnerId": game.Settings.RunnerID,
 				"defaultRunnerId": a.defaultRunnerID(), "prefixesFolder": a.effectivePrefixesFolder()}
 			if err := a.plugins.Call(ctx, "runner", "runner.prefix", params, &result); err != nil {
-				return savebackup.Prefix{}, apperr.Wrap("runner.wrapFailed", fmt.Errorf("runner plugin couldn't prepare %s: %w", game.Title, err), map[string]string{"title": game.Title})
+				return savebackup.Prefix{}, apperr.Wrap("runner.wrapFailed", fmt.Errorf("runner plugin couldn't prepare %s: %w", game.Title, err),
+					map[string]string{"title": game.Title, "error": err.Error()})
 			}
 		}
 	}

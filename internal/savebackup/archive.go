@@ -638,8 +638,7 @@ func PruneOldest(backupsRoot, gameID string, keep int, spare string) int {
 const tooBigCode = "savebackup.tooBig"
 
 func tooBig(total int64) error {
-	size := fmt.Sprintf("%.1f", float64(total)/(1<<30))
-	return apperr.New("savebackup.tooBig", "saves are "+size+" GiB, above the 10 GiB limit: narrow the save paths", map[string]string{"size": size})
+	return apperr.New("savebackup.tooBig", fmt.Sprintf("saves are %.1f GiB, above the 10 GiB limit: narrow the save paths", float64(total)/(1<<30)), nil)
 }
 
 // PreviewRestore compares a backup against disk: overwritten (exists with
