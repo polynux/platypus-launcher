@@ -380,8 +380,11 @@ Keep Ubisoft's shell for the ~10–15 s login, hidden, then swap ConnectView to 
 **Login can fail silently.** When the saved remember-me ticket is rejected, the shell sends
 `QueryDeleteSecureStorageItem {myKey: "RememberMeTicket"}` about 0.3 s after `POST /v3/profiles/sessions`, opens
 `upn-login-form`, and never sends `QueryPassAuthenticate`. Under `-uplay_silent` the hidden login form keeps one
-renderer at ~100% CPU (888 MB PSS, 114% CPU, 20 procs measured on 13423). Platypus must treat that delete, or no
-`QueryResultPassAuthenticate` within ~20 s, as "needs login": stop the client and show Ubisoft's login visibly.
+renderer at ~100% CPU (888 MB PSS, 114% CPU, 20 procs measured on 13423). With no ticket stored at all, the shell shows the
+form and sends nothing. So Platypus reads three things as "sign in again": that delete before any refreshed session was
+written back, a failed `QueryResultPassAuthenticate`, or Ubisoft's password form visible on the page; it then stops the client
+and points to Ubisoft's visible login. Silence, or a page that answers no ping, means the client **stalled** (try again), never
+that the session expired: a slow but healthy login took ~2 min in some runs.
 The self-update patch is only downloaded after login: a 13423 client stuck at the login form stayed on 13423.
 
 **DXVK overrides vs the D3D-off override.** Proton puts `d3d11`, `d3d10core`, `d3d9`, `dxgi` and `d3d12` = `n` into
