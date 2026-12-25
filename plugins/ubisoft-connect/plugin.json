@@ -14,5 +14,6 @@
     "network": ["ubistatic3-a.akamaihd.net"],
     "read": [],
     "write": ["~/.local/share/platypus"]
-  }
+  },
+  "storefront": { "url": "https://store.ubisoft.com/", "domains": ["ubisoft.com"] }
 }

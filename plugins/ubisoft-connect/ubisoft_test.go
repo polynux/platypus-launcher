@@ -336,6 +336,10 @@ func TestUbisoftHandshake(t *testing.T) {
 		Protocol struct {
 			Versions []string `json:"versions"`
 		} `json:"protocol"`
+		Storefront struct {
+			URL     string   `json:"url"`
+			Domains []string `json:"domains"`
+		} `json:"storefront"`
 		Capabilities []string `json:"capabilities"`
 		Version      string   `json:"version"`
 		Requires     []struct {
@@ -350,6 +354,11 @@ func TestUbisoftHandshake(t *testing.T) {
 	}
 	if man.Version != "0.5.0" {
 		t.Fatalf("manifest version = %q, want 0.5.0", man.Version)
+	}
+	// The store in the Store browser: the sign-in (connect.ubisoft.com) and
+	// the account pages are subdomains of the one domain.
+	if sf := man.Storefront; sf.URL != "https://store.ubisoft.com/" || !slices.Equal(sf.Domains, []string{"ubisoft.com"}) {
+		t.Fatalf("manifest storefront = %+v, want store.ubisoft.com within ubisoft.com", sf)
 	}
 	// The plugin is a Go binary (issue #217): it needs no interpreter.
 	for _, req := range man.Requires {
