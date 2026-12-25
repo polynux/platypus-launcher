@@ -152,7 +152,8 @@ func (a *App) RefreshClientLibrary(source string) error {
 		return err
 	}
 	if !a.refreshesLibrary(source) {
-		return fmt.Errorf("%s doesn't read its library through its client", a.clientName(source))
+		return apperr.New("client.noRefresh", a.clientName(source)+" doesn't read its library through its client",
+			map[string]string{"client": a.clientName(source)})
 	}
 	return a.startRefresh(source)
 }

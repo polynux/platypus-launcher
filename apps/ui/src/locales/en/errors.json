@@ -58,7 +58,8 @@
     "signIn": "{{client}} needs you to sign in again. Open it from its card in Plugins, sign in and quit it, then refresh its library.",
     "refreshFailed": "The {{client}} library couldn't be refreshed: {{error}}",
     "notStandalone": "{{client}} doesn't open on its own; start a game instead.",
-    "opened": "Opened {{client}} (PID {{pid}})"
+    "opened": "Opened {{client}} (PID {{pid}})",
+    "noRefresh": "{{client}} can't refresh its library this way any more."
   },
   "cloud": {
     "none": "This game has no cloud saves Platypus can sync.",

@@ -58,7 +58,8 @@
     "signIn": "« {{client}} » vous demande de vous reconnecter. Ouvrez-le depuis sa carte dans Extensions, connectez-vous et quittez-le, puis actualisez sa bibliothèque.",
     "refreshFailed": "La bibliothèque {{client}} n'a pas pu être actualisée : {{error}}",
     "notStandalone": "{{client}} ne s'ouvre pas seul ; lancez plutôt un jeu.",
-    "opened": "{{client}} ouvert (PID {{pid}})"
+    "opened": "{{client}} ouvert (PID {{pid}})",
+    "noRefresh": "{{client}} ne peut plus actualiser sa bibliothèque ainsi."
   },
   "cloud": {
     "none": "Ce jeu n'a pas de sauvegardes cloud que Platypus peut synchroniser.",
