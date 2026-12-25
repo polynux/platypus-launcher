@@ -258,11 +258,30 @@ def auth_complete(params):
 
 def auth_logout(_params):
     setup_env()
-    _code, _out, err = nile("auth", "--logout", timeout=120)
+    # nile keeps the login until Amazon confirms. It crashes without a
+    # connection, and says nothing when Amazon refuses, as for a login that
+    # was revoked: no logout would ever work, and no new login either.
+    code, _out, err = nile("auth", "--logout", timeout=120)
+    if code == 0 and auth_status()["loggedIn"]:
+        log("warn", "Amazon refused the logout; the login is only deleted here")
+        forget_login()
     status = auth_status()
-    if status["loggedIn"]:  # nile keeps the keys until Amazon confirms
-        raise RPCError(f"still logged in, Amazon didn't confirm the logout: {reason(err)}")
+    if status["loggedIn"]:
+        raise RPCError(f"still logged in, Amazon couldn't be told: {reason(err)}")
     return status
+
+
+def forget_login():
+    """Deletes the login as nile does after a logout: the keys, in a file named
+    after the user, and who that is."""
+    user = os.path.join(setup_env(), "nile", "current_user.json")
+    try:
+        with open(user) as f:
+            uid = json.load(f)["user_id"]
+        os.remove(os.path.join(os.path.dirname(user), hashlib.md5(uid.encode()).hexdigest() + ".enc"))
+    except FileNotFoundError:
+        pass
+    os.remove(user)
 
 
 # --- library ------------------------------------------------------------

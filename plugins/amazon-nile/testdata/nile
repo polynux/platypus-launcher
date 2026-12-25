@@ -15,15 +15,16 @@
   that failed only leaves "<file>.patch";
 - the folder of an installed game is only known from --path;
 - uninstall deletes the files of the manifest and the folders left empty;
-- a logout Amazon doesn't confirm keeps the login;
+- a logout Amazon doesn't confirm keeps the login, silently when it refuses;
 - every start rewrites installed.json in place;
 - after a SIGINT the downloads go on to the last file, and the game isn't
   recorded.
 
 Calls are appended to $FAKE_NILE_STATE.calls. $FAKE_NILE_STATE.store (JSON) is
 the store's side: games, version, drop (files that don't download), corrupt,
-noSpace, down, noManifest (commands that can't get one), slow."""
+noSpace, down, refuseLogout, noManifest (commands that can't get one), slow."""
 
+import hashlib
 import json
 import os
 import signal
@@ -55,6 +56,10 @@ def write(name, data):
 
 
 STORE = {"games": 2, "version": "v1", "drop": [], "corrupt": [], **read(STATE + ".store", {})}
+
+
+def keys(user):
+    return os.path.join(CONFIG, hashlib.md5(user["user_id"].encode()).hexdigest() + ".enc")
 
 
 def log(level, logger, msg):
@@ -158,13 +163,18 @@ def main():
     elif cmd == "auth" and "--logout" in args:
         if STORE.get("down"):
             raise ConnectionError("Max retries exceeded")
+        if STORE.get("refuseLogout"):
+            return
+        os.remove(keys(user))
         os.remove(os.path.join(CONFIG, "current_user.json"))
     elif cmd == "register":
         if any("REJECTED" in a for a in args):
             log("ERROR", "AUTH_MANAGER", "Failed to register a device")
             raise AttributeError("'NoneType' object has no attribute 'encode'")
         print({"tokens": "SECRET-TOKEN"})
-        write("current_user", {"name": "AmazonUser", "user_id": "u1"})
+        user = {"name": "AmazonUser", "user_id": "u1"}
+        write("current_user", user)
+        open(keys(user), "wb").close()
         sync()
     elif cmd == "library" and args[0] == "sync":
         if not user:

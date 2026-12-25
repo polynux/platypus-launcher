@@ -226,7 +226,8 @@ func TestAmazonUninstallOfAnIncompleteGame(t *testing.T) {
 	}
 }
 
-// nile keeps the login keys until Amazon confirms the logout: say so.
+// nile keeps the login keys until Amazon confirms the logout: say so, but
+// when Amazon refuses it they go all the same.
 func TestAmazonLogoutThatFails(t *testing.T) {
 	m, _, _, _ := setup(t)
 	login(t, m)
@@ -234,10 +235,16 @@ func TestAmazonLogoutThatFails(t *testing.T) {
 	if err := call(t, m, "auth.logout", nil, nil); err == nil || !strings.Contains(err.Error(), "still logged in") {
 		t.Fatalf("logout without a connection: %v", err)
 	}
-	amazonStore(t, map[string]any{})
-	var st types.AuthStatus
-	if err := call(t, m, "auth.logout", nil, &st); err != nil || st.LoggedIn {
-		t.Fatalf("logout: %+v, %v", st, err)
+	for _, side := range []map[string]any{{"refuseLogout": true}, {}} {
+		amazonStore(t, side)
+		var st types.AuthStatus
+		if err := call(t, m, "auth.logout", nil, &st); err != nil || st.LoggedIn {
+			t.Fatalf("logout with %v: %+v, %v", side, st, err)
+		}
+		if keys, _ := filepath.Glob(filepath.Join(m.DataDirOf(id), "nile-config", "nile", "*.enc")); len(keys) != 0 {
+			t.Fatalf("logout with %v left the keys: %v", side, keys)
+		}
+		login(t, m)
 	}
 }
 
