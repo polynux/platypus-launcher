@@ -159,6 +159,13 @@ describe('ClientCardActions', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('holds its buttons during a refresh, whatever else the state says', async () => {
+    api.clientState.mockResolvedValue(state({ setUp: true, canRefresh: true, refreshing: true }));
+    render(<ClientCardActions plugin={plugin()} onNotify={notify} />);
+    expect((await screen.findByRole('button', { name: 'Refresh library' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Open Ubisoft Connect' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('says why a refresh was refused, once, and why the last one failed, in French too', async () => {
     await i18n.changeLanguage('fr');
     api.clientState.mockResolvedValue(state({

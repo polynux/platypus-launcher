@@ -7,8 +7,10 @@ import type { Game, SourceWarning } from '../../types';
 
 const core = vi.hoisted(() => ({
   library: { games: [], warnings: [] } as { games: unknown[]; warnings: unknown[] },
-  /** When set, getProtonVersions waits for it: a read whose other calls are slow. */
+  /** When set, getLibrary waits for it, then answers what it was at the call. */
   slow: null as null | Promise<void>,
+  runnersRead: 0,
+  partial: null as null | ((lib: unknown) => void),
 }));
 const events = vi.hoisted(() => new Map<string, Set<(data: unknown) => void>>());
 
@@ -23,8 +25,8 @@ vi.mock('../../effect/bridge', async (importOriginal) => ({
 
 vi.mock('../../effect/runtime', () => {
   const api: Record<string, (...a: never[]) => unknown> = {
-    getLibrary: () => core.library,
-    getProtonVersions: async () => { await core.slow; return []; },
+    getLibrary: async () => { const lib = core.library; await core.slow; return lib; },
+    getProtonVersions: () => { core.runnersRead++; return []; },
     listPlugins: () => [], getSessions: () => [], getTweaks: () => [], listCollections: () => [],
     socialViews: () => [], chatUnread: () => [], listJobs: () => [], getGameSettings: () => ({}), getLauncherSettings: () => ({}),
   };
@@ -32,7 +34,7 @@ vi.mock('../../effect/runtime', () => {
     LauncherApi: new Proxy({}, {
       get: (_t, k: string) => (...a: never[]) => Effect.tryPromise({ try: async () => api[k]?.(...a), catch: (e) => e as Error }),
     }),
-    onJobs: () => () => {}, onLibrary: () => () => {}, onLibraryPartial: () => () => {},
+    onJobs: () => () => {}, onLibrary: () => () => {}, onLibraryPartial: (cb: (lib: unknown) => void) => { core.partial = cb; return () => {}; },
     onPlaytime: () => () => {}, onActivity: () => () => {}, onSession: () => () => {},
     onSocial: () => () => {}, onChat: () => () => {}, onCloud: () => () => {}, onFamily: () => () => {},
   };
@@ -58,7 +60,7 @@ const game = {
 
 const clientEvent = () => act(async () => { for (const cb of events.get('client') ?? []) cb('ubisoft-connect'); });
 
-afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; window.localStorage.clear(); window.location.hash = ''; });
+afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; core.runnersRead = 0; window.localStorage.clear(); window.location.hash = ''; });
 
 describe('a library read by its client', () => {
   it('shows it being read, then its games', async () => {
@@ -83,7 +85,7 @@ describe('a library read by its client', () => {
     let release = () => {};
     core.slow = new Promise((r) => { release = r; });
     core.library = { games: [], warnings: [reading] };
-    await clientEvent(); // this read hangs on a slow call
+    await clientEvent(); // this read hangs
     core.slow = null;
     core.library = { games: [game], warnings: [] };
     await clientEvent();
@@ -92,5 +94,32 @@ describe('a library read by its client', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(screen.queryByText('Reading the Ubisoft Connect library…')).toBeNull();
     expect(screen.getByRole('button', { name: /^(U )?Ubisoft/ })).toBeInTheDocument();
+  }, 20_000);
+
+  it('reads the library only, and leaves a startup scan its partial listings', async () => {
+    window.localStorage.setItem('platypus.ownership', 'owned');
+    window.location.hash = '#/library';
+    let release = () => {};
+    core.slow = new Promise((r) => { release = r; });
+    render(<App />);
+    await waitFor(() => expect(core.runnersRead).toBe(1));
+    await clientEvent();
+    await act(async () => { core.partial?.({ games: [game], warnings: [] }); });
+    expect(await screen.findByRole('button', { name: /^(U )?Ubisoft/ })).toBeInTheDocument();
+    core.library = { games: [game], warnings: [] };
+    await act(async () => { release(); });
+    await clientEvent();
+    expect(core.runnersRead).toBe(1);
+  }, 20_000);
+
+  it("logs a store's warning in the user's language", async () => {
+    core.library = { games: [], warnings: [{
+      source: 'ubisoft-connect', message: 'raw', needs_auth: true,
+      notice: { code: 'client.signIn', params: { client: 'Ubisoft Connect' }, message: 'raw' },
+    } satisfies SourceWarning] };
+    window.location.hash = '#/activity';
+    render(<App />);
+    expect(await screen.findByText(/^Ubisoft Connect needs you to sign in again\./)).toBeInTheDocument();
+    expect(screen.queryByText('raw')).toBeNull();
   }, 20_000);
 });

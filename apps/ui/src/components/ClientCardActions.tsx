@@ -120,7 +120,7 @@ export function ClientCardActions({ plugin: p, onNotify }: {
       />
     );
   }
-  const held = busy || asking || state.running || state.clientRunBusy;
+  const held = busy || asking || state.running || state.clientRunBusy || state.refreshing;
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="flex flex-wrap items-center gap-2">

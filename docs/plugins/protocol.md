@@ -137,6 +137,7 @@ other errors can contain.
 | `job.discard` | `{ jobId, id, installDir }` | `{}` |
 | `client.setup` | `{ jobId, prefix }` | `{ exe, args?, env?, redact?, size?, confirm? }` (1.20, [Wine clients](#wine-clients-120)) |
 | `client.openSpec` | `{ prefix }` | `{ exe, args?, cwd?, redact?, isolation? }` (1.25, [Wine clients](#wine-clients-120); `isolation` 1.26, [Isolated clients](#isolated-clients-126)) |
+| `client.refreshSpec` | `{ prefix, jobId }` | a client command, like `clientRun`: `{ exe, args?, env?, redact?, isolation? }` (1.27, [Library refreshes](#library-refreshes-127)) |
 | `game.launchSpec` | `{ id, preview, via?, executable?, prefix? }` | `LaunchSpec` (`executable` 1.15, [Offline launches](#offline-launches-115); `prefix` 1.20, [Wine clients](#wine-clients-120)) |
 | `game.clientStatus` | `{ id, since }` (`since` is launch time, Unix seconds) | `{ state, label?, progress?, bytes?, total? }` (`signin` 1.23, [Client-run commands](#client-run-commands-123); 1.18, [Client launch status](#client-launch-status-118)) |
 | `cloud.status` | `{ id, ctx }` | `CloudStatus` (1.2, [Cloud saves](#cloud-saves-12)) |
@@ -1969,28 +1970,33 @@ job.failed          { jobId, error, code? }    plugin -> core
 - **When.** Platypus asks for a run by itself when `library.list` answers
   `-32002` (there is no list to show) or a `refreshedAt` more than 7 days old,
   and when the user presses "Refresh library" on the plugin card. By itself it
-  stops at the first run that fails or leaves the list as old as it was: until
-  Platypus restarts, only the user starts another. It also waits, for the next
-  time the library is listed, while the machine is offline or any game runs.
+  stops at the first run that fails or leaves the list as old as it was: only
+  the user starts another, until Platypus restarts or a later `refreshedAt`
+  says that the client read the list since (for a launch, say), which also
+  drops the failure. It also waits, for the next time the library is listed,
+  while the machine is offline or any game runs.
 - **Holds.** No run starts while the plugin has a queued or running job, a
   game session, a client command or its client open; the user's request is
-  refused with the reason. During the run, launches, client commands and
-  opening the client are refused like during a
-  [client-run command](#client-run-commands-123).
+  refused with the reason. During the run, the plugin's jobs wait in the queue
+  and start once it is over; launches and opening the client are refused, with
+  "try again in a moment". A run is never stopped to make room for any of them:
+  a client killed while it signs in can lose the session the user saved.
 - **`client.refreshSpec`.** Answers the client command, in the shape of a
   `clientRun`: Platypus validates it the same way and runs it in the client's
   `prefix`, isolated when it says so. Its bridge states carry the `jobId` (see
   [Isolated clients](#isolated-clients-126)). The command must show no window,
   and exit once the library is read. `-32002` means "not now" (the client isn't
-  set up, nobody signed in to it yet, a run of it isn't over): nothing failed,
-  and Platypus may ask again at the next listing. Any other error is a failed
-  refresh.
+  set up, nobody signed in to it yet, it is open, a run of it isn't over):
+  nothing failed, and Platypus may ask again at the next listing. Look for a
+  client that still runs in the prefix before every answer: Platypus knows only
+  the ones it started, and stopping the run stops the prefix's wineserver. Any
+  other error is a failed refresh.
 - **`jobId`.** It names this run only and is in no queue: there is no
   `job.cancel` and `job.progress` is ignored. End it with `job.done` once
   `library.list` answers the new list and the client is gone, or with
   `job.failed`; `code: -32001` says that the user has to sign in to the client
   again, which Platypus says in its own words, with where to do it. A command
-  that exited without either fails after 2 minutes. Platypus stops a run after
+  that exited, with an error or not, and got neither fails after 2 minutes. Platypus stops a run after
   15 minutes, when the plugin exits or is turned off, and when it quits.
 - **After.** Platypus lists the library again. Until then the store shows that
   its library is being read, in place of its `-32002` message.

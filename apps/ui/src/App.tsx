@@ -46,7 +46,7 @@ import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
 import { gameJob, localizedJob, optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
 import { attentionIssues, countByStore, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
-import type { ActivityEvent, Collection, Game, GameSettings, Job, Notice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
+import type { ActivityEvent, Collection, Game, GameSettings, Job, Library, Notice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
 import { loadTheme } from './lib/theme';
@@ -355,6 +355,14 @@ export function AppContent() {
   // The library reads so far, and the newest one shown: a slow older read
   // never lands on a newer one.
   const libraryReads = useRef({ asked: 0, shown: 0 });
+  // Settings come from disk; frontend-enriched fix_info is kept across
+  // rescans (FE-5). Sideloaded games arrive from the backend now.
+  const showLibrary = useCallback((read: number, lib: Library, saved: Record<string, GameSettings>) => {
+    if (read <= libraryReads.current.shown) return;
+    libraryReads.current.shown = read;
+    setWarnings(lib.warnings);
+    setGames((prev) => mergeRescannedGames(prev, lib.games, saved));
+  }, []);
   // The settings writes so far. Saved settings win over the copy on screen, so
   // a read must not miss a write: it waits for the ones that are out, and
   // starts over when another began meanwhile.
@@ -426,16 +434,9 @@ export function AppContent() {
           const saved: Record<string, GameSettings> = savedR.ok ? savedR.value : {};
           if (!savedR.ok) failures.push(`${t('nav:title.settings')}: ${coreErrMsg((savedR as { ok: false; error: Error }).error)}`);
           if (libR.ok) {
-            const lib = (libR as { ok: true; value: { games: Game[]; warnings: SourceWarning[] } }).value;
+            const lib = (libR as { ok: true; value: Library }).value;
             const g = lib.games;
-            if (read > libraryReads.current.shown) {
-              libraryReads.current.shown = read;
-              setWarnings(lib.warnings);
-              // Settings come from disk; frontend-enriched fix_info is kept
-              // across rescans (FE-5).
-              // Sideloaded games arrive from the backend now.
-              setGames((prev) => mergeRescannedGames(prev, g, saved));
-            }
+            showLibrary(read, lib, saved);
             const sources = new Set(g.map((x) => x.source)).size;
             const installed = g.filter((x) => x.is_installed).length;
             // Runner count uses whatever the runners call returned (possibly stale).
@@ -453,7 +454,7 @@ export function AppContent() {
                 : w.unavailable
                   ? t('activity:log.warnUnavailable', { source: w.source })
                   : t('activity:log.warnLibrary', { source: w.source }),
-              meta: w.message,
+              meta: w.notice ? noticeText(w.notice) : w.message,
             });
           } else {
             failures.push(`${t('nav:title.library')}: ${coreErrMsg((libR as { ok: false; error: Error }).error)}`);
@@ -514,7 +515,7 @@ export function AppContent() {
     },
     // t is a dep: rescan notices follow a live language switch (the startup
     // scan still runs once: `started` guards it).
-    [log, notify, readSettings, refreshSocial, t]
+    [log, notify, readSettings, refreshSocial, showLibrary, t]
   );
 
   // The launcher language (issue #39): the shell's OS list behind System,
@@ -713,8 +714,15 @@ export function AppContent() {
       .catch((err) => notify(coreErrMsg(err), 'err'));
   }, [notify]);
   // A store's client started or ended reading its library, or the one the
-  // user opened closed: what the core says of that store has changed.
-  useEffect(() => onEvent('client', () => loadRef.current('update')), []);
+  // user opened closed: what the core says of that store has changed. Nobody
+  // asked for a rescan, so nothing says one ran, and a startup scan goes on; a
+  // failed read keeps what is shown.
+  useEffect(() => onEvent('client', () => {
+    const read = ++libraryReads.current.asked;
+    Effect.runPromise(LauncherApi.getLibrary())
+      .then(async (lib) => showLibrary(read, lib, await readSettings().catch(() => ({}))))
+      .catch(() => {});
+  }), [readSettings, showLibrary]);
   useEffect(() => {
     const apply = (list: Job[], initial = false) => {
       setJobs(list);
