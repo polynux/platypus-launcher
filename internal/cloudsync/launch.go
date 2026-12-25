@@ -33,7 +33,7 @@ func (c *Orchestrator) BeforeLaunch(ctx context.Context, g Game, cc types.CloudC
 	// The prompt goes out once the job is over, so the UI's answer (resolve,
 	// another launch) never meets a busy game.
 	if !d.Proceed && d.Prompt != "" {
-		ev := types.CloudEvent{GameID: g.ID, Kind: types.CloudEvPrompt, Prompt: d.Prompt, Message: d.Message, Status: d.Status, Title: g.Title}
+		ev := types.CloudEvent{GameID: g.ID, Kind: types.CloudEvPrompt, Prompt: d.Prompt, Message: d.Message, Reason: d.Reason, Detail: d.Detail, Status: d.Status, Title: g.Title}
 		if d.Status != nil && d.Status.Client != nil {
 			ev.Client = d.Status.Client.Name
 		}
@@ -78,7 +78,7 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 	// running holds its files, and the launch must not start over it.
 	jctx, j, err := c.begin(ctx, g, "pull", "")
 	if err != nil {
-		return c.busy(g)
+		return c.busy()
 	}
 	defer c.end(g, j)
 	unchecked := Decision{Proceed: true, Sync: true, Unchecked: true}
@@ -123,7 +123,7 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 			return c.canceled(g, &st)
 		}
 		if j.running != nil {
-			return c.busy(g) // in every mode: the plugin may still be writing
+			return c.busy() // in every mode: the plugin may still be writing
 		}
 		if err != nil {
 			return c.failed(g, mode, err, &st)
@@ -141,24 +141,22 @@ func (c *Orchestrator) beforeLaunch(ctx context.Context, g Game, cc types.CloudC
 	// activity feed logs downloads from it, not from the message text.
 	c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvStatus, Status: &st, Message: note, Done: int64(downloads)})
 	if st.State == types.CloudStateConflict {
-		return c.prompt(g, types.CloudPromptConflict, st.Message, &st)
+		return Decision{Prompt: types.CloudPromptConflict, Message: st.Message, Status: &st}
 	}
 	return Decision{Proceed: true, Sync: true, Status: &st}
 }
 
-func (c *Orchestrator) prompt(g Game, kind, msg string, st *types.CloudStatus) Decision {
-	return Decision{Prompt: kind, Message: msg, Status: st}
-}
-
 // busy stops a launch while the plugin may still be moving the game's saves.
-func (c *Orchestrator) busy(g Game) Decision {
-	return c.prompt(g, types.CloudPromptOffline, "Cloud saves are still being synced for this game. Try again in a moment.", nil)
+func (c *Orchestrator) busy() Decision {
+	return Decision{Prompt: types.CloudPromptOffline, Reason: types.CloudReasonBusy,
+		Message: "Cloud saves are still being synced for this game. Try again in a moment."}
 }
 
 // canceled is a check or a pull the user stopped: they decide what comes next.
 func (c *Orchestrator) canceled(g Game, st *types.CloudStatus) Decision {
 	c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvCanceled, Message: "Cloud sync canceled."})
-	return c.prompt(g, types.CloudPromptOffline, "Cloud sync was canceled, so this game's saves may be out of date.", st)
+	return Decision{Prompt: types.CloudPromptOffline, Reason: types.CloudReasonCanceled, Status: st,
+		Message: "Cloud sync was canceled, so this game's saves may be out of date."}
 }
 
 // failed handles a request that ended in an error: the same as an unreachable store.
@@ -167,8 +165,8 @@ func (c *Orchestrator) failed(g Game, mode string, err error, st *types.CloudSta
 	if st == nil {
 		st = &types.CloudStatus{State: types.CloudStateError, CheckedAt: time.Now().Unix()}
 	}
-	st.Message, st.Detail = msg, err.Error()
-	return c.unreachableMsg(g, mode, msg, st)
+	st.Message, st.Reason, st.Detail = msg, types.CloudReasonCheckFailed, err.Error()
+	return c.goOnOrAsk(g, mode, Decision{Reason: st.Reason, Message: msg, Status: st})
 }
 
 func (c *Orchestrator) unreachable(g Game, mode string, st types.CloudStatus) Decision {
@@ -176,20 +174,21 @@ func (c *Orchestrator) unreachable(g Game, mode string, st types.CloudStatus) De
 	if msg == "" {
 		msg = "Cloud saves couldn't be reached."
 	}
-	return c.unreachableMsg(g, mode, msg, &st)
+	return c.goOnOrAsk(g, mode, Decision{Reason: types.CloudReasonUnreachable, Detail: st.Message, Message: msg, Status: &st})
 }
 
-// unreachableMsg: `ask` asks every time; `auto` goes on without the saves
-// synced once the user confirmed it for the game.
-func (c *Orchestrator) unreachableMsg(g Game, mode, msg string, st *types.CloudStatus) Decision {
+// goOnOrAsk settles a launch without synced saves: `ask` asks every time;
+// `auto` goes on once the user confirmed it for the game.
+func (c *Orchestrator) goOnOrAsk(g Game, mode string, why Decision) Decision {
 	c.mu.Lock()
 	confirmed := c.state.Confirmed[g.ID]
 	c.mu.Unlock()
 	if mode == types.CloudAuto && confirmed {
-		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Message: "Not synced: " + msg, Status: st})
-		return Decision{Proceed: true, Sync: true, Status: st}
+		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Message: "Not synced: " + why.Message, Reason: why.Reason, Detail: why.Detail, Status: why.Status})
+		return Decision{Proceed: true, Sync: true, Status: why.Status}
 	}
-	return c.prompt(g, types.CloudPromptOffline, msg, st)
+	why.Prompt = types.CloudPromptOffline
+	return why
 }
 
 // clientRunning is the official-client policy: Platypus doesn't sync while the
@@ -199,11 +198,11 @@ func (c *Orchestrator) unreachableMsg(g Game, mode, msg string, st *types.CloudS
 func (c *Orchestrator) clientRunning(g Game, st types.CloudStatus) Decision {
 	name := st.Client.Name
 	if st.Client.CanLaunch {
-		return c.prompt(g, types.CloudPromptClient,
-			fmt.Sprintf("%s is running. Two programs writing the same saves can cause a cloud conflict, so Platypus won't sync this game while it is open.", name), &st)
+		return Decision{Prompt: types.CloudPromptClient, Reason: types.CloudReasonClientRunning, Status: &st,
+			Message: fmt.Sprintf("%s is running. Two programs writing the same saves can cause a cloud conflict, so Platypus won't sync this game while it is open.", name)}
 	}
 	msg := fmt.Sprintf("Not synced: %s is running and would write the same saves. Close %s to sync this game.", name, name)
-	c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Message: msg, Status: &st, Client: name})
+	c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Message: msg, Reason: types.CloudReasonClientRunning, Status: &st, Client: name})
 	return Decision{Proceed: true, Status: &st}
 }
 
@@ -342,13 +341,28 @@ func (c *Orchestrator) startPostExit(p Pending) (run func()) {
 // postExit waits for the game's files to settle, then pushes what changed on
 // this device. A push that couldn't complete stays owed.
 func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.CloudContext) {
-	fail := func(err error) {
-		if errors.Is(err, ErrCanceled) || c.ctx.Err() != nil {
+	// fail reports an upload that didn't happen, and why.
+	fail := func(reason types.CloudReason, detail, why string) {
+		c.logf("cloud push of %s failed: %s", g.ID, why)
+		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvFailed, Reason: reason, Detail: detail,
+			Message: fmt.Sprintf("%s's saves weren't uploaded: %s", g.Title, why)})
+	}
+	failErr := func(err error) {
+		switch {
+		case errors.Is(err, ErrCanceled) || c.ctx.Err() != nil:
 			c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvCanceled, Message: "Cloud sync canceled."})
-			return // stays owed
+		case errors.Is(err, errUnsettled):
+			fail(types.CloudReasonFilesChanging, "", err.Error())
+		default:
+			fail(types.CloudReasonUploadFailed, err.Error(), err.Error())
 		}
-		c.logf("cloud push of %s failed: %v", g.ID, err)
-		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvFailed, Message: fmt.Sprintf("%s's saves weren't uploaded: %v", g.Title, err)})
+	}
+	unreachable := func(st types.CloudStatus) {
+		why := st.Message
+		if why == "" {
+			why = "the store couldn't be reached"
+		}
+		fail(types.CloudReasonUnreachable, st.Message, why)
 	}
 
 	st, err := c.stable(jctx, g, cc)
@@ -356,16 +370,16 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		if c.jobCanceled(j) || errors.Is(err, context.Canceled) {
 			err = ErrCanceled
 		}
-		fail(err)
+		failErr(err)
 		return
 	}
 	if c.jobCanceled(j) {
 		// Canceled by a launch that is taking over the game: the push stays owed.
-		fail(ErrCanceled)
+		failErr(ErrCanceled)
 		return
 	}
 	if cl := st.Client; cl != nil && cl.Running {
-		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Client: cl.Name, Status: &st,
+		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Reason: types.CloudReasonClientSyncs, Client: cl.Name, Status: &st,
 			Message: fmt.Sprintf("Not uploaded: %s is running and handles its own sync.", cl.Name)})
 		c.dropPending(g.ID, j.id)
 		return
@@ -381,11 +395,7 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		c.dropPending(g.ID, j.id)
 		return
 	case types.CloudStateOffline, types.CloudStateError:
-		msg := st.Message
-		if msg == "" {
-			msg = "the store couldn't be reached"
-		}
-		fail(errors.New(msg))
+		unreachable(st)
 		return
 	}
 	if st.Counts.Upload == 0 {
@@ -402,17 +412,13 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 		if !errors.Is(err, ErrCanceled) {
 			c.renewJobID(g.ID, j.id) // it failed outright: a retry is a new job
 		}
-		fail(err)
+		failErr(err)
 		return
 	}
 	switch res.State {
 	case types.CloudStateOffline, types.CloudStateError:
 		c.renewJobID(g.ID, j.id)
-		msg := res.Message
-		if msg == "" {
-			msg = "the store couldn't be reached"
-		}
-		fail(errors.New(msg))
+		unreachable(res)
 		return
 	case types.CloudStateConflict:
 		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvFailed, Status: &res,
@@ -422,7 +428,7 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 	}
 	uploaded := st.Counts.Upload - res.Counts.Upload
 	if uploaded == 0 {
-		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Status: &res, JobID: j.id,
+		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvSkipped, Reason: types.CloudReasonNotUploaded, Detail: res.Message, Status: &res, JobID: j.id,
 			Message: "Not uploaded: " + res.Message})
 	} else {
 		c.emit(types.CloudEvent{GameID: g.ID, Kind: types.CloudEvPushed, Status: &res, JobID: j.id,
@@ -455,6 +461,8 @@ func (c *Orchestrator) renewJobID(gameID, jobID string) {
 	}
 }
 
+var errUnsettled = errors.New("the game's save files kept changing")
+
 // stable reads the cloud state until two readings 2 s apart agree: a game that
 // just exited (a Wine game's processes especially) may still be writing.
 func (c *Orchestrator) stable(ctx context.Context, g Game, cc types.CloudContext) (types.CloudStatus, error) {
@@ -475,7 +483,7 @@ func (c *Orchestrator) stable(ctx context.Context, g Game, cc types.CloudContext
 		}
 		prev = cur
 	}
-	return prev, errors.New("the game's save files kept changing")
+	return prev, errUnsettled
 }
 
 // Shutdown stops new syncs, gives the running ones up to grace to finish, then

@@ -103,12 +103,29 @@
     "launchAnyway": "Lancer quand même",
     "launchWithoutSync": "Lancer sans synchronisation cloud"
   },
+  "reason": {
+    "busy": "Les sauvegardes de ce jeu sont encore en cours de synchronisation. Réessayez dans un instant.",
+    "canceled": "La synchronisation a été annulée : les sauvegardes de ce jeu ne sont peut-être pas à jour.",
+    "checkFailed": "Impossible de vérifier les sauvegardes cloud pour le moment.",
+    "unreachable": "La boutique est injoignable.",
+    "clientRunning": "{{client}} est ouvert, et deux programmes qui écrivent les mêmes sauvegardes peuvent créer un conflit. Fermez {{client}} pour synchroniser ce jeu.",
+    "clientSyncs": "{{client}} est ouvert et synchronise lui-même les sauvegardes.",
+    "notUploaded": "Rien n'a été envoyé.",
+    "filesChanging": "Le jeu n'a pas fini d'écrire ses sauvegardes.",
+    "uploadFailed": "L'envoi s'est terminé par une erreur.",
+    "someClient": "Le client de la boutique"
+  },
   "notice": {
+    "uploadedFiles_one": "{{count}} fichier de sauvegarde envoyé",
+    "uploadedFiles_other": "{{count}} fichiers de sauvegarde envoyés",
+    "downloadedFiles_one": "{{count}} fichier de sauvegarde téléchargé",
+    "downloadedFiles_other": "{{count}} fichiers de sauvegarde téléchargés",
+    "uploadFailed": "{{title}} : sauvegardes non envoyées. {{why}}",
+    "conflictFound": "{{title}} : les sauvegardes ont changé sur cet appareil et dans le cloud. Choisissez lesquelles garder sur la page du jeu.",
+    "skippedWhy": "{{title}} : sauvegardes non synchronisées. {{why}}",
     "uploaded": "Sauvegardes téléversées",
-    "failed": "La synchronisation cloud de {{title}} a échoué",
     "failedDetail": "Synchronisation cloud échouée · {{title}}",
     "openGame": "Ouvrez la page du jeu pour plus de détails",
-    "skipped": "{{title}} n'a pas été synchronisé",
     "skippedDetail": "Synchronisation cloud ignorée · {{title}}",
     "canceled": "Synchronisation cloud annulée",
     "prompt": "Les sauvegardes cloud attendent une décision · {{title}}"

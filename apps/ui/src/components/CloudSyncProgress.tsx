@@ -1,38 +1,42 @@
 // i18n: converted
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, X } from 'lucide-react';
 import { LauncherApi, onCloud } from '../effect/runtime';
 import { coreErrMsg } from '../lib/coreError';
+import type { Game } from '../types';
 import { cx } from './ui';
 
 export interface CloudProgress { phase?: string; done: number; total: number }
 
 /** The game's running cloud sync, as far as the plugin reports it (files, not
  *  bytes); null when none runs. */
-export function useCloudProgress(gameId: string): CloudProgress | null {
+export function useCloudProgress(game: Game): CloudProgress | null {
   const [last, setLast] = useState<{ gameId: string; progress: CloudProgress } | null>(null);
+  const gameId = game.id;
+  const gameRef = useRef(game);
+  gameRef.current = game;
   useEffect(() => {
-    let job: string | undefined;
-    let canceled: string | undefined;
     const off = onCloud((e) => {
       if (e.game_id !== gameId) return;
-      if (e.kind !== 'progress') {
-        // Every other kind of event ends the sync, but a plugin slow to stop
-        // still reports on the download that was canceled. (A canceled upload
-        // stays owed and comes back under the same id.)
-        if (e.kind === 'canceled') canceled = job;
-        setLast(null);
-        return;
-      }
-      job = e.job_id;
-      if (job && job === canceled && e.phase !== 'upload') return;
-      setLast({ gameId, progress: { phase: e.phase, done: e.done ?? 0, total: e.total ?? 0 } });
+      // Every other kind of event ends the sync.
+      setLast(e.kind === 'progress' ? { gameId, progress: { phase: e.phase, done: e.done ?? 0, total: e.total ?? 0 } } : null);
     });
     // The end of this sync goes unseen while another game is on the page.
     return () => { off(); setLast(null); };
   }, [gameId]);
+  // A plugin slow to stop reports on after the event that ended its sync, and
+  // no other follows: a sync silent for 2 s is checked with the core.
+  useEffect(() => {
+    if (!last) return;
+    const id = setInterval(() => {
+      Effect.runPromise(LauncherApi.getCloudInfo(gameRef.current))
+        .then((info) => { if (!info.busy) setLast((now) => (now === last ? null : now)); })
+        .catch(() => {});
+    }, 2000);
+    return () => clearInterval(id);
+  }, [last]);
   // Another game's sync never shows, not even for the first frame after a switch.
   return last?.gameId === gameId ? last.progress : null;
 }

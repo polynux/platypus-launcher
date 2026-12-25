@@ -43,6 +43,8 @@ type CloudContext struct {
 type CloudStatus struct {
 	State   string `json:"state"`
 	Message string `json:"message,omitempty"` // shown to the user as is
+	// Reason is set when the Message is Platypus's own, never by a plugin.
+	Reason CloudReason `json:"reason,omitempty"`
 	// Detail is the raw reason behind a Message the user only sees a sentence of
 	// (a developer string from the plugin or the transport), behind Details.
 	Detail    string          `json:"detail,omitempty"`
@@ -141,17 +143,37 @@ const (
 	CloudPromptClient   = "client-running" // the store's client is running and can start the game
 )
 
+// CloudReason names a sentence of Platypus's own, so the UI can say it in the
+// user's language. The English Message next to it is for logs and old UIs.
+type CloudReason string
+
+const (
+	CloudReasonBusy          CloudReason = "busy"           // a sync still holds the game's saves
+	CloudReasonCanceled      CloudReason = "canceled"       // the user canceled the sync before a launch
+	CloudReasonCheckFailed   CloudReason = "check-failed"   // the store gave no usable answer
+	CloudReasonUnreachable   CloudReason = "unreachable"    // the store says it is offline or failing
+	CloudReasonClientRunning CloudReason = "client-running" // the store's client would write the same saves
+	CloudReasonClientSyncs   CloudReason = "client-syncs"   // the running client uploads the saves itself
+	CloudReasonNotUploaded   CloudReason = "not-uploaded"   // the plugin answered a push without uploading
+	CloudReasonFilesChanging CloudReason = "files-changing" // the game's files never settled after its exit
+	CloudReasonUploadFailed  CloudReason = "upload-failed"  // the push ended in an error
+)
+
 // CloudEvent is emitted on the "cloud" core event.
 type CloudEvent struct {
-	GameID  string       `json:"game_id"`
-	Kind    string       `json:"kind"`
-	Prompt  string       `json:"prompt,omitempty"`
-	Message string       `json:"message,omitempty"`
-	Status  *CloudStatus `json:"status,omitempty"`
-	JobID   string       `json:"job_id,omitempty"`
-	Phase   string       `json:"phase,omitempty"`
-	Done    int64        `json:"done,omitempty"`
-	Total   int64        `json:"total,omitempty"`
+	GameID  string      `json:"game_id"`
+	Kind    string      `json:"kind"`
+	Prompt  string      `json:"prompt,omitempty"`
+	Message string      `json:"message,omitempty"`
+	Reason  CloudReason `json:"reason,omitempty"`
+	// Detail is what the plugin said about the Reason, or for upload-failed the
+	// raw error.
+	Detail string       `json:"detail,omitempty"`
+	Status *CloudStatus `json:"status,omitempty"`
+	JobID  string       `json:"job_id,omitempty"`
+	Phase  string       `json:"phase,omitempty"`
+	Done   int64        `json:"done,omitempty"`
+	Total  int64        `json:"total,omitempty"`
 	// Client is the store client's name, for the client-running prompt and skips.
 	Client string `json:"client,omitempty"`
 	// Title is the game's title, so a prompt can be shown without the library.
@@ -161,6 +183,7 @@ type CloudEvent struct {
 // Normalize makes a plugin's status safe to act on: a state this Platypus
 // doesn't know becomes an error that says so, and negative counts are zeroed.
 func (s *CloudStatus) Normalize() {
+	s.Reason = ""
 	switch s.State {
 	case CloudStateSynced, CloudStatePending, CloudStateConflict, CloudStateUnsupported, CloudStateOffline, CloudStateError:
 	default:

@@ -464,7 +464,7 @@ function StoreSwitch({ d }: { d: GameTabsData }) {
 function SaveState({ d }: { d: GameTabsData }) {
   const { t } = useTranslation('game');
   const { info, refresh } = useStripCloud(d.game);
-  const progress = useCloudProgress(d.game.id);
+  const progress = useCloudProgress(d.game);
   const [resolving, setResolving] = useState(false);
   const st = info?.status ?? null;
   const conflicted = st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0;
@@ -1316,7 +1316,7 @@ export function CloudSlimRow({ game, plain, action, syncControl = 'select' }: { 
 
   const st = info?.status ?? null;
   const chip = st ? stateChip(st.state) : null;
-  const progress = useCloudProgress(game.id);
+  const progress = useCloudProgress(game);
   const syncing = !!info?.busy || !!progress;
   const when = st?.checkedAt ? agoLabel(st.checkedAt) : '';
   const conflicted = st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0;

@@ -7,7 +7,7 @@ import { Button } from './ds/button';
 import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
 import { LauncherApi, onCloud } from '../effect/runtime';
-import { cloudNotice } from '../lib/cloud';
+import { cloudNotice, cloudText } from '../lib/cloud';
 import { coreErrMsg } from '../lib/coreError';
 
 type Notify = (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
@@ -57,7 +57,7 @@ export function CloudSavesHost({
         if (n?.activity && !loggedByCore) logRef.current({ type: 'cloud', game: e.game_id, ...n.activity });
         // Keyed by id: a prompt is never dropped because the library lacks its game.
         if (e.kind === 'prompt' && e.prompt) {
-          setPending({ gameId: e.game_id, title, kind: e.prompt, message: e.message ?? '', status: e.status, client: e.client });
+          setPending({ gameId: e.game_id, title, kind: e.prompt, message: cloudText(e), status: e.status, client: e.client });
         }
       }),
     [],

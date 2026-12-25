@@ -338,8 +338,8 @@ describe('CloudSavesHost', () => {
 
   it('toasts a finished push without a session-only row (the core feed logs it, A10)', () => {
     const { onNotify, onLog } = setup();
-    emit({ kind: 'pushed', message: 'Saved 2 files to the cloud' });
-    expect(onNotify).toHaveBeenCalledWith('Saved 2 files to the cloud · Echo Tiny', 'ok');
+    emit({ kind: 'pushed', message: 'Saved 2 files to the cloud', done: 2 });
+    expect(onNotify).toHaveBeenCalledWith('2 save files uploaded · Echo Tiny', 'ok');
     expect(onLog).not.toHaveBeenCalled();
   });
 

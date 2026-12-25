@@ -103,12 +103,29 @@
     "launchAnyway": "Launch anyway",
     "launchWithoutSync": "Launch without cloud sync"
   },
+  "reason": {
+    "busy": "This game's saves are still being synced. Try again in a moment.",
+    "canceled": "The save sync was canceled, so this game's saves may be out of date.",
+    "checkFailed": "Cloud saves couldn't be checked right now.",
+    "unreachable": "The store couldn't be reached.",
+    "clientRunning": "{{client}} is running, and two programs writing the same saves can cause a conflict. Close {{client}} to sync this game.",
+    "clientSyncs": "{{client}} is running and syncs the saves itself.",
+    "notUploaded": "Nothing was uploaded.",
+    "filesChanging": "The game kept writing its save files.",
+    "uploadFailed": "The upload ended in an error.",
+    "someClient": "The store's client"
+  },
   "notice": {
+    "uploadedFiles_one": "{{count}} save file uploaded",
+    "uploadedFiles_other": "{{count}} save files uploaded",
+    "downloadedFiles_one": "{{count}} save file downloaded",
+    "downloadedFiles_other": "{{count}} save files downloaded",
+    "uploadFailed": "{{title}}: saves not uploaded. {{why}}",
+    "conflictFound": "{{title}}: the saves changed on this device and in the cloud. Choose which to keep on the game page.",
+    "skippedWhy": "{{title}}: saves not synced. {{why}}",
     "uploaded": "Saves uploaded",
-    "failed": "{{title}}'s cloud sync failed",
     "failedDetail": "Cloud sync failed · {{title}}",
     "openGame": "Open the game page for details",
-    "skipped": "{{title}} was not synced",
     "skippedDetail": "Cloud sync skipped · {{title}}",
     "canceled": "Cloud sync canceled",
     "prompt": "Cloud saves need a decision · {{title}}"

@@ -8,7 +8,7 @@ import { Badge } from './ds/badge';
 import { Button } from './ds/button';
 import { CapabilitySurface } from '../lib/capabilities';
 import { LauncherApi, onCloud, onSession } from '../effect/runtime';
-import { agoLabel, asCloudMode, describeCounts, modeHelp, modeName, stateChip } from '../lib/cloud';
+import { agoLabel, asCloudMode, cloudText, describeCounts, modeHelp, modeName, stateChip } from '../lib/cloud';
 import { CloudConflictDialog } from './CloudSavesConflict';
 import { useCloudProgress } from './CloudSyncProgress';
 import { ErrorNotice, RawDetails } from './ErrorNotice';
@@ -35,7 +35,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
   const [info, setInfo] = useState<CloudInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const progress = useCloudProgress(game.id);
+  const progress = useCloudProgress(game);
   const [resolving, setResolving] = useState(false);
   const gameRef = useRef(game);
   gameRef.current = game;
@@ -126,7 +126,7 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
 
       {st && st.message && st.state !== 'synced' && (
         <>
-          <p className="text-[12.5px] leading-relaxed text-white/65" data-testid="cloud-message">{st.message}</p>
+          <p className="text-[12.5px] leading-relaxed text-white/65" data-testid="cloud-message">{cloudText({ reason: st.reason, message: st.message })}</p>
           {st.detail && <div className="mt-1"><RawDetails text={st.detail} /></div>}
         </>
       )}
