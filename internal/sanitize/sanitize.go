@@ -152,7 +152,7 @@ func splitTag(raw string) (name string, closing bool, ok bool) {
 
 // linkHref keeps an <a> href only when it is an https URL.
 func linkHref(raw string) string {
-	lower := strings.ToLower(raw)
+	lower := lowerASCII(raw)
 	idx := strings.Index(lower, "href")
 	if idx < 0 {
 		return ""
@@ -186,8 +186,20 @@ func linkHref(raw string) string {
 	return u.String()
 }
 
+// lowerASCII lowercases A to Z only, so every offset stays valid in s:
+// strings.ToLower changes the length of some letters.
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 func skipUntilClose(s string, i int, name string) int {
-	lower := strings.ToLower(s)
+	lower := lowerASCII(s)
 	closeTag := "</" + name
 	for i < len(s) {
 		lt := strings.Index(lower[i:], "<")
