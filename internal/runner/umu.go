@@ -21,8 +21,7 @@ const (
 	// UmuRunnerID is the runner setting (and scanned entry id) that runs a
 	// Windows game through umu-launcher.
 	UmuRunnerID = "umu"
-	// UmuName is the scanned entry's name; the UI shows its own
-	// "(recommended)" label for it (gameSettings:runner.umuOption).
+	// UmuName is the scanned entry's name.
 	UmuName = "Proton via umu"
 	// UmuLatest is the PROTONPATH when no Proton build is installed: umu
 	// downloads the latest UMU-Proton on first launch (see docs/umu.md).

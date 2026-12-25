@@ -1711,6 +1711,22 @@ clientRun = { exe, args?, env?, redact? }
 - **Gating.** Only a plugin that negotiated 1.23 or later may answer
   `clientRun`; an older plugin keeps answering `{}` once its own work starts.
 
+### Client launch status (1.18)
+
+Between a client launch and the game's first process, the core calls
+`game.clientStatus` every 2 seconds (5-second limit per call) so the Play
+button can say what the client is doing. `state` is one of:
+
+| State | Effect on the launch |
+|---|---|
+| `updating`, `shaders`, `downloading`, `validating` | The start deadline moves with the work, up to 2 hours from launch. |
+| `launching`, `running` | Shown; the start deadline keeps running. |
+| `idle` | After any of the working states, the game has 25 seconds to appear before the launch fails with "finished its work but didn't start the game". |
+| `signin` (1.23) | See [Waiting for sign-in](#waiting-for-sign-in-123). |
+
+`progress` is 0 to 1 (a value outside is dropped); `bytes` and `total` are
+optional. An error, or a state not listed here, counts as no answer.
+
 ### Waiting for sign-in (1.23)
 
 While a wine-client launch is pending, the client may be up without the game:

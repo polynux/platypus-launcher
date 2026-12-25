@@ -162,7 +162,7 @@ UI extension point).
   fails when the two drift apart), not everything the core serves. A future
   surface (another WebContents, e.g. a theme or plugin-defined UI view) gets
   its own list here, starting empty. Methods the UI never calls (`GetGameStatus`,
-  `RefreshSavePaths`, `SetSystemLanguages`, `Locale`) stay off the page's
+  `SetSystemLanguages`, `Locale`) stay off the page's
   list; they remain core methods (main calls `SetSystemLanguages` straight at
   the core, `GetGameStatus` backs its setters in Go).
 - Trust-granting goes through the main process: `ApprovePlugin` from the page
