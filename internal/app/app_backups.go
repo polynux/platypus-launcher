@@ -116,10 +116,6 @@ func (a *App) saveService() *savebackup.Service {
 		Emit: func(e savebackup.Event) {
 			a.host.Emit("backups", e)
 		},
-		Lookup: func(gameID string) (types.Game, bool) {
-			g, err := a.findGame(gameID)
-			return g, err == nil
-		},
 	})
 	return a.savebk
 }

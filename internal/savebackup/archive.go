@@ -232,32 +232,19 @@ func relTo(abs string, ctx Context, rp resolvedPattern) string {
 			}
 		}
 	}
-	// Fall back to the longest root, then the base name. Labels sort so
-	// ties (home vs install, both the same folder) always pick one root:
-	// dedupe compares root+path across runs.
-	best, bestLabel := "", ""
-	for _, label := range sortedKeys(ctx.Roots) {
-		root := ctx.Roots[label]
+	// Fall back to the longest root, then the base name.
+	best := ""
+	for _, root := range ctx.Roots {
 		if root != "" && (abs == root || strings.HasPrefix(abs, root+string(filepath.Separator))) && len(root) > len(best) {
-			best, bestLabel = root, label
+			best = root
 		}
 	}
-	_ = bestLabel
 	if best != "" {
 		if rel, err := filepath.Rel(best, abs); err == nil {
 			return rel
 		}
 	}
 	return filepath.Base(abs)
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // checkInside refuses paths escaping every context root: after expansion the
@@ -417,7 +404,7 @@ func WriteBackup(backupsRoot string, game types.Game, trigger string, files []En
 		total += f.Size
 	}
 	if total > RefuseBytes {
-		return nil, total, fmt.Errorf("saves are %s, above the 10 GiB limit: narrow the save paths", humanBytes(total))
+		return nil, total, fmt.Errorf("saves are %.1f GiB, above the 10 GiB limit: narrow the save paths", float64(total)/(1<<30))
 	}
 	dir := gameBackupDir(backupsRoot, game.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -463,7 +450,7 @@ func WriteBackup(backupsRoot string, game types.Game, trigger string, files []En
 		metas = append(metas, types.SaveFile{Root: ef.Root, Path: ef.Rel, Size: int64(len(data)), Sha256: hex.EncodeToString(sum[:]), Mtime: ef.Mtime})
 	}
 	meta := types.BackupMeta{
-		Version: VersionForMeta(), GameID: game.ID, Title: game.Title, Source: game.Source,
+		Version: BackupMetaVersion, GameID: game.ID, Title: game.Title, Source: game.Source,
 		CreatedAt: now.Unix(), Trigger: trigger, Manifest: manifestTag, Roots: roots,
 		Files: metas, Unresolved: unresolved, Skipped: skipped, Bytes: total,
 	}
@@ -501,9 +488,6 @@ func WriteBackup(backupsRoot string, game types.Game, trigger string, files []En
 	id := strings.TrimSuffix(name, ".zip")
 	return &types.SaveBackup{ID: id, GameID: game.ID, CreatedAt: now.Unix(), Trigger: trigger, Files: len(metas), Bytes: total, Size: st.Size(), Skipped: skipped}, total, nil
 }
-
-// VersionForMeta is the backup metadata version.
-func VersionForMeta() int { return BackupMetaVersion }
 
 // CleanStaleTmp removes stale .tmp files at startup.
 func CleanStaleTmp(backupsRoot string) int {
@@ -788,19 +772,3 @@ func safeRel(p string) bool {
 	clean := filepath.Clean(p)
 	return clean != ".." && !strings.HasPrefix(clean, ".."+string(filepath.Separator)) && clean == p
 }
-
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for n/div >= unit && exp < 4 {
-		div *= unit
-		exp++
-	}
-	units := []string{"KiB", "MiB", "GiB", "TiB", "PiB"}
-	return fmt.Sprintf("%.1f %s", float64(n)/float64(div), units[exp])
-}
-
-var _ = sha256.Sum256

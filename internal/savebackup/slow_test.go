@@ -32,7 +32,7 @@ func TestFullSizeIndexBuild(t *testing.T) {
 		t.Fatalf("chunks = %d, want %d", len(chunks), games)
 	}
 	cache := filepath.Join(t.TempDir(), "cache")
-	idx, err := BuildIndex(data, `"slow"`, cache)
+	idx, err := BuildIndex(data, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
