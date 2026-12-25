@@ -82,6 +82,12 @@ func WithOnExit(fn func(ExitInfo)) StartOption {
 	return func(e *entry) { e.onExits = append(e.onExits, fn) }
 }
 
+// WithOnEnd registers what must be undone before anyone hears that the session
+// ended, however it ended: who acts on the last event finds it done.
+func WithOnEnd(fn func()) StartOption {
+	return func(e *entry) { e.onEnd = fn }
+}
+
 // prepareForStop puts the launch in its own process group (so a stop reaches
 // wrappers, Wine and the game, and never Platypus) and tags its environment.
 func prepareForStop(cmd *exec.Cmd, e *entry) {
@@ -199,6 +205,15 @@ func (t *Tracker) emitStopped(gameID string, e *entry) {
 	ev := types.SessionEvent{GameID: gameID, State: "stopped"}
 	if t.userStopped(e) {
 		ev.Message = stoppedByUserMsg
+	}
+	t.emitEnd(e, ev)
+}
+
+// emitEnd sends a session's last event, "stopped" or "failed", once WithOnEnd
+// has undone what the session held.
+func (t *Tracker) emitEnd(e *entry, ev types.SessionEvent) {
+	if e.onEnd != nil {
+		e.onEnd()
 	}
 	t.emit(ev)
 }

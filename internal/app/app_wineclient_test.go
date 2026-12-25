@@ -516,6 +516,42 @@ func TestWineClientCancelSetup(t *testing.T) {
 	}
 }
 
+// Whoever hears that the game stopped can use its client at once: the client
+// is free before the event goes out, not some time after.
+func TestWineClientIsFreeWhenTheGameStops(t *testing.T) {
+	e := wineClientEnv(t, nil)
+	j, err := e.a.SetupClient("echo", false)
+	if err != nil {
+		t.Fatalf("SetupClient: %v", err)
+	}
+	e.waitJob(t, j.ID, jobs.StateDone)
+	held := make(chan bool, 4)
+	e.a.sessions = session.NewTracker(func(ev types.SessionEvent) {
+		if ev.State == "stopped" || ev.State == "failed" {
+			held <- e.a.wineClientRunning("echo")
+		}
+		e.events <- ev
+	})
+	e.a.sessions.SetLogDir(t.TempDir())
+	if _, err := e.a.LaunchGame(wineGame()); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	ev := waitSessionState(t, e, wineGame().ID, "running")
+	client := parentPid(t, ev.PID)
+	t.Cleanup(func() { _ = killProcess(client) })
+	if err := e.a.StopGame(wineGame().ID); err != nil {
+		t.Fatalf("StopGame: %v", err)
+	}
+	select {
+	case still := <-held:
+		if still {
+			t.Fatal("the client still counts as running while its game is reported stopped")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the session never ended")
+	}
+}
+
 // Setting up while a session from the client runs is refused (S4).
 func TestWineClientSetupRefusedWhileRunning(t *testing.T) {
 	e := wineClientEnv(t, nil)
