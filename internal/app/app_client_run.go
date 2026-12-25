@@ -433,8 +433,9 @@ func clientFailed(what, client string, err error) error {
 	if apperr.CodeOf(err) != "" {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	return &apperr.Error{Code: "client.runFailed", Msg: fmt.Sprintf("%s: %v", what, err),
-		Params: map[string]string{"client": client, "error": err.Error()}, Err: err}
+	failed := apperr.Wrap("client.runFailed", err, map[string]string{"client": client})
+	failed.Msg = fmt.Sprintf("%s: %v", what, err)
+	return failed
 }
 
 // runClientCommand runs the wrapped client command to exit, logging to the
