@@ -84,11 +84,14 @@ it('shows a notice of the core as an error, in the UI language', async () => {
 });
 
 it('says a queue problem from before the window opened once, in the user\'s language', async () => {
-  h.queueNotice = { message: 'core text', code: 'jobs.unsaved', params: { error: 'read-only file system' } };
+  h.queueNotice = { message: 'core text', code: 'jobs.unsaved', params: { error: 'read-only file system', failure: '1' } };
   h.settings = { language: 'fr' };
   render(<App />);
   expect(await screen.findByText(/risque d'être perdue à la fermeture de Platypus : read-only file system/)).toBeInTheDocument();
-  // Another language later doesn't say it again.
-  await act(async () => { await i18n.changeLanguage('en'); });
+  // Neither its own event nor another language says it again.
+  await act(async () => { h.notice(h.queueNotice); await i18n.changeLanguage('en'); });
   expect(screen.getAllByText(/read-only file system/)).toHaveLength(1);
+  // The next failure is said.
+  await act(async () => h.notice({ ...h.queueNotice, params: { error: 'no space left on device', failure: '2' } }));
+  expect(screen.getByText(/no space left on device/)).toBeInTheDocument();
 });

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -181,8 +182,9 @@ type Queue struct {
 	pending      chan []types.Job // latest snapshot for the emitter
 	// saveErr is why the last save failed, "" when it worked, so a full disk
 	// can't silently lose the queue (CORE-12). The queue keeps emitting live
-	// state regardless.
-	saveErr string
+	// state regardless. saveFailures counts the times saves started failing.
+	saveErr      string
+	saveFailures int
 }
 
 type file struct {
@@ -1283,10 +1285,7 @@ func (q *Queue) changed(state bool) {
 	now := time.Now()
 	if state || now.Sub(q.lastSave) >= saveEvery {
 		q.lastSave = now
-		q.saveErr = ""
-		if err := q.save(); err != nil {
-			q.saveErr = err.Error()
-		}
+		q.noteSave(q.save())
 	}
 	if q.emit != nil && (state || now.Sub(q.lastEmit) >= emitEvery) {
 		q.lastEmit = now
@@ -1439,11 +1438,33 @@ func (q *Queue) Discard(ctx context.Context, id string) error {
 	return nil
 }
 
-// SaveError is why the queue's last save failed, "" when it worked.
-func (q *Queue) SaveError() string {
+// noteSave remembers how a save went. Callers hold q.mu.
+func (q *Queue) noteSave(err error) {
+	if err == nil {
+		q.saveErr = ""
+		return
+	}
+	if q.saveErr == "" {
+		q.saveFailures++
+	}
+	// The queue's own file, not the temp file or folder the save tripped on.
+	var pathErr *fs.PathError
+	var linkErr *os.LinkError
+	switch {
+	case errors.As(err, &pathErr):
+		err = pathErr.Err
+	case errors.As(err, &linkErr):
+		err = linkErr.Err
+	}
+	q.saveErr = q.path + ": " + err.Error()
+}
+
+// SaveError is why the queue's last save failed, "" when it worked, and which
+// failure it is: saves that keep failing are one, until one works.
+func (q *Queue) SaveError() (reason string, failure int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.saveErr
+	return q.saveErr, q.saveFailures
 }
 
 func newID() string {

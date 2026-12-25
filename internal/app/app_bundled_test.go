@@ -7,7 +7,7 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"strings"
+	"regexp"
 	"testing"
 
 	"platypus/internal/plugins"
@@ -248,7 +248,8 @@ func TestThePackageShipsTheBundledPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id := range plugins.BundledPluginIDs {
-		if !strings.Contains(string(script), "['"+id+"', ") {
+		built := regexp.MustCompile("(?m)^\\s*[^/\\s].*\\[\\s*['\"]" + id + "['\"]")
+		if !built.Match(script) {
 			t.Errorf("bundled-plugins.mjs doesn't build %s", id)
 		}
 	}

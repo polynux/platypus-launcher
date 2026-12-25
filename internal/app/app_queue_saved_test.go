@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -21,24 +22,9 @@ func (h *noticeHost) Emit(event string, data ...any) {
 	}
 }
 
-// A queue that can't be saved is said once, not at every change, and again
-// only after a save worked in between.
-func TestAnUnsavedQueueIsToldOnce(t *testing.T) {
-	host := &noticeHost{notices: make(chan types.Notice, 10)}
-	a := &App{host: host}
-	for _, saveErr := range []string{"", "disk full", "disk full", "", "disk full"} {
-		a.queueSaved(saveErr)
-	}
-	if len(host.notices) != 2 {
-		t.Fatalf("%d notices, want one per time the saves start failing", len(host.notices))
-	}
-	if n := <-host.notices; n.Code != "jobs.unsaved" || n.Params["error"] != "disk full" {
-		t.Fatalf("notice = %+v", n)
-	}
-}
-
 // The App listens to its own queue: a data folder that can't be written is
-// told at the first change.
+// told at the first change and not at the next ones, and again when saves
+// fail after one that worked. A window that opens later reads the same notice.
 func TestTheAppSaysItsQueueIsUnsaved(t *testing.T) {
 	host := &noticeHost{notices: make(chan types.Notice, 10)}
 	a := &App{host: host}
@@ -46,25 +32,50 @@ func TestTheAppSaysItsQueueIsUnsaved(t *testing.T) {
 	if err := a.openQueue(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(dir, nil, 0o644); err != nil { // a file where the folder goes
-		t.Fatal(err)
-	}
 	if n := a.QueueNotice(); n.Message != "" {
 		t.Fatalf("notice before anything failed = %+v", n)
 	}
-	if _, err := a.jobs.Add(jobs.KindInstall, "echo", "echo_1", "1", "One", t.TempDir()); err != nil {
+	change := func(game string) {
+		t.Helper()
+		if _, err := a.jobs.Add(jobs.KindInstall, "echo", game, game, game, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	told := func(failure string) {
+		t.Helper()
+		select {
+		case n := <-host.notices:
+			if n.Code != "jobs.unsaved" || n.Params["failure"] != failure || !reflect.DeepEqual(n, a.QueueNotice()) {
+				t.Fatalf("notice = %+v, want failure %s; a late window reads %+v", n, failure, a.QueueNotice())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no notice about the queue")
+		}
+	}
+	block := func() {
+		t.Helper()
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir, nil, 0o644); err != nil { // a file where the folder goes
+			t.Fatal(err)
+		}
+	}
+	block()
+	change("one")
+	told("1")
+	change("two")
+	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case n := <-host.notices:
-		if n.Code != "jobs.unsaved" {
-			t.Fatalf("notice = %+v", n)
-		}
-		// A window that opens later reads it.
-		if late := a.QueueNotice(); late.Code != n.Code || late.Params["error"] != n.Params["error"] {
-			t.Fatalf("notice for a late window = %+v, want %+v", late, n)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no notice about the queue")
+	change("three")
+	if n := a.QueueNotice(); n.Message != "" {
+		t.Fatalf("notice after a save that worked = %+v", n)
+	}
+	block()
+	change("four")
+	told("2")
+	if len(host.notices) != 0 {
+		t.Fatalf("one failure was told twice: %+v", <-host.notices)
 	}
 }

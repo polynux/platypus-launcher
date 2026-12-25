@@ -530,14 +530,15 @@ export function AppContent() {
       // The queue runs before this window opens: what went wrong by then is
       // read once, in the right language; what goes wrong later is sent.
       .then(() => Effect.runPromise(LauncherApi.queueNotice()))
-      .then((n) => { if (!noticeTold.current) tellNotice.current(n); })
+      .then((n) => tellNotice.current(n))
       .catch(() => {});
   }, []);
-  const noticeTold = useRef(false);
+  const failureTold = useRef('');
   const tellNotice = useRef((_: Notice) => {});
   tellNotice.current = (n) => {
-    if (!n?.message) return;
-    noticeTold.current = true;
+    const failure = n?.params?.failure;
+    if (!n?.message || (failure && failure === failureTold.current)) return;
+    if (failure) failureTold.current = failure;
     notify(noticeText(n), 'err');
   };
   useEffect(() => onNotice((n) => tellNotice.current(n)), []);
