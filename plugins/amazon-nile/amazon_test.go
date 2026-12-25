@@ -160,6 +160,10 @@ func TestAmazonAuth(t *testing.T) {
 	if err := call(t, m, "auth.complete", map[string]any{"fields": map[string]string{"code": "no code here"}}, &st); err == nil {
 		t.Fatal("address without a code accepted")
 	}
+	rejected := map[string]any{"fields": map[string]string{"code": "https://www.amazon.com/?openid.oa2.authorization_code=REJECTED1"}}
+	if err := call(t, m, "auth.complete", rejected, &st); err == nil || !strings.Contains(err.Error(), "Failed to register a device") {
+		t.Fatalf("rejected code: %v, want nile's reason", err)
+	}
 	login(t, m)
 	if err := call(t, m, "auth.logout", nil, &st); err != nil || st.LoggedIn {
 		t.Fatalf("logout: %+v, %v", st, err)
@@ -182,7 +186,7 @@ func TestAmazonLibraryInstallLaunch(t *testing.T) {
 	game := lib[0]
 
 	var size plugins.InstallSize
-	if err := call(t, m, "game.installSize", map[string]any{"id": "amzn1.tt.1"}, &size); err != nil || size.DiskBytes != 600*MIB {
+	if err := call(t, m, "game.installSize", map[string]any{"id": "amzn1.tt.1"}, &size); err != nil || size.DiskBytes < 3*MIB || size.DiskBytes > 4*MIB || size.DownloadBytes != size.DiskBytes {
 		t.Fatalf("size: %+v, %v", size, err)
 	}
 
@@ -191,7 +195,7 @@ func TestAmazonLibraryInstallLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := waitJob(t, q, j.ID)
-	if done.State != jobs.StateDone || done.Total != 400*MIB || done.Percent != 100 {
+	if done.State != jobs.StateDone || done.Total != size.DiskBytes || done.Percent != 100 {
 		t.Fatalf("install: %+v", done)
 	}
 
@@ -205,8 +209,11 @@ func TestAmazonLibraryInstallLaunch(t *testing.T) {
 	if err != nil || l.Direct == nil {
 		t.Fatalf("launch: %+v, %v", l, err)
 	}
-	if !l.Direct.NeedsWine || !strings.HasSuffix(l.Direct.Exe, "game.exe") {
-		t.Fatalf("direct: %+v", l.Direct)
+	// The game's own launch file names the program, in another case than the
+	// disk, its arguments and the folder it starts in.
+	bin := filepath.Join(game.InstallDir, "bin")
+	if d := l.Direct; !d.NeedsWine || d.Exe != filepath.Join(bin, "game.exe") || d.Dir != bin || len(d.Args) != 1 || d.Args[0] != "-dx11" || d.Env["AMAZON_GAMES_FUEL_PRODUCT_SKU"] != "sku" {
+		t.Fatalf("direct: %+v", d)
 	}
 
 	u, err := q.Add(jobs.KindUninstall, id, game.ID, game.StoreAppID, game.Title, folder)
@@ -258,9 +265,9 @@ func TestAmazonConcurrentBeginSharesOneLogin(t *testing.T) {
 	body, _ := os.ReadFile(os.Getenv("FAKE_NILE_STATE") + ".calls")
 	var verifier string
 	fields := strings.Fields(string(body))
-	for i, f := range fields {
-		if f == "--code-verifier" && i+1 < len(fields) {
-			verifier = fields[i+1]
+	for _, f := range fields {
+		if v, ok := strings.CutPrefix(f, "--code-verifier="); ok {
+			verifier = v
 		}
 	}
 	sum := sha256.Sum256([]byte(verifier))
