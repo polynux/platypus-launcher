@@ -15,7 +15,8 @@ const layoutState = vi.hoisted(() => ({ layout: null as ThemeLayout | null }));
 const mock = vi.hoisted(() => ({
   subs: [] as ((d: unknown) => void)[],
 }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getDiskUsage: () => Effect.succeed(usage()),
     getGameFolders: () => Effect.succeed([{ path: '/mnt/a/Games', is_default: true, exists: true, free_bytes: 40 * GB }]),
@@ -35,7 +36,6 @@ vi.mock('../../effect/runtime', () => ({
     mock.subs.push(cb);
     return () => {};
   },
-  onLibrary: () => () => {},
 }));
 
 import { StorageView } from '../StorageView';

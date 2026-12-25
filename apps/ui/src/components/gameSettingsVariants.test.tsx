@@ -41,22 +41,14 @@ vi.mock('../lib/theme', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/theme')>()),
   useVariant: (axis: string) => state.variants[axis],
 }));
-vi.mock('../effect/runtime', () => ({
+vi.mock('../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
       try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
       catch: (e) => (e instanceof Error ? e : new Error(String(e))),
     }),
   }),
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 vi.mock('./SettingsModal', () => ({
   GeneralSettings: () => <div>General fixture</div>,

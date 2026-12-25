@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"platypus/internal/apperr"
 	"platypus/internal/settings"
 )
 
@@ -43,16 +44,16 @@ type InstallResult struct {
 func (m *Manager) InstallFromZip(zipPath string, confirmReplace bool) (InstallResult, error) {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("not a plugin zip: %w", err)
+		return InstallResult{}, apperr.Wrap("plugin.zip.refused", fmt.Errorf("not a plugin zip: %w", err), map[string]string{"error": err.Error()})
 	}
 	defer r.Close()
 	staged, man, err := m.stageZip(&r.Reader)
 	if err != nil {
-		return InstallResult{}, err
+		return InstallResult{}, apperr.Wrap("plugin.zip.refused", err, map[string]string{"error": strings.TrimPrefix(err.Error(), "refusing plugin zip: ")})
 	}
 	defer os.RemoveAll(filepath.Dir(staged))
 	if BundledPluginIDs[man.ID] {
-		return InstallResult{}, fmt.Errorf("the bundled %s plugin can't be replaced from a zip", man.ID)
+		return InstallResult{}, apperr.New("plugin.zip.bundled", fmt.Sprintf("the bundled %s plugin can't be replaced from a zip", man.ID), map[string]string{"id": man.ID})
 	}
 	// "Already installed" is the folder, not a readable manifest: a broken,
 	// half-edited or incompatible plugin still asks before it is replaced,

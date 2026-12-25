@@ -36,7 +36,8 @@ let installAnswer: unknown = { id: 'zippy', version: '1.0.0' };
 const notifyCalls: Array<{ msg: string; kind?: 'ok' | 'err' | 'busy' }> = [];
 let listed: StorePlugin[] = [];
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     authStatus: () => Effect.succeed({ loggedIn: false } as never),
     listPlugins: () => Effect.succeed(listed as never),
@@ -61,14 +62,6 @@ vi.mock('../../effect/runtime', () => ({
     choosePluginInstallFolder: () => Effect.succeed('' as never),
     logout: () => Effect.succeed({ loggedIn: false } as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { PluginsView } from '../PluginsView';

@@ -11,10 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
+	"platypus/internal/atomicfile"
 	"platypus/internal/types"
 )
 
@@ -169,29 +169,5 @@ func (l *Ledger) pruneTotal() {
 // save writes the file atomically. Callers hold l.mu.
 func (l *Ledger) save() error {
 	l.data.Version = fileVersion
-	raw, err := json.MarshalIndent(l.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(l.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".history-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), l.path)
+	return atomicfile.WriteJSON(l.path, l.data)
 }

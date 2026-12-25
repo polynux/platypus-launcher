@@ -2,21 +2,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, within } from '@testing-library/react';
 import { Effect } from 'effect';
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     authStatus: () => Effect.succeed({ loggedIn: true } as never),
     listPlugins: () => Effect.succeed([] as never),
     rescanPlugins: () => Effect.succeed([] as never),
     openPluginsFolder: () => Effect.succeed(undefined as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { PluginsView } from '../PluginsView';

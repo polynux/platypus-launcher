@@ -12,10 +12,7 @@ func TestPersistsAcrossOpen(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(t.TempDir(), "platypus", "settings.json")
 
-	s, err := OpenWithHome(path, home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, path, home)
 	if got := s.GamesFolder(); got != DefaultGamesFolderFor(home) {
 		t.Fatalf("default games folder = %q", got)
 	}
@@ -29,10 +26,7 @@ func TestPersistsAcrossOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, err = OpenWithHome(path, home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s = openStoreAt(t, path, home)
 	if got := s.GamesFolder(); got != "/mnt/fast/games" {
 		t.Errorf("games folder = %q", got)
 	}
@@ -117,10 +111,7 @@ func TestCustomGames(t *testing.T) {
 	if err := s.SetGameSettings(g.ID, map[string]any{"runner_id": "auto"}); err != nil {
 		t.Fatal(err)
 	}
-	s, err = OpenWithHome(path, home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s = openStoreAt(t, path, home)
 	list := s.CustomGames()
 	if len(list) != 1 || list[0].ID != g.ID || list[0].Title != "My Game" {
 		t.Fatalf("after reopen: %+v", list)

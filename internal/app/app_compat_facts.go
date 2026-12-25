@@ -3,12 +3,12 @@ package app
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"platypus/internal/atomicfile"
 	"platypus/internal/plugins"
 	"platypus/internal/types"
 )
@@ -307,17 +307,7 @@ func (a *App) cacheCompatFactResultLocked(pluginID string, games []plugins.Compa
 
 // saveCompatFactsLocked atomically persists the cache while its mutex is held.
 func (a *App) saveCompatFactsLocked() {
-	b, err := json.MarshalIndent(a.compatFacts.facts, "", "  ")
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(a.compatFacts.path), 0o755); err != nil {
-		return
-	}
-	tmp := a.compatFacts.path + ".new"
-	if err := os.WriteFile(tmp, b, 0o600); err == nil {
-		_ = os.Rename(tmp, a.compatFacts.path)
-	}
+	_ = atomicfile.WriteCache(a.compatFacts.path, a.compatFacts.facts)
 }
 
 // factBadges converts wire badges to the public compatibility model.

@@ -48,7 +48,8 @@ const api = vi.hoisted(() => ({
   sessionHandler: null as null | ((e: unknown) => void),
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(
     {},
     {
@@ -64,18 +65,8 @@ vi.mock('../../effect/runtime', () => ({
       },
     },
   ),
-  onJobs: () => () => {},
-  onActivity: () => () => {},
   onSession: (cb: (e: unknown) => void) => { api.sessionHandler = cb; return () => {}; },
-  onSocial: () => () => {},
-  onChat: () => () => {},
-  onAuth: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
   onSocialViews: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
-  onPlaytime: () => () => {}, onNotice: () => () => {},
 }));
 
 vi.mock('../../lib/compat', async (importOriginal) => {

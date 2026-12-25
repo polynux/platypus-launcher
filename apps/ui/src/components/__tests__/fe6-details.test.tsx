@@ -5,7 +5,8 @@ import { Effect } from 'effect';
 
 let calls = 0;
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getCrashHints: () => Effect.succeed(null),
     getGameDetails: (_g: unknown) => {
@@ -21,13 +22,6 @@ vi.mock('../../effect/runtime', () => ({
       } as never);
     },
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { GamePage, invalidateGameDetailsCache } from '../GamePage';

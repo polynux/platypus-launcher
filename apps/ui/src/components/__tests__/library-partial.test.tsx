@@ -14,7 +14,8 @@ const game = (id: string, title: string, source: string) => ({
   settings: { runner_id: 'auto', wine_prefix: '', launch_arguments: '', env_vars: {}, use_gamemode: false, use_mangohud: false, use_gamescope: false, gamescope_w: 0, gamescope_h: 0, gamescope_r: 0, gamescope_args: '', eac_runtime: false, battleye_runtime: false, working_dir: '' },
 });
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     // Resolves when the test lets the slow store answer.
     getLibrary: () =>
@@ -36,19 +37,10 @@ vi.mock('../../effect/runtime', () => ({
     chatConversations: () => Effect.succeed([] as never),
     chatAlerts: () => Effect.succeed({} as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
-  onPlaytime: () => () => {}, onNotice: () => () => {},
-  onCloud: () => () => {},
   onLibraryPartial: (cb: (lib: unknown) => void) => {
     state.partial = cb;
     return () => {};
   },
-  onLibrary: () => () => {},
 }));
 
 import { App } from '../../App';

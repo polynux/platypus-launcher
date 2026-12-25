@@ -11,10 +11,7 @@ import (
 // and keeps the first date of a version it already had.
 func TestAcceptedTermsAreKeptPerVersionAcrossRestarts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	first := []types.TermAcceptance{{ID: "eula", Version: "1", At: 100}}
 	if err := s.AcceptTerms("g", first); err != nil {
 		t.Fatal(err)
@@ -26,10 +23,7 @@ func TestAcceptedTermsAreKeptPerVersionAcrossRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStore(t, path)
 	got := reopened.AcceptedTerms("g")
 	if len(got) != 2 || got[0].At != 100 || got[1].Version != "2" {
 		t.Fatalf("accepted for g = %+v, want version 1 (first date kept) and version 2", got)
@@ -43,10 +37,7 @@ func TestAcceptedTermsAreKeptPerVersionAcrossRestarts(t *testing.T) {
 }
 
 func TestAcceptTermsNeedsAGame(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, filepath.Join(t.TempDir(), "settings.json"))
 	if err := s.AcceptTerms("", []types.TermAcceptance{{ID: "a", Version: "1"}}); err == nil {
 		t.Fatal("an acceptance with no game was recorded")
 	}

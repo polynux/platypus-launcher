@@ -22,6 +22,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"platypus/internal/apperr"
 )
 
 // StageSuffix names the temporary copy: "<destination>.platypus-move".
@@ -125,17 +127,17 @@ func Check(from, to string) (string, string, error) {
 		return "", "", err
 	}
 	if info, err := os.Lstat(from); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-		return "", "", fmt.Errorf("%s is a link, not the game's folder", from)
+		return "", "", apperr.New("move.isLink", from+" is a link, not the game's folder", map[string]string{"path": from})
 	}
 	if info, err := os.Stat(from); err != nil || !info.IsDir() {
-		return "", "", fmt.Errorf("%s is not a folder to move", from)
+		return "", "", apperr.New("move.sourceGone", from+" is not a folder to move", map[string]string{"path": from})
 	}
 	if _, err := os.Lstat(to); err == nil {
-		return "", "", fmt.Errorf("%s: %w", to, ErrExists)
+		return "", "", apperr.Wrap("move.exists", fmt.Errorf("%s: %w", to, ErrExists), map[string]string{"path": to})
 	}
 	parent := filepath.Dir(to)
 	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
-		return "", "", fmt.Errorf("the folder %s does not exist", parent)
+		return "", "", apperr.New("move.notFolder", "the folder "+parent+" does not exist", map[string]string{"path": parent})
 	}
 	realFrom, err := realPath(from)
 	if err != nil {
@@ -243,7 +245,7 @@ func finish(from, to string, m marker, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	if size != m.Size {
-		return Result{}, fmt.Errorf("%s doesn't match the move that was interrupted; both folders are left as they are", to)
+		return Result{}, apperr.New("move.mismatch", to+" doesn't match the move that was interrupted; both folders are left as they are", map[string]string{"path": to})
 	}
 	if err := placed(opts, from, to); err != nil {
 		return Result{}, err
@@ -264,7 +266,7 @@ func clearStage(stage string) error {
 		return err
 	}
 	if _, ok := readMarker(stage); !ok {
-		return fmt.Errorf("%s is in the way and was not made by a move; remove it and try again", stage)
+		return apperr.New("move.inTheWay", stage+" is in the way and was not made by a move; remove it and try again", map[string]string{"path": stage})
 	}
 	if err := os.RemoveAll(stage); err != nil {
 		return fmt.Errorf("clearing an earlier copy at %s: %w", stage, err)
@@ -333,7 +335,7 @@ func checkPaths(from, to string) error {
 		return errors.New("the game is already in that folder")
 	}
 	if strings.HasPrefix(to, from+string(filepath.Separator)) {
-		return fmt.Errorf("%s is inside the game's folder", to)
+		return apperr.New("move.insideGame", to+" is inside the game's folder", map[string]string{"path": to})
 	}
 	if strings.HasPrefix(from, to+string(filepath.Separator)) {
 		return fmt.Errorf("%s contains the game's folder", to)

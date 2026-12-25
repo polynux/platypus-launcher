@@ -57,18 +57,12 @@ func TestCloudPushRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "pending" || st.Counts.Upload != 1 || !strings.Contains(st.Message, "waiting to upload") {
 		t.Fatalf("status = %+v, want one pending upload", st)
 	}
 
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-1"})
 	if pushed.State != "synced" || pushed.Counts.Same != 1 {
 		t.Fatalf("push = %+v, want synced with the upload counted same", pushed)
 	}
@@ -86,19 +80,13 @@ func TestCloudPushRoundTrip(t *testing.T) {
 	pushBaselineSHA(t, e, "saves/a.sav", "hello-saves")
 
 	// The repeated jobId answers the first run's stored result.
-	again, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-1"})
 	if again.State != pushed.State || again.Counts != pushed.Counts {
 		t.Fatalf("repeated push jobId: %+v vs %+v", again, pushed)
 	}
 
 	// A fresh status reads back the upload: same, not an upload again.
-	fresh, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	fresh := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if fresh.State != "synced" || fresh.Counts.Same != 1 {
 		t.Fatalf("status after push = %+v", fresh)
 	}
@@ -108,10 +96,7 @@ func TestCloudPushRoundTrip(t *testing.T) {
 	if err := os.Remove(filepath.Join(install, "saves", "a.sav")); err != nil {
 		t.Fatal(err)
 	}
-	back, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-push"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	back := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-push"})
 	if back.State != "synced" {
 		t.Fatalf("pull after push = %+v", back)
 	}
@@ -156,10 +141,7 @@ func TestCloudPushConflictWhenRemoteChanged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "saves", "c.sav"), []byte("base"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "synced" {
 		t.Fatalf("status = %+v, want the baseline recorded", st)
 	}
@@ -167,18 +149,12 @@ func TestCloudPushConflictWhenRemoteChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.cloudKnobs("%GameInstall%saves/c.sav", "cloud2", false, 1700000002)
-	st, err = e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st = e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.State != "conflict" {
 		t.Fatalf("status = %+v, want a conflict", st)
 	}
 
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-conflict"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-conflict"})
 	if pushed.State != "conflict" || pushed.Counts.Conflict != 1 {
 		t.Fatalf("push = %+v, want the conflict listed", pushed)
 	}
@@ -295,10 +271,7 @@ func TestCloudPushMultiFileFailAndRetry(t *testing.T) {
 	}
 
 	e.setCMState("cloud_fail_files", []any{})
-	retried, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-multi-2"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	retried := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-multi-2"})
 	if retried.State != "synced" || retried.Counts.Same != 2 {
 		t.Fatalf("retry = %+v, want both files synced", retried)
 	}
@@ -365,10 +338,7 @@ func TestCloudResolveLocalFailKeepsChoice(t *testing.T) {
 
 	e.setCMState("cloud_fail_files", []any{})
 	// The kept choice replays on the next push: the retry uploads it.
-	retried, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-after-failed-resolve"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	retried := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-after-failed-resolve"})
 	if retried.State != "synced" || retried.Counts.Same != 1 {
 		t.Fatalf("push retry = %+v, want the kept choice uploaded", retried)
 	}
@@ -383,10 +353,7 @@ func TestCloudPushQuotaOverwriteAtFileLimit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "saves", "q.sav"), []byte("qq"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	same, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	same := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if same.State != "synced" {
 		t.Fatalf("status = %+v, want the baseline recorded", same)
 	}
@@ -397,10 +364,7 @@ func TestCloudPushQuotaOverwriteAtFileLimit(t *testing.T) {
 		"used_files": float64(5), "max_files": float64(5),
 		"used_bytes": float64(100), "max_bytes": float64(1000),
 	})
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-overwrite"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-overwrite"})
 	if pushed.State != "synced" || pushed.Counts.Same != 1 {
 		t.Fatalf("push = %+v, want the overwrite accepted", pushed)
 	}
@@ -416,10 +380,7 @@ func TestCloudPushPostBlocks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "saves", "a.sav"), []byte("via-post"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-post"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-post"})
 	if pushed.State != "synced" {
 		t.Fatalf("push = %+v", pushed)
 	}
@@ -443,10 +404,7 @@ func TestCloudPushExplicitBody(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "saves", "e.sav"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-explicit"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-explicit"})
 	if pushed.State != "synced" {
 		t.Fatalf("push = %+v", pushed)
 	}
@@ -457,10 +415,7 @@ func TestCloudPushExplicitBody(t *testing.T) {
 	if err := os.Remove(filepath.Join(install, "saves", "e.sav")); err != nil {
 		t.Fatal(err)
 	}
-	back, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-explicit"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	back := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-explicit"})
 	if back.State != "synced" {
 		t.Fatalf("pull = %+v", back)
 	}
@@ -482,20 +437,14 @@ func TestCloudPushShuffledBlocks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "saves", "a.sav"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-shuffle"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-shuffle"})
 	if pushed.State != "synced" {
 		t.Fatalf("push = %+v", pushed)
 	}
 	if err := os.Remove(filepath.Join(install, "saves", "a.sav")); err != nil {
 		t.Fatal(err)
 	}
-	back, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-shuffle"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	back := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-shuffle"})
 	if back.State != "synced" {
 		t.Fatalf("pull = %+v", back)
 	}
@@ -516,10 +465,7 @@ func TestCloudPushChangeMoved(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "saves", "a.sav"), []byte("stale-list"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-bump"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-bump"})
 	if pushed.State != "error" || !strings.Contains(pushed.Message, "try again") {
 		t.Fatalf("push = %+v, want the try-again result", pushed)
 	}
@@ -556,20 +502,14 @@ func TestCloudPushHonoursKeptLocalOnDeletedCloudFile(t *testing.T) {
 	e.setCMState("cloud_changelist", map[string]any{"current_change_number": float64(8)})
 	e.setCMState("cloud_files", map[string]any{})
 	e.setCMState("cloud_fail_files", []any{})
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-kept-deleted"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-kept-deleted"})
 	if pushed.State != "synced" || pushed.Counts.Same != 1 {
 		t.Fatalf("push = %+v, want the kept choice uploaded", pushed)
 	}
 	if err := os.Remove(filepath.Join(install, "saves", "c.sav")); err != nil {
 		t.Fatal(err)
 	}
-	back, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-kept"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	back := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-kept"})
 	if back.State != "synced" {
 		t.Fatalf("pull = %+v", back)
 	}
@@ -589,10 +529,7 @@ func TestCloudPushEmptyFileNoBlocks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "saves", "empty.sav"), []byte{}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-empty"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-empty"})
 	if pushed.State != "synced" || pushed.Counts.Same != 1 {
 		t.Fatalf("push = %+v", pushed)
 	}
@@ -603,10 +540,7 @@ func TestCloudPushEmptyFileNoBlocks(t *testing.T) {
 	if err := os.Remove(filepath.Join(install, "saves", "empty.sav")); err != nil {
 		t.Fatal(err)
 	}
-	back, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-empty"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	back := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": ctx, "jobId": "pull-after-empty"})
 	if back.State != "synced" {
 		t.Fatalf("pull = %+v", back)
 	}
@@ -696,10 +630,7 @@ func TestCloudPushWinRootOverride(t *testing.T) {
 	if err := os.WriteFile(local, []byte("fresh"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-winroot"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-winroot"})
 	if pushed.State != "synced" || pushed.Counts.Same != 1 {
 		t.Fatalf("push = %+v", pushed)
 	}
@@ -707,10 +638,7 @@ func TestCloudPushWinRootOverride(t *testing.T) {
 	if !strings.Contains(log, "upload begin-file 1 %WinAppDataLocalLow%SUPERHOT_Team/SUPERHOT/super.hot 1 blocks") {
 		t.Fatalf("log misses the platform-independent name: %s", log)
 	}
-	fresh, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	fresh := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if fresh.State != "synced" || fresh.Counts.Same != 1 {
 		t.Fatalf("status after push = %+v", fresh)
 	}
@@ -750,17 +678,11 @@ func TestCloudPushNewSaveBorrowsFolderCase(t *testing.T) {
 		}
 	}
 
-	st, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if st.Counts.Same != 1 || st.Counts.Upload != 1 || st.State != "pending" {
 		t.Fatalf("status = %+v, want one same and one upload", st)
 	}
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-borrowed"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-borrowed"})
 	if pushed.State != "synced" {
 		t.Fatalf("push = %+v", pushed)
 	}
@@ -770,10 +692,7 @@ func TestCloudPushNewSaveBorrowsFolderCase(t *testing.T) {
 	}
 	pushBaselineSHA(t, e, "my games/fallout4/saves/x.fos", "fresh")
 
-	next, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	next := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if next.State != "synced" || next.Counts.Same != 2 || next.Counts.Upload != 0 {
 		t.Fatalf("status after push = %+v, want both same", next)
 	}
@@ -781,10 +700,7 @@ func TestCloudPushNewSaveBorrowsFolderCase(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(docs, "x.fos"), []byte("edited"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	edited, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	edited := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": ctx})
 	if edited.Counts.Upload != 1 || edited.Counts.Conflict != 0 {
 		t.Fatalf("status after edit = %+v, want an upload, not a conflict", edited)
 	}
@@ -815,10 +731,7 @@ func TestCloudPushSendsRulePlatforms(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pushed, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-platforms"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pushed := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-platforms"})
 	if pushed.State != "synced" || pushed.Counts.Same != 1 {
 		t.Fatalf("push = %+v", pushed)
 	}
@@ -830,10 +743,7 @@ func TestCloudPushSendsRulePlatforms(t *testing.T) {
 	// The rule, not the file's mask, decides: a Windows-tagged rule names no
 	// Linux location, so the save counts as not synced there.
 	linux := map[string]any{"os": "linux", "home": home, "installDir": install}
-	other, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": linux})
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": linux})
 	if other.Counts.Unmapped != 1 || other.Counts.Same != 0 {
 		t.Fatalf("linux status = %+v, want the Windows-only rule's save unmapped", other)
 	}
@@ -844,10 +754,7 @@ func TestCloudPushSendsRulePlatforms(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(saves, "b.sav"), []byte("both"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	again, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-platforms-all"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": ctx, "jobId": "push-platforms-all"})
 	if again.State != "synced" {
 		t.Fatalf("push = %+v", again)
 	}
@@ -863,26 +770,18 @@ func TestCloudPushSendsRulePlatforms(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pending, err := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": linux})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pending := e.cloudCall(t, "cloud.status", map[string]any{"id": "4321", "ctx": linux})
 	if pending.Counts.Unmapped != 0 || pending.Counts.Download != 2 {
 		t.Fatalf("linux status = %+v, want both files to download", pending)
 	}
-	if _, err := e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": linux, "jobId": "pull-platforms"}); err != nil {
-		t.Fatal(err)
-	}
+	e.cloudCall(t, "cloud.pull", map[string]any{"id": "4321", "ctx": linux, "jobId": "pull-platforms"})
 	if err := os.WriteFile(filepath.Join(saves, "a.sav"), []byte("linux-edit"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	// Updating the 0x1 file from Linux under the untagged rule adds this
 	// OS's bit and keeps Windows: 0x1 | 0x8 = 0x9.
-	edited, err := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": linux, "jobId": "push-platforms-update"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	edited := e.cloudCall(t, "cloud.push", map[string]any{"id": "4321", "ctx": linux, "jobId": "push-platforms-update"})
 	if edited.State != "synced" {
 		t.Fatalf("push = %+v", edited)
 	}

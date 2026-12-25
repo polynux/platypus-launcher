@@ -21,11 +21,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"platypus/internal/apperr"
+	"platypus/internal/atomicfile"
 )
 
 // Kind names one image of a game. The set is closed: an unknown kind is refused.
@@ -215,11 +219,11 @@ func (sn Snapshot) URL(gameID string, kind Kind) string { return sn.urls[gameID]
 func cleanTitle(what, t string) (string, error) {
 	t = strings.TrimSpace(t)
 	if utf8.RuneCountInString(t) > MaxTitleLen {
-		return "", fmt.Errorf("the %s is longer than %d characters", what, MaxTitleLen)
+		return "", apperr.New("customize.title.tooLong", fmt.Sprintf("the %s is longer than %d characters", what, MaxTitleLen), map[string]string{"max": strconv.Itoa(MaxTitleLen)})
 	}
 	for _, r := range t {
 		if unicode.IsControl(r) {
-			return "", fmt.Errorf("the %s has a control character", what)
+			return "", apperr.New("customize.title.badCharacter", fmt.Sprintf("the %s has a control character", what), nil)
 		}
 	}
 	return t, nil
@@ -275,28 +279,7 @@ func (s *Store) updateLocked(gameID string, change func(*Entry) error) error {
 }
 
 func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.dir, "customization-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(raw)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), s.indexPath()); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return atomicfile.WriteJSON(s.indexPath(), s.data)
 }
 
 // imageExt names the image type of the first bytes of a file, or "" for a
@@ -316,36 +299,41 @@ func imageExt(head []byte) string {
 	return ""
 }
 
+func imageTooBig() error {
+	max := strconv.Itoa(MaxImageBytes >> 20)
+	return apperr.New("customize.image.tooBig", "the image is over "+max+" MB", map[string]string{"max": max})
+}
+
 // CheckImage validates a file as art: a regular file, no larger than
 // MaxImageBytes, of a known image type, with sane dimensions. It returns the
 // extension to store it under.
 func CheckImage(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", fmt.Errorf("can't read the image: %w", err)
+		return "", apperr.Wrap("customize.image.unreadable", err, nil)
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return "", fmt.Errorf("can't read the image: %w", err)
+		return "", apperr.Wrap("customize.image.unreadable", err, nil)
 	}
 	if !st.Mode().IsRegular() {
-		return "", errors.New("choose an image file")
+		return "", apperr.New("customize.image.notFile", "choose an image file", nil)
 	}
 	if st.Size() == 0 {
-		return "", errors.New("the image file is empty")
+		return "", apperr.New("customize.image.empty", "the image file is empty", nil)
 	}
 	if st.Size() > MaxImageBytes {
-		return "", fmt.Errorf("the image is %.1f MB; the limit is %d MB", float64(st.Size())/1e6, MaxImageBytes>>20)
+		return "", imageTooBig()
 	}
 	head := make([]byte, 32)
 	n, err := io.ReadFull(f, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return "", fmt.Errorf("can't read the image: %w", err)
+		return "", apperr.Wrap("customize.image.unreadable", err, nil)
 	}
 	ext := imageExt(head[:n])
 	if ext == "" {
-		return "", errors.New("that is not a PNG, JPEG, GIF or WebP image")
+		return "", apperr.New("customize.image.badType", "that is not a PNG, JPEG, GIF or WebP image", nil)
 	}
 	if ext != ".webp" { // the standard library decodes the header of the others
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -353,10 +341,11 @@ func CheckImage(path string) (string, error) {
 		}
 		cfg, _, err := image.DecodeConfig(f)
 		if err != nil {
-			return "", fmt.Errorf("the image is damaged: %w", err)
+			return "", apperr.Wrap("customize.image.damaged", fmt.Errorf("the image is damaged: %w", err), nil)
 		}
 		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxImageSide || cfg.Height > MaxImageSide {
-			return "", fmt.Errorf("the image is %d×%d; the limit is %d pixels on a side", cfg.Width, cfg.Height, MaxImageSide)
+			return "", apperr.New("customize.image.tooLarge", fmt.Sprintf("the image is %d×%d; the limit is %d pixels on a side", cfg.Width, cfg.Height, MaxImageSide),
+				map[string]string{"width": strconv.Itoa(cfg.Width), "height": strconv.Itoa(cfg.Height), "max": strconv.Itoa(MaxImageSide)})
 		}
 	}
 	return ext, nil
@@ -426,7 +415,7 @@ func copyInto(dir, name, src string) error {
 	n, err := io.Copy(tmp, io.LimitReader(in, MaxImageBytes+1))
 	cerr := tmp.Close()
 	if err = errors.Join(err, cerr); err == nil && n > MaxImageBytes {
-		err = fmt.Errorf("the image is larger than %d MB", MaxImageBytes>>20)
+		err = imageTooBig()
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())

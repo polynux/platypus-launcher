@@ -22,16 +22,10 @@ import (
 func installEchoApp(t *testing.T, pluginsDir string) {
 	t.Helper()
 	dir := filepath.Join(pluginsDir, "echo")
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "bin/platypus-echo-app"), mustRead(t, sharedEchoBinary(t)), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(dir, "bin"))
+	mustWrite(t, filepath.Join(dir, "bin/platypus-echo-app"), mustRead(t, sharedEchoBinary(t)), 0o755)
 	manifest := `{"id":"echo","name":"Echo","version":"1.0.0","api":1,"store":"echo","exec":"bin/platypus-echo-app"}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
 }
 
 func mustRead(t *testing.T, path string) []byte {

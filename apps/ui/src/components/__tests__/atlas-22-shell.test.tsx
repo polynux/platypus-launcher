@@ -279,20 +279,11 @@ describe('/22 library bar controls (issue #135)', () => {
 
 const h = vi.hoisted(() => ({ api: {} as Record<string, ReturnType<typeof vi.fn>> }));
 
-vi.mock('../../effect/runtime', () => {
+vi.mock('../../effect/runtime', async (importOriginal) => {
   const pick = (name: string) => h.api[name] ?? (() => Effect.succeed(null));
   return {
+    ...(await importOriginal<typeof import('../../effect/runtime')>()),
     LauncherApi: new Proxy({}, { get: (_t, name: string) => pick(name as string) }),
-    onJobs: () => () => {},
-    onLibrary: () => () => {},
-    onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {}, onNotice: () => () => {},
-    onActivity: () => () => {},
-  onSession: () => () => {},
-    onSocial: () => () => {},
-    onChat: () => () => {},
-    onCloud: () => () => {},
-    onFamily: () => () => {},
   };
 });
 

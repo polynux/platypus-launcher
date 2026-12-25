@@ -8,19 +8,13 @@ const mocks = vi.hoisted(() => ({
   getGameDetails: vi.fn(),
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getCrashHints: () => Effect.succeed(null),
     getGameAchievements: (g: unknown) => mocks.getGameAchievements(g),
     getGameDetails: (g: unknown) => mocks.getGameDetails(g),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { ProgressAchievements } from '../ProgressAchievements';

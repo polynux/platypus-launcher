@@ -36,13 +36,5 @@ func (s *Store) SetGameTone(tone string) error {
 		return apperr.New("settings.gameTone.invalid", fmt.Sprintf("game colour must be %q, %q, %q or empty, got %q", GameToneOff, GameToneAccent, GameToneWhole, tone),
 			map[string]string{"tone": tone})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.GameTone
-	s.data.GameTone = tone
-	if err := s.save(); err != nil {
-		s.data.GameTone = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.GameTone, tone)
 }

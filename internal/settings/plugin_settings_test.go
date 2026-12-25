@@ -8,10 +8,7 @@ import (
 // Plugin settings values survive a restart, and an empty set forgets the entry.
 func TestPluginSettingsPersistAcrossReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	if err := s.SetPluginValues("echo", map[string]any{"eos-overlay": true, "volume": 7.0}); err != nil {
 		t.Fatal(err)
 	}
@@ -19,10 +16,7 @@ func TestPluginSettingsPersistAcrossReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStore(t, path)
 	if got := reopened.PluginValues("echo"); got["eos-overlay"] != true || got["volume"] != 7.0 || len(got) != 2 {
 		t.Fatalf("plugin values after reopen = %v", got)
 	}
@@ -43,10 +37,7 @@ func TestPluginSettingsPersistAcrossReopen(t *testing.T) {
 	if err := reopened.SetPluginGameSettings("p.echo.tiny", PluginGameValues{Source: "echo"}); err != nil {
 		t.Fatal(err)
 	}
-	again, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := openStore(t, path)
 	if got := again.PluginValues("echo"); len(got) != 0 {
 		t.Fatalf("an empty set must forget the plugin's values, got %v", got)
 	}
@@ -57,10 +48,7 @@ func TestPluginSettingsPersistAcrossReopen(t *testing.T) {
 
 // PluginValues hands out a copy: changing it does not change what is saved.
 func TestPluginValuesAreCopies(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, filepath.Join(t.TempDir(), "settings.json"))
 	in := map[string]any{"region": "us"}
 	if err := s.SetPluginValues("echo", in); err != nil {
 		t.Fatal(err)
@@ -74,10 +62,7 @@ func TestPluginValuesAreCopies(t *testing.T) {
 }
 
 func TestPluginSettingsNeedAnID(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, filepath.Join(t.TempDir(), "settings.json"))
 	if err := s.SetPluginValues("", map[string]any{"a": true}); err == nil {
 		t.Error("an empty plugin id must be refused")
 	}

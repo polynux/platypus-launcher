@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"platypus/internal/apperr"
+	"platypus/internal/atomicfile"
 	"platypus/internal/plugins"
 	"platypus/internal/sanitize"
 	"platypus/internal/stores"
@@ -157,28 +159,10 @@ func (a *App) storeInfoEntry(gameID, link string, d *types.GameDetails) {
 		a.infoCache = map[string]gameInfoEntry{}
 	}
 	a.infoCache[gameID] = gameInfoEntry{Link: link, Language: a.Locale(), FetchedAt: time.Now().Unix(), Details: *d}
-	snapshot := make(map[string]gameInfoEntry, len(a.infoCache))
-	for k, v := range a.infoCache {
-		snapshot[k] = v
-	}
+	snapshot := maps.Clone(a.infoCache)
 	a.infoCacheMu.Unlock()
 	if path := a.infoCachePath(); path != "" {
-		data, err := json.MarshalIndent(snapshot, "", "  ")
-		if err == nil {
-			dir := filepath.Dir(path)
-			_ = os.MkdirAll(dir, 0o755)
-			tmp, err := os.CreateTemp(dir, ".game-info-*.json")
-			if err == nil {
-				if _, err := tmp.Write(append(data, '\n')); err == nil {
-					_ = tmp.Sync()
-					_ = tmp.Close()
-					_ = os.Rename(tmp.Name(), path)
-				} else {
-					tmp.Close()
-				}
-				_ = os.Remove(tmp.Name())
-			}
-		}
+		_ = atomicfile.WriteCache(path, snapshot)
 	}
 }
 
@@ -187,31 +171,14 @@ func (a *App) dropInfoEntry(gameID string) {
 	a.loadInfoCache()
 	a.infoCacheMu.Lock()
 	delete(a.infoCache, gameID)
-	snapshot := make(map[string]gameInfoEntry, len(a.infoCache))
-	for k, v := range a.infoCache {
-		snapshot[k] = v
-	}
+	snapshot := maps.Clone(a.infoCache)
 	a.infoCacheMu.Unlock()
 	if path := a.infoCachePath(); path != "" {
 		if len(snapshot) == 0 {
 			_ = os.Remove(path)
 			return
 		}
-		if data, err := json.MarshalIndent(snapshot, "", "  "); err == nil {
-			dir := filepath.Dir(path)
-			_ = os.MkdirAll(dir, 0o755)
-			tmp, err := os.CreateTemp(dir, ".game-info-*.json")
-			if err == nil {
-				if _, err := tmp.Write(append(data, '\n')); err == nil {
-					_ = tmp.Sync()
-					_ = tmp.Close()
-					_ = os.Rename(tmp.Name(), path)
-				} else {
-					tmp.Close()
-				}
-				_ = os.Remove(tmp.Name())
-			}
-		}
+		_ = atomicfile.WriteCache(path, snapshot)
 	}
 }
 

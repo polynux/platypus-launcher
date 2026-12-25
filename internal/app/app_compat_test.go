@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -130,9 +129,7 @@ func compatProviderApp(t *testing.T, versions []string, protection bool) *App {
 	manifest := `{"id":"echo","name":"Echo","version":"1.0.0","manifestVersion":1,` +
 		`"protocol":{"versions":` + string(list) + `},"store":"echo","exec":"bin/platypus-echo-app",` +
 		`"capabilities":["compat-facts"]}`
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644)
 	m := plugins.NewManager(plugins.Options{
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"),
 		Settings: trust, Home: root,

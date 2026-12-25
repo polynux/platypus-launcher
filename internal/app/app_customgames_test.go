@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -18,9 +17,7 @@ func TestCustomGamesPreserveUnknownSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(root, "game.sh")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("#!/bin/sh\n"), 0o755)
 	g, err := st.AddCustomGame("My Game", exe)
 	if err != nil {
 		t.Fatal(err)

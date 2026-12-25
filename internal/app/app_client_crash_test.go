@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -46,9 +45,7 @@ func TestClientLaunchCrashHintsUseTheProtonLog(t *testing.T) {
 	}
 
 	// Proton writes its log during the next run: its hints apply.
-	if err := os.WriteFile(logPath, []byte("err:module:import_dll Library vcruntime140_1.dll not found"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, logPath, []byte("err:module:import_dll Library vcruntime140_1.dll not found"), 0o644)
 	got = a.GameCrashHints(g)
 	if got == nil || len(got.Hints) == 0 || got.Hints[0].Rule != "vcredist" || got.Log != logPath {
 		t.Fatalf("GameCrashHints with the Proton log = %+v, want the vcredist hint from it", got)

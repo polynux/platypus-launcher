@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"platypus/internal/apperr"
 	"platypus/internal/types"
 )
 
@@ -35,25 +36,7 @@ func (s *Store) SetGameStatus(gameID, status string) error {
 	if store == "" {
 		store = "none"
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.GameStatuses[gameID]
-	if s.data.GameStatuses == nil {
-		s.data.GameStatuses = map[string]string{}
-	}
-	s.data.GameStatuses[gameID] = store
-	if err := s.save(); err != nil {
-		if had {
-			if s.data.GameStatuses == nil {
-				s.data.GameStatuses = map[string]string{}
-			}
-			s.data.GameStatuses[gameID] = prev
-		} else {
-			delete(s.data.GameStatuses, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.GameStatuses, gameID, store)
 }
 
 // GameNotes are the user's own notes on a game, plain text ("" when none).
@@ -75,33 +58,15 @@ func (s *Store) SetGameNotes(gameID, notes string) error {
 	notes = strings.TrimSpace(notes)
 	if notes != "" {
 		if len(notes) > types.MaxGameNotes {
-			return fmt.Errorf("notes are longer than %d bytes", types.MaxGameNotes)
+			return apperr.New("settings.notes.tooLong", fmt.Sprintf("notes are longer than %d bytes", types.MaxGameNotes), nil)
 		}
 		for _, r := range notes {
 			if unicode.IsControl(r) && r != '\n' && r != '\t' {
-				return errors.New("notes have a control character")
+				return apperr.New("settings.notes.badCharacter", "notes have a control character", nil)
 			}
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.GameNotes[gameID]
-	if s.data.GameNotes == nil {
-		s.data.GameNotes = map[string]string{}
-	}
-	s.data.GameNotes[gameID] = notes
-	if err := s.save(); err != nil {
-		if had {
-			if s.data.GameNotes == nil {
-				s.data.GameNotes = map[string]string{}
-			}
-			s.data.GameNotes[gameID] = prev
-		} else {
-			delete(s.data.GameNotes, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.GameNotes, gameID, notes)
 }
 
 // GameStatusNotes returns every saved status and notes by game id, for

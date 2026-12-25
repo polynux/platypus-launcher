@@ -10,13 +10,5 @@ func (s *Store) MinimizeToTray() bool {
 
 // SetMinimizeToTray saves the "Minimize to tray while a game runs" switch.
 func (s *Store) SetMinimizeToTray(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.MinimizeToTray
-	s.data.MinimizeToTray = on
-	if err := s.save(); err != nil {
-		s.data.MinimizeToTray = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.MinimizeToTray, on)
 }

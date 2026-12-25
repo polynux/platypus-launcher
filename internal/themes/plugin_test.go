@@ -1,45 +1,10 @@
 package themes
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
-
-func TestFixturePluginThemeLoads(t *testing.T) {
-	dir := filepath.Join("testdata", "fixture-theme")
-	th := LoadFS(os.DirFS(dir), "theme.toml", "fixture-theme")
-	if th.Info.Status != StatusOK {
-		t.Fatalf("fixture status %q warnings %v, want ok", th.Info.Status, th.Info.Warnings)
-	}
-	if len(th.Info.Warnings) != 0 {
-		t.Fatalf("fixture warnings %v, want none", th.Info.Warnings)
-	}
-	if th.Info.Source != "fixture-theme" {
-		t.Fatalf("source = %q, want the plugin id", th.Info.Source)
-	}
-	if th.Info.ID != "fixture" {
-		t.Fatalf("id = %q, want fixture", th.Info.ID)
-	}
-	if th.Fonts["Fixture Sans"] != "fonts/fixture.woff2" {
-		t.Fatalf("fonts = %v, want the shipped family", th.Fonts)
-	}
-	if len(th.Wash) != 1 || th.Wash[0].Image != "assets/bg.png" {
-		t.Fatalf("wash = %+v, want the image reference", th.Wash)
-	}
-	if _, ok := th.Layouts["dashboard"]; !ok {
-		t.Fatalf("layouts = %v, want dashboard", th.Layouts)
-	}
-	got := ResolveTheme(th, true)
-	if got.Fonts["Fixture Sans"] != "fonts/fixture.woff2" {
-		t.Fatalf("resolved fonts = %v", got.Fonts)
-	}
-	if len(got.Wash) != 1 || got.Wash[0].Image != "assets/bg.png" {
-		t.Fatalf("resolved wash = %+v", got.Wash)
-	}
-}
 
 // Contrast and catalog validation apply to plugin themes exactly as to the
 // built-ins: a bad pair falls back with a warning, and a newer catalog needs

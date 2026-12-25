@@ -144,9 +144,7 @@ func TestMakeRunnerStageInsideResolvedFolder(t *testing.T) {
 	home := t.TempDir()
 	real := t.TempDir()
 	dest := filepath.Join(home, ".local/share/Steam/compatibilitytools.d")
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Dir(dest))
 	if err := os.Symlink(real, dest); err != nil {
 		t.Fatal(err)
 	}
@@ -263,9 +261,7 @@ func runnerFixtureServer(t *testing.T, tag string, wantSum bool) (*httptest.Serv
 // installing unverified.
 func TestInstallRunnerMissingChecksumFailsJob(t *testing.T) {
 	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, ".local/share/Steam"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(home, ".local/share/Steam"))
 	a := nativeTestApp(t, home)
 	a.ctx = context.Background()
 	root := t.TempDir()

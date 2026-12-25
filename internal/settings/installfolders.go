@@ -55,13 +55,7 @@ func (s *Store) folderListLocked() []string {
 // saveFoldersLocked stores a new game folder list and rolls it back if the file
 // can't be written. Callers hold s.mu.
 func (s *Store) saveFoldersLocked(list []string) error {
-	prev := s.data.GameFolders
-	s.data.GameFolders = list
-	if err := s.save(); err != nil {
-		s.data.GameFolders = prev
-		return err
-	}
-	return nil
+	return s.saveOr(set(&s.data.GameFolders, list))
 }
 
 // GamesFolder is the default game folder: where a store's games install, each
@@ -205,10 +199,5 @@ func (s *Store) AddRecentInstallFolder(path string) error {
 	if slices.Equal(prev, next) {
 		return nil
 	}
-	s.data.RecentInstall = next
-	if err := s.save(); err != nil {
-		s.data.RecentInstall = prev
-		return err
-	}
-	return nil
+	return s.saveOr(set(&s.data.RecentInstall, next))
 }

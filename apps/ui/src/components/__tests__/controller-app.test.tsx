@@ -25,7 +25,7 @@ const echoView = vi.hoisted((): SocialView => ({
   friends: [{ id: '1', name: 'Ana Ruiz', state: 'online' }],
 }));
 
-vi.mock('../../effect/runtime', () => {
+vi.mock('../../effect/runtime', async (importOriginal) => {
   const ok = <T,>(v: T) => Effect.succeed(v);
   const empties: Record<string, unknown> = {
     getLibrary: { games, warnings: [] },
@@ -40,6 +40,7 @@ vi.mock('../../effect/runtime', () => {
     getLauncherSettings: null,
   };
   return {
+    ...(await importOriginal<typeof import('../../effect/runtime')>()),
     LauncherApi: new Proxy(
       {},
       {
@@ -55,17 +56,6 @@ vi.mock('../../effect/runtime', () => {
         },
       },
     ),
-    onJobs: () => () => {},
-    onLibrary: () => () => {},
-    onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {}, onNotice: () => () => {},
-    onActivity: () => () => {},
-    onSession: () => () => {},
-    onSocial: () => () => {},
-    onChat: () => () => {},
-    onCloud: () => () => {},
-    onFamily: () => () => {},
-    onAuth: () => () => {},
   };
 });
 

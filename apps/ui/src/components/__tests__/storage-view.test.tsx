@@ -24,13 +24,13 @@ const mock = vi.hoisted(() => ({
   },
   subs: [] as ((d: unknown) => void)[],
 }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mock.api as Record<string, (...x: unknown[]) => unknown>)[k](...a) }),
   onDiskUsage: (cb: (d: unknown) => void) => {
     mock.subs.push(cb);
     return () => {};
   },
-  onLibrary: () => () => {},
 }));
 
 import { StorageView } from '../StorageView';

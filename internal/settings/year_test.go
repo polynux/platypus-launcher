@@ -26,10 +26,7 @@ func TestCustomGameYearValidation(t *testing.T) {
 func TestSetCustomGameYearPersistsAndClears(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "settings.json")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := openStore(t, path)
 	exe := filepath.Join(root, "game.sh")
 	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -49,10 +46,7 @@ func TestSetCustomGameYearPersistsAndClears(t *testing.T) {
 		t.Fatalf("year after set = %v, want [2011]", got)
 	}
 	// Reopen: the year survives a restart.
-	st2, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st2 := openStore(t, path)
 	if got := st2.CustomGames(); len(got) != 1 || got[0].ReleaseYear != 2011 {
 		t.Fatalf("year after reopen = %v, want [2011]", got)
 	}
@@ -78,10 +72,7 @@ func TestOldSettingsWithoutYearStillLoad(t *testing.T) {
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := openStore(t, path)
 	got := st.CustomGames()
 	if len(got) != 1 || got[0].ReleaseYear != 0 {
 		t.Fatalf("old file games = %+v, want one game with year 0", got)

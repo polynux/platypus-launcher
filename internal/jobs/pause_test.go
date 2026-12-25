@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/plugins"
 	"platypus/internal/types"
@@ -485,17 +486,62 @@ func TestResumeAfterCleanupRestartsFromScratchButIsAllowed(t *testing.T) {
 	}
 }
 
-func TestUninstallCancelNeedsNoPluginCleanup(t *testing.T) {
+// Only an install or update leaves a download behind: the plugin is never
+// asked to delete one for another kind, by the cleanup or by the user.
+func TestAnUninstallHasNothingToDiscard(t *testing.T) {
 	b := &discardBackend{fakeBackend: &fakeBackend{}}
-	clock := newClock()
-	q := newCleanupQueue(t, b, clock)
-	q.SetCleanupAfter(0)
+	q := newCleanupQueue(t, b, newClock())
 	j, _ := q.Add(KindUninstall, "echo", "g", "g", "G", "")
 	waitStarted(t, q, j.ID)
 	_ = q.Cancel(context.Background(), j.ID)
-	waitCleaned(t, q, j.ID)
+	q.SetCleanupAfter(0)
+	q.Cleanup(context.Background())
+	if err := q.Discard(context.Background(), j.ID); !errors.Is(err, ErrNoData) || apperr.CodeOf(err) != "jobs.noData" {
+		t.Fatalf("discard err = %v, want jobs.noData", err)
+	}
 	if len(b.discards()) != 0 {
-		t.Fatalf("an uninstall has no download to discard: %+v", b.discards())
+		t.Fatalf("the plugin was asked to discard: %+v", b.discards())
+	}
+}
+
+// What the queue refuses and what a cleanup left are said in the UI's
+// language: each carries its code.
+func TestQueueRefusalsAreCoded(t *testing.T) {
+	b := &discardBackend{fakeBackend: &fakeBackend{}, discErr: errors.New("disk on fire")}
+	q := newCleanupQueue(t, b, newClock())
+	dir := filepath.Join(t.TempDir(), "x")
+	j, err := q.Add(KindInstall, "echo", "g", "g", "G", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Add(KindUpdate, "echo", "g", "g", "G", dir); apperr.CodeOf(err) != "jobs.busy" {
+		t.Errorf("second job: %v, want jobs.busy", err)
+	}
+	waitStarted(t, q, j.ID)
+	if err := q.Discard(context.Background(), j.ID); apperr.CodeOf(err) != "jobs.notCanceled" {
+		t.Errorf("discard of a running job: %v, want jobs.notCanceled", err)
+	}
+	if err := q.Retry("nope"); apperr.CodeOf(err) != "jobs.unknown" {
+		t.Errorf("retry of an unknown job: %v, want jobs.unknown", err)
+	}
+	_ = q.Cancel(context.Background(), j.ID)
+	_ = q.Discard(context.Background(), j.ID)
+	if got := q.List()[0]; got.LeftoverCode != "jobs.discardFailed" || got.LeftoverParams["error"] != "disk on fire" {
+		t.Errorf("leftover = %q %v", got.LeftoverCode, got.LeftoverParams)
+	}
+	// A failure that says itself why keeps its own code.
+	b.dmu.Lock()
+	b.discErr = apperr.New("jobs.discardStopped", "Echo stopped", map[string]string{"name": "Echo"})
+	b.dmu.Unlock()
+	_ = q.Discard(context.Background(), j.ID)
+	if got := q.List()[0]; got.LeftoverCode != "jobs.discardStopped" || got.LeftoverParams["name"] != "Echo" {
+		t.Errorf("leftover = %q %v", got.LeftoverCode, got.LeftoverParams)
+	}
+	if err := q.Resume(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.List()[0]; got.Leftover != "" || got.LeftoverCode != "" || got.LeftoverParams != nil {
+		t.Errorf("a resumed job keeps its leftover note: %+v", got)
 	}
 }
 

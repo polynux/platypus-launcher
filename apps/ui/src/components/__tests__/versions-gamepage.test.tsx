@@ -3,7 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 
 const getGameVersions = vi.hoisted(() => vi.fn());
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getCrashHints: () => Effect.succeed(null),
     getGameDetails: () => Effect.succeed({ summary: '', screenshots: [], genres: [], developers: [], publishers: [], release_date: '', achievements: null } as never),
@@ -16,13 +17,6 @@ vi.mock('../../effect/runtime', () => ({
     listPrefixPresets: () => Effect.succeed([] as never),
     previewCommand: () => Effect.succeed('wine game.exe'),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { GamePage } from '../GamePage';

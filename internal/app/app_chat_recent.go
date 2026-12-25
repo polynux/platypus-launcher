@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"platypus/internal/atomicfile"
 	"platypus/internal/chat"
 )
 
@@ -111,30 +112,7 @@ func writeChatRecentsFile(path string, recents []chatRecent) {
 	if path == "" {
 		return
 	}
-	f := chatRecentFile{Version: chatRecentFileVersion, Recents: recents}
-	raw, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return
-	}
-	dir := filepath.Dir(path)
-	_ = os.MkdirAll(dir, 0o755)
-	tmp, err := os.CreateTemp(dir, ".chat-recents-*.json")
-	if err != nil {
-		return
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return
-	}
-	if err := tmp.Close(); err != nil {
-		return
-	}
-	_ = os.Rename(tmp.Name(), path)
+	_ = atomicfile.WriteJSON(path, chatRecentFile{Version: chatRecentFileVersion, Recents: recents})
 }
 
 // sortedChatRecents snapshots the rows, most recent change first. Callers

@@ -582,6 +582,8 @@ export namespace types {
     canceled_at?: number;
     cleaned_at?: number;
     leftover?: string;
+    leftover_code?: string;
+    leftover_params?: Record<string, string>;
     target?: types.VersionTarget | null;
     repair?: boolean;
     destination?: string;

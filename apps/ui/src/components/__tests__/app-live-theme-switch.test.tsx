@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Effect } from 'effect';
 import type { ThemeTokens } from '../../types';
 
-vi.mock('../../effect/runtime', () => {
+vi.mock('../../effect/runtime', async (importOriginal) => {
   const values: Record<string, unknown> = {
     getLibrary: { games: [], warnings: [] },
     getProtonVersions: [], listPlugins: [], getGameSettings: {}, getSessions: [],
@@ -12,12 +12,8 @@ vi.mock('../../effect/runtime', () => {
     chatUnread: [], listJobs: [], getLauncherSettings: {}, listThemes: [],
   };
   return {
+    ...(await importOriginal<typeof import('../../effect/runtime')>()),
     LauncherApi: new Proxy({}, { get: (_target, key: string) => () => Effect.succeed(values[key]) }),
-    onJobs: () => () => {}, onLibrary: () => () => {}, onLibraryPartial: () => () => {},
-    onPlaytime: () => () => {}, onNotice: () => () => {}, onActivity: () => () => {},
-  onSession: () => () => {}, onSocial: () => () => {},
-    onChat: () => () => {}, onAuth: () => () => {}, onCloud: () => () => {},
-    onFamily: () => () => {},
   };
 });
 

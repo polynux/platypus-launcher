@@ -209,10 +209,10 @@ func (a *App) SetPluginEnabled(id string, enabled bool) error {
 // uninstalled, only disabled.
 func (a *App) UninstallPlugin(id string, removeGames bool) error {
 	if plugins.BundledPluginIDs[id] {
-		return fmt.Errorf("the bundled %s plugin can't be uninstalled, only disabled", id)
+		return apperr.New("plugin.bundled", fmt.Sprintf("the bundled %s plugin can't be uninstalled, only disabled", id), map[string]string{"id": id})
 	}
 	if _, ok := a.plugins.Plugin(id); !ok {
-		return fmt.Errorf("unknown plugin %q", id)
+		return apperr.New("plugin.unknown", fmt.Sprintf("unknown plugin %q", id), map[string]string{"id": id})
 	}
 	// A theme plugin may carry the picked theme: remember it, so the theme
 	// falls back after the folder is gone. Resetting before a failed removal

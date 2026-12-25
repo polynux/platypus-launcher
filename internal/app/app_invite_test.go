@@ -49,9 +49,7 @@ func inviteEnv(t *testing.T) *App {
 	proto := m["protocol"].(map[string]any)
 	proto["versions"] = append(proto["versions"].([]any), "1.24")
 	out, _ := json.Marshal(m)
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), out, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), out, 0o644)
 	if _, err := a.plugins.Discover(); err != nil {
 		t.Fatal(err)
 	}

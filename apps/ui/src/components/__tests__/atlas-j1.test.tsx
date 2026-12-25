@@ -17,7 +17,8 @@ vi.mock('../../lib/theme', async (importOriginal) => {
   };
 });
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getRunnerOptions: () => Effect.succeed([] as never),
     saveGameSettings: () => Effect.succeed(undefined as never),
@@ -25,14 +26,6 @@ vi.mock('../../effect/runtime', () => ({
     getCrashHints: () => Effect.succeed(null),
     getCloudInfo: () => Effect.succeed(null as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { TuneFlyout } from '../TuneFlyout';

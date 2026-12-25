@@ -17,9 +17,7 @@ import (
 func writeFileOf(t *testing.T, dir string, n int) {
 	t.Helper()
 	mustDir(t, dir)
-	if err := os.WriteFile(filepath.Join(dir, "data.bin"), make([]byte, n), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "data.bin"), make([]byte, n), 0o644)
 }
 
 // walkLog wraps relocate.TreeSize and records every walked path.

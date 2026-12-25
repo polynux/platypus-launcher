@@ -50,13 +50,17 @@ func writeExe(t *testing.T, path string, data []byte, exec bool) string {
 	if exec {
 		perm = 0o755
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, data, perm)
+	return path
+}
+
+// mustWrite writes a file, with the folders it needs.
+func mustWrite(t *testing.T, path string, data []byte, perm os.FileMode) {
+	t.Helper()
+	mustDir(t, filepath.Dir(path))
 	if err := os.WriteFile(path, data, perm); err != nil {
 		t.Fatal(err)
 	}
-	return path
 }
 
 var elfBytes = append([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}, []byte("....")...)

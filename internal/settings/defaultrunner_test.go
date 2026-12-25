@@ -8,20 +8,14 @@ import (
 
 func TestDefaultRunnerPersistsAndDefaultsEmpty(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if s.DefaultRunnerID() != "" {
 		t.Fatalf("DefaultRunnerID = %q, want the automatic pick (empty)", s.DefaultRunnerID())
 	}
 	if err := s.SetDefaultRunnerID("steam:Proton 9.0"); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if reopened.DefaultRunnerID() != "steam:Proton 9.0" {
 		t.Fatalf("reopened DefaultRunnerID = %q, want steam:Proton 9.0", reopened.DefaultRunnerID())
 	}
@@ -29,10 +23,7 @@ func TestDefaultRunnerPersistsAndDefaultsEmpty(t *testing.T) {
 	if err := reopened.SetDefaultRunnerID(""); err != nil {
 		t.Fatal(err)
 	}
-	again, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if again.DefaultRunnerID() != "" {
 		t.Fatalf("cleared DefaultRunnerID = %q", again.DefaultRunnerID())
 	}
@@ -47,10 +38,7 @@ func TestOldSettingsFileHasNoDefaultRunner(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, err := OpenWithHome(path, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, path, dir)
 	if s.DefaultRunnerID() != "" {
 		t.Fatalf("DefaultRunnerID = %q, want empty", s.DefaultRunnerID())
 	}

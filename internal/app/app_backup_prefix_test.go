@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -41,9 +40,7 @@ func TestBackupGetsThePrefixWithoutTheStore(t *testing.T) {
 	installTestRunnerPlugin(t, a)
 
 	root := filepath.Join(home, "prefix")
-	if err := os.MkdirAll(filepath.Join(root, "pfx", "drive_c"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(root, "pfx", "drive_c"))
 	g := types.Game{ID: "offlinestore-1", Source: "offlinestore", StoreAppID: "1", Title: "Offline",
 		Settings: types.GameSettings{WinePrefix: root, RunnerID: "no-such-runner"}}
 

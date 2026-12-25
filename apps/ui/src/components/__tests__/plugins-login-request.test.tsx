@@ -4,7 +4,8 @@ import { Effect } from 'effect';
 
 const authBeginCalls: string[] = [];
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     listPlugins: () => Effect.succeed([] as never),
     rescanPlugins: () => Effect.succeed([] as never),
@@ -16,14 +17,6 @@ vi.mock('../../effect/runtime', () => ({
     authComplete: (_id: string, _f: unknown) => Effect.succeed({ loggedIn: true } as never),
     openPluginsFolder: () => Effect.succeed(undefined as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { PluginsView } from '../PluginsView';

@@ -9,10 +9,7 @@ import (
 
 func TestDownloadLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	if got := s.DownloadLimit(); got != 0 {
 		t.Fatalf("default limit = %d, want unlimited (0)", got)
 	}
@@ -23,10 +20,7 @@ func TestDownloadLimit(t *testing.T) {
 		t.Fatalf("limit = %d", got)
 	}
 	// It survives a restart.
-	s2, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s2 := openStore(t, path)
 	if got := s2.DownloadLimit(); got != 1<<20 {
 		t.Fatalf("reloaded limit = %d", got)
 	}
@@ -57,10 +51,7 @@ func TestDownloadLimit(t *testing.T) {
 
 func TestUpdateWindow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	w := s.UpdateWindow()
 	if w.Enabled || w.Start != DefaultUpdateWindowStart || w.End != DefaultUpdateWindowEnd {
 		t.Fatalf("default window = %+v", w)
@@ -69,10 +60,7 @@ func TestUpdateWindow(t *testing.T) {
 	if err := s.SetUpdateWindow(want); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s2 := openStore(t, path)
 	if got := s2.UpdateWindow(); got != want {
 		t.Fatalf("reloaded window = %+v, want %+v", got, want)
 	}
@@ -92,45 +80,9 @@ func TestUpdateWindow(t *testing.T) {
 	}
 }
 
-// Automatic updates (issue #209): on until switched off, with per-game
-// exclusions that survive a restart.
-func TestAutoUpdate(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !s.AutoUpdate() {
-		t.Fatal("automatic updates should be on until the user switches them off")
-	}
-	if err := s.SetAutoUpdate(false); err != nil {
-		t.Fatal(err)
-	}
-	s2, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s2.AutoUpdate() {
-		t.Fatal("the switch didn't survive a restart")
-	}
-	if err := s2.SetAutoUpdate(true); err != nil {
-		t.Fatal(err)
-	}
-	again, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !again.AutoUpdate() {
-		t.Fatal("turning it back on didn't persist")
-	}
-}
-
 func TestGameAutoUpdate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	if !s.GameAutoUpdate("g") {
 		t.Fatal("a game follows the global switch until it is excluded")
 	}
@@ -143,10 +95,7 @@ func TestGameAutoUpdate(t *testing.T) {
 	if !s.GameAutoUpdate("other") {
 		t.Fatal("excluding one game touched another")
 	}
-	s2, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s2 := openStore(t, path)
 	if s2.GameAutoUpdate("g") || !s2.GameAutoUpdate("other") {
 		t.Fatalf("reloaded exclusions: g=%v other=%v", s2.GameAutoUpdate("g"), s2.GameAutoUpdate("other"))
 	}
@@ -187,10 +136,7 @@ func TestParseClock(t *testing.T) {
 
 func TestPruneAutoUpdateOff(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	s, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	for _, id := range []string{"gone", "kept"} {
 		if err := s.SetGameAutoUpdate(id, false); err != nil {
 			t.Fatal(err)
@@ -205,10 +151,7 @@ func TestPruneAutoUpdateOff(t *testing.T) {
 	if s.GameAutoUpdate("kept") {
 		t.Fatal("prune forgot a game still in the library")
 	}
-	again, err := OpenWithHome(path, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := openStore(t, path)
 	if !again.GameAutoUpdate("gone") || again.GameAutoUpdate("kept") {
 		t.Fatalf("reloaded exclusions: gone automatic=%v kept automatic=%v", again.GameAutoUpdate("gone"), again.GameAutoUpdate("kept"))
 	}

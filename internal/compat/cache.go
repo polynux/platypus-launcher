@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"platypus/internal/atomicfile"
 )
 
 // Cache is the on-disk record of what the compat sources answered, in
@@ -140,16 +141,5 @@ func (c *Cache) saveLocked() error {
 		return nil
 	}
 	c.data.Version = 1
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
-		return err
-	}
-	body, err := json.MarshalIndent(c.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := c.path + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, c.path)
+	return atomicfile.WriteCache(c.path, c.data)
 }

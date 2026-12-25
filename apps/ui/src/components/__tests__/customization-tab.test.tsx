@@ -10,9 +10,9 @@ const api = vi.hoisted(() => ({
   resetCustomization: vi.fn(),
   pickImage: vi.fn(),
 }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (api as Record<string, (...x: unknown[]) => unknown>)[k](...a) }),
-  onLibrary: () => () => {},
 }));
 
 import { CustomizationTab } from '../CustomizationTab';

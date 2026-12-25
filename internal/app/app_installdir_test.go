@@ -53,9 +53,7 @@ func TestCheckInstallFolderGuards(t *testing.T) {
 	}
 
 	file := filepath.Join(t.TempDir(), "afile")
-	if err := os.WriteFile(file, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, file, nil, 0o644)
 	link := filepath.Join(t.TempDir(), "sneaky")
 	if err := os.Symlink("/usr/lib", link); err != nil {
 		t.Fatal(err)

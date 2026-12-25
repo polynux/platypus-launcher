@@ -59,10 +59,7 @@ func newRemoveEnv(t *testing.T) *removeEnv {
 func (e *removeEnv) addGame(t *testing.T, title, exeRel string) types.Game {
 	t.Helper()
 	exe := filepath.Join(e.home, exeRel)
-	mustDir(t, filepath.Dir(exe))
-	if err := os.WriteFile(exe, []byte("MZ\x90\x00"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("MZ\x90\x00"), 0o755)
 	g, err := e.a.settings.AddCustomGame(title, exe)
 	if err != nil {
 		t.Fatal(err)
@@ -81,9 +78,7 @@ func (e *removeEnv) setPrefix(t *testing.T, game types.Game, dir string, marker 
 	t.Helper()
 	mustDir(t, dir)
 	if marker {
-		if err := os.WriteFile(filepath.Join(dir, "system.reg"), []byte("REGEDIT4\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, "system.reg"), []byte("REGEDIT4\n"), 0o644)
 	}
 	saved := e.a.settings.GameSettings()[game.ID]
 	if saved == nil {
@@ -154,9 +149,7 @@ func TestRemoveCombinations(t *testing.T) {
 		e := newRemoveEnv(t)
 		game := e.addGame(t, "Gem", filepath.Join("Games", "Gem", "gem.sh"))
 		prefix := e.setPrefix(t, game, filepath.Join(e.home, "prefixes", game.ID), true)
-		if err := os.WriteFile(filepath.Join(prefix, "save.dat"), []byte("saves"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(prefix, "save.dat"), []byte("saves"), 0o644)
 		files := filepath.Dir(game.Executable)
 		return e, game, prefix, files
 	}
@@ -205,9 +198,7 @@ func TestRemoveCombinations(t *testing.T) {
 		outside := filepath.Join(e.home, "outside")
 		mustDir(t, outside)
 		keep := filepath.Join(outside, "keep.dat")
-		if err := os.WriteFile(keep, []byte("keep"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, keep, []byte("keep"), 0o644)
 		if err := os.Symlink(keep, filepath.Join(prefix, "link.dat")); err != nil {
 			t.Fatal(err)
 		}
@@ -246,9 +237,7 @@ func TestRemoveCheckMeasuresTargets(t *testing.T) {
 	e := newRemoveEnv(t)
 	game := e.addGame(t, "Gem", filepath.Join("Games", "Gem", "gem.sh"))
 	prefix := e.setPrefix(t, game, filepath.Join(e.home, "prefixes", game.ID), true)
-	if err := os.WriteFile(filepath.Join(prefix, "save.dat"), []byte("12345678"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(prefix, "save.dat"), []byte("12345678"), 0o644)
 	game, _ = e.refresh(t, game.ID)
 
 	check, err := e.a.CheckRemove(game.ID, both())
@@ -305,9 +294,7 @@ func TestRemoveRefusals(t *testing.T) {
 		"symlink target": {func(t *testing.T, e *removeEnv, game types.Game) (string, string) {
 			real := filepath.Join(e.home, "real")
 			mustDir(t, real)
-			if err := os.WriteFile(filepath.Join(real, "system.reg"), []byte("REGEDIT4\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			mustWrite(t, filepath.Join(real, "system.reg"), []byte("REGEDIT4\n"), 0o644)
 			link := filepath.Join(e.home, "linkprefix")
 			if err := os.Symlink(real, link); err != nil {
 				t.Fatal(err)
@@ -318,9 +305,7 @@ func TestRemoveRefusals(t *testing.T) {
 		"symlinked parent into an XDG dir": {func(t *testing.T, e *removeEnv, game types.Game) (string, string) {
 			docs := filepath.Join(e.home, "Documents")
 			mustDir(t, filepath.Join(docs, "pfx"))
-			if err := os.WriteFile(filepath.Join(docs, "pfx", "system.reg"), []byte("REGEDIT4\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			mustWrite(t, filepath.Join(docs, "pfx", "system.reg"), []byte("REGEDIT4\n"), 0o644)
 			if err := os.Symlink(docs, filepath.Join(e.home, "via")); err != nil {
 				t.Fatal(err)
 			}
@@ -434,11 +419,11 @@ func TestRemoveRefusesARunningGameAndAHeldOne(t *testing.T) {
 	if _, err := e.a.jobs.AddVerify("custom", game.ID, game.StoreAppID, game.Title, filepath.Dir(game.Executable), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.a.CheckRemove(game.ID, both()); apperr.CodeOf(err) != "remove.busy" {
-		t.Fatalf("check err = %v, want remove.busy", err)
+	if _, err := e.a.CheckRemove(game.ID, both()); apperr.CodeOf(err) != "jobs.busy" {
+		t.Fatalf("check err = %v, want jobs.busy", err)
 	}
-	if _, err := e.a.RemoveGame(game.ID, both()); apperr.CodeOf(err) != "remove.busy" {
-		t.Fatalf("remove err = %v, want remove.busy", err)
+	if _, err := e.a.RemoveGame(game.ID, both()); apperr.CodeOf(err) != "jobs.busy" {
+		t.Fatalf("remove err = %v, want jobs.busy", err)
 	}
 	if _, err := os.Stat(game.Executable); err != nil {
 		t.Fatalf("a refused removal touched the game: %v", err)
@@ -618,9 +603,7 @@ func TestXdgUserDirs(t *testing.T) {
 	}
 	cfg := "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/dl\"\n# a comment\nXDG_DOCUMENTS_DIR=/srv/docs\nbogus\n"
 	mustDir(t, filepath.Join(home, ".config"))
-	if err := os.WriteFile(filepath.Join(home, ".config", "user-dirs.dirs"), []byte(cfg), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(home, ".config", "user-dirs.dirs"), []byte(cfg), 0o644)
 	dirs := xdgUserDirs(home)
 	want := map[string]bool{
 		filepath.Join(home, "Desktop"):  true,

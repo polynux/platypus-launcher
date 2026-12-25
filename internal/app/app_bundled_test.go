@@ -37,18 +37,12 @@ func bundledApp(t *testing.T, pluginsDir string) *App {
 func writeBundled(t *testing.T, bundledDir, version string) {
 	t.Helper()
 	dir := filepath.Join(bundledDir, "steam")
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(dir, "bin"))
 	manifest := `{"id":"steam","name":"Steam","version":"` + version + `","manifestVersion":1,` +
 		`"protocol":{"versions":["1.15"]},"store":"steam","gameIdPrefix":"steam_","exec":"bin/run.sh",` +
 		`"capabilities":["library","launch"],"permissions":{"network":[],"read":[],"write":[]}}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "run.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644)
+	mustWrite(t, filepath.Join(dir, "bin", "run.sh"), []byte("#!/bin/sh\n"), 0o755)
 }
 
 func TestCompareVersions(t *testing.T) {
@@ -167,9 +161,7 @@ func TestBundledLeavesUserInstallAlone(t *testing.T) {
 	// The user reinstalls from install.sh with local changes (same version,
 	// different hash): the bundled copy must not overwrite it.
 	userExec := filepath.Join(pluginsDir, "steam", "bin", "run.sh")
-	if err := os.WriteFile(userExec, []byte("#!/bin/sh\necho user\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, userExec, []byte("#!/bin/sh\necho user\n"), 0o755)
 	after, _ := a.plugins.Discover()
 	var userHash string
 	for _, p := range after {
@@ -209,19 +201,13 @@ func TestBundledNeverTouchesADifferentFolder(t *testing.T) {
 	pluginsDir := filepath.Join(t.TempDir(), "plugins")
 	// Something else sits at plugins/steam with another id.
 	other := filepath.Join(pluginsDir, "steam")
-	if err := os.MkdirAll(other, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(other, "plugin.json"), []byte(
+	mustDir(t, other)
+	mustWrite(t, filepath.Join(other, "plugin.json"), []byte(
 		`{"id":"other","name":"Other","version":"9.9.9","manifestVersion":1,`+
 			`"protocol":{"versions":["1.15"]},"store":"other","exec":"bin/run.sh",`+
-			`"capabilities":["library"],"permissions":{"network":[],"read":[],"write":[]}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+			`"capabilities":["library"],"permissions":{"network":[],"read":[],"write":[]}}`), 0o644)
 	sentinel := filepath.Join(other, "sentinel.txt")
-	if err := os.WriteFile(sentinel, []byte("user data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, sentinel, []byte("user data"), 0o644)
 	a := bundledApp(t, pluginsDir)
 	found, _ := a.plugins.Discover()
 	kept := a.ensureBundledSteam(found)

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"platypus/internal/apperr"
 )
 
 // game builds a small install folder under root/from: nested files, an
@@ -223,8 +225,8 @@ func TestAnUnmarkedStagingFolderIsNotDeleted(t *testing.T) {
 	keep := filepath.Join(stage, "keep.txt")
 	must(t, os.WriteFile(keep, []byte("precious"), 0o644))
 	_, err := Move(context.Background(), from, to, Options{SameFS: sameFS(false)})
-	if err == nil {
-		t.Fatal("a move deleted a folder it did not make")
+	if apperr.CodeOf(err) != "move.inTheWay" {
+		t.Fatalf("move over a folder it did not make: %v, want move.inTheWay", err)
 	}
 	if b, err := os.ReadFile(keep); err != nil || string(b) != "precious" {
 		t.Fatalf("the folder was touched: %q %v", b, err)
@@ -343,8 +345,8 @@ func TestALinkedSourceIsRefused(t *testing.T) {
 	must(t, os.Symlink(from, alias))
 	to := filepath.Join(root, "dst", "Game")
 	must(t, os.MkdirAll(filepath.Dir(to), 0o755))
-	if _, err := Move(context.Background(), alias, to, Options{SameFS: sameFS(true)}); err == nil {
-		t.Fatal("a linked source was moved")
+	if _, err := Move(context.Background(), alias, to, Options{SameFS: sameFS(true)}); apperr.CodeOf(err) != "move.isLink" {
+		t.Fatalf("move of a linked source: %v, want move.isLink", err)
 	}
 	if _, err := os.Stat(filepath.Join(from, "game.sh")); err != nil {
 		t.Fatalf("the game was touched: %v", err)
@@ -360,8 +362,8 @@ func TestADestinationThroughALinkIntoTheGameIsRefused(t *testing.T) {
 	alias := filepath.Join(root, "alias")
 	must(t, os.Symlink(filepath.Join(from, "data"), alias))
 	to := filepath.Join(alias, "Copy")
-	if _, err := Move(context.Background(), from, to, Options{SameFS: sameFS(true)}); err == nil {
-		t.Fatal("a move into the game through a link was accepted")
+	if _, err := Move(context.Background(), from, to, Options{SameFS: sameFS(true)}); apperr.CodeOf(err) != "move.insideGame" {
+		t.Fatalf("move into the game through a link: %v, want move.insideGame", err)
 	}
 	if _, err := os.Stat(filepath.Join(from, "game.sh")); err != nil {
 		t.Fatalf("the game was touched: %v", err)
@@ -387,5 +389,8 @@ func TestRefusals(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(from, "game.sh")); err != nil {
 		t.Fatalf("a refused move touched the game: %v", err)
+	}
+	if _, _, err := Check(filepath.Join(root, "gone"), filepath.Join(root, "Game")); apperr.CodeOf(err) != "move.sourceGone" {
+		t.Errorf("a game that is gone: %v, want move.sourceGone", err)
 	}
 }

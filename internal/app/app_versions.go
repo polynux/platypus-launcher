@@ -73,7 +73,10 @@ func (a *App) libraryCopy(game types.Game) (types.Game, error) {
 	}
 	games, err := a.sourceLibrary(game.Source)
 	if err != nil {
-		return types.Game{}, fmt.Errorf("couldn't check %s's library: %w", game.Title, err)
+		if apperr.CodeOf(err) != "" {
+			return types.Game{}, err // it says itself what to do
+		}
+		return types.Game{}, apperr.Wrap("versions.libraryFailed", fmt.Errorf("couldn't check %s's library: %w", game.Title, err), map[string]string{"title": game.Title, "error": err.Error()})
 	}
 	for _, g := range games {
 		if g.ID == game.ID {

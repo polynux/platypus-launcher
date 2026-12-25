@@ -11,9 +11,7 @@ func (s *Store) ChatAlerts(pluginID string) bool {
 
 // SetChatAlerts saves whether the user hears about new messages on a plugin.
 func (s *Store) SetChatAlerts(pluginID string, on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.setSwitch(&s.data.ChatAlerts, pluginID, on)
+	return saveRow(s, &s.data.ChatAlerts, pluginID, on)
 }
 
 // ChatDesktopNotify says whether new chat messages raise a desktop
@@ -27,13 +25,5 @@ func (s *Store) ChatDesktopNotify() bool {
 
 // SetChatDesktopNotify saves the "Desktop notifications for chat" switch.
 func (s *Store) SetChatDesktopNotify(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.ChatDesktopNotify
-	s.data.ChatDesktopNotify = &on
-	if err := s.save(); err != nil {
-		s.data.ChatDesktopNotify = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.ChatDesktopNotify, &on)
 }

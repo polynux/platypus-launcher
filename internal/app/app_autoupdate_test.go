@@ -320,9 +320,7 @@ func TestExclusionsArePrunedOnlyForStoresThatListed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(manifest, append(data, '\n'), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, manifest, append(data, '\n'), 0o644)
 		if _, err := e.a.plugins.Discover(); err != nil {
 			t.Fatal(err)
 		}

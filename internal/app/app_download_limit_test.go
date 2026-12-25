@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -26,9 +25,7 @@ func limitApp(t *testing.T, versions string) *App {
 	installEchoApp(t, pluginsDir)
 	manifest := fmt.Sprintf(`{"id":"echo","name":"Echo","version":"1.0.0","manifestVersion":1,`+
 		`"protocol":{"versions":%s},"store":"echo","exec":"bin/platypus-echo-app"}`, versions)
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644)
 	a := &App{settings: st, optHome: root}
 	a.plugins = plugins.NewManager(plugins.Options{
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: st, Home: root,

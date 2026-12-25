@@ -12,7 +12,8 @@ const state = vi.hoisted(() => ({
   gate: null as null | Promise<void>,
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getLibrary: () => {
       state.library += 1;
@@ -45,20 +46,10 @@ vi.mock('../../effect/runtime', () => ({
     chatConversations: () => Effect.succeed([] as never),
     chatAlerts: () => Effect.succeed({} as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
   onPlaytime: (cb: () => void) => {
     state.onPlaytime = cb;
     return () => {};
   },
-  onNotice: () => () => {},
-  onCloud: () => () => {},
-  onLibraryPartial: () => () => {},
-  onLibrary: () => () => {},
 }));
 
 import { App } from '../../App';

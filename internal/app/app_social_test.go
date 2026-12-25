@@ -77,9 +77,7 @@ func writeEchoManifest(t *testing.T, path string) {
 	}
 	m["exec"] = "bin/platypus-echo-app"
 	out, _ := json.Marshal(m)
-	if err := os.WriteFile(path, out, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, out, 0o644)
 }
 
 // waitSocial polls cond until it holds or the test times out.

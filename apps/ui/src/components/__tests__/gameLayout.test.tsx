@@ -11,7 +11,8 @@ import 'vitest-axe/extend-expect';
 import { Effect } from 'effect';
 
 const layoutState = vi.hoisted(() => ({ layout: null as unknown }));
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   // Calls the page doesn't need here (the settings page's) answer empty.
   LauncherApi: new Proxy({
     getGameDetails: () => Effect.succeed(details as never),
@@ -23,13 +24,6 @@ vi.mock('../../effect/runtime', () => ({
     listPrefixPresets: () => Effect.succeed([]),
     getRunnerOptions: () => Effect.succeed([]),
   } as Record<string, unknown>, { get: (t, k: string) => t[k] ?? (() => Effect.succeed(null)) }),
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 vi.mock('../../lib/compat', async (importOriginal) => {

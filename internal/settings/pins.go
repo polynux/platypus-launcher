@@ -41,37 +41,11 @@ func (s *Store) SetPin(gameID string, pin types.VersionPin) error {
 	if pin.ID == "" || len(pin.ID) > maxPinID {
 		return fmt.Errorf("a pin needs an id of at most %d characters", maxPinID)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.data.Pins == nil {
-		s.data.Pins = map[string]types.VersionPin{}
-	}
-	prev, had := s.data.Pins[gameID]
-	s.data.Pins[gameID] = pin
-	if err := s.save(); err != nil {
-		if had {
-			s.data.Pins[gameID] = prev
-		} else {
-			delete(s.data.Pins, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.Pins, gameID, pin)
 }
 
 // ClearPin returns a game to following the latest version. Clearing a pin that
 // isn't there is not an error.
 func (s *Store) ClearPin(gameID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.Pins[gameID]
-	if !had {
-		return nil
-	}
-	delete(s.data.Pins, gameID)
-	if err := s.save(); err != nil {
-		s.data.Pins[gameID] = prev
-		return err
-	}
-	return nil
+	return forgetRow(s, &s.data.Pins, gameID)
 }

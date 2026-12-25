@@ -8,13 +8,11 @@ import type { FamilyMember, SocialFriend, SocialView, StorePlugin } from '../../
 
 const api = vi.hoisted(() => ({ getFamilyMembers: vi.fn() }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getFamilyMembers: (source: string) => Effect.promise(() => api.getFamilyMembers(source)),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
 }));
 
 const friend = (id: string, name: string, state: SocialFriend['state'], game?: SocialFriend['game'], lastSeen?: number): SocialFriend =>

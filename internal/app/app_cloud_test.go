@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
@@ -71,18 +70,14 @@ func cloudApp(t *testing.T, protocols []plugins.Version, env map[string]string) 
 	}
 	pluginsDir := filepath.Join(root, "plugins")
 	installEchoApp(t, pluginsDir)
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(echoCloudManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(echoCloudManifest), 0o644)
 	// Echo Tiny is installed and echo is logged in: the library names its folder,
 	// and cloud saves are read from there.
 	installed := filepath.Join(root, "Games", "tiny")
 	mustDir(t, installed)
 	state := fmt.Sprintf(`{"loggedIn":true,"installed":{"tiny":%q}}`, installed)
 	mustDir(t, filepath.Join(root, "data", "echo"))
-	if err := os.WriteFile(filepath.Join(root, "data", "echo", "state.json"), []byte(state), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(root, "data", "echo", "state.json"), []byte(state), 0o644)
 	a := &App{settings: trust, ctx: context.Background(), optHome: home}
 	a.plugins = plugins.NewManager(plugins.Options{
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: trust,

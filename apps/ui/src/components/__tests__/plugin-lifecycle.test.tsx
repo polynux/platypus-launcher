@@ -17,7 +17,8 @@ let installAnswer: unknown = { id: 'zippy', version: '1.0.0' };
 const notifyCalls: Array<{ msg: string; kind?: 'ok' | 'err' | 'busy' }> = [];
 let listed: StorePlugin[] = [];
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     authStatus: () => Effect.succeed({ loggedIn: false } as never),
     listPlugins: () => Effect.succeed(listed as never),
@@ -48,14 +49,6 @@ vi.mock('../../effect/runtime', () => ({
     choosePluginInstallFolder: () => Effect.succeed('' as never),
     logout: () => Effect.succeed({ loggedIn: false } as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { PluginsView } from '../PluginsView';
@@ -221,6 +214,7 @@ describe('plugin lifecycle', () => {
   it('dropping a zip installs it through the shell path bridge', async () => {
     const platypus = (window as unknown as { platypus?: unknown }).platypus;
     (window as unknown as { platypus?: object }).platypus = {
+      on: () => () => {},
       pathForFile: (f: File) => (f.name.endsWith('.zip') ? '/tmp/p.zip' : '/tmp/n.txt'),
     };
     try {
@@ -240,6 +234,7 @@ describe('plugin lifecycle', () => {
 
   it('dropping a non-zip toasts instead of installing', async () => {
     (window as unknown as { platypus?: object }).platypus = {
+      on: () => () => {},
       pathForFile: () => '/tmp/n.txt',
     };
     try {

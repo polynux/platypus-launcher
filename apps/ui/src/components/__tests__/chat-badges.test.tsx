@@ -6,13 +6,11 @@ import { FriendsModal } from '../FriendsModal';
 import { FriendsSummary } from '../FriendsSummary';
 import type { SocialFriend, SocialView, StorePlugin } from '../../types';
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getFamilyMembers: () => Effect.succeed([] as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
 }));
 
 const ana: SocialFriend = { id: '1', name: 'Ana Ruiz', state: 'online' };

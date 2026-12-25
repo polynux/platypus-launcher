@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"platypus/internal/apperr"
+	"platypus/internal/atomicfile"
 	"platypus/internal/datadir"
 	"platypus/internal/types"
 )
@@ -287,15 +287,7 @@ func (s *Store) SetCancelCleanupDays(days int) error {
 			fmt.Sprintf("keep canceled downloads between 0 and %d days, got %d", MaxCancelCleanupDays, days),
 			map[string]string{"max": strconv.Itoa(MaxCancelCleanupDays), "days": strconv.Itoa(days)})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.CancelCleanupDays
-	s.data.CancelCleanupDays = &days
-	if err := s.save(); err != nil {
-		s.data.CancelCleanupDays = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.CancelCleanupDays, &days)
 }
 
 // GameSettings returns every saved per-game settings object, keyed by game ID.
@@ -314,22 +306,7 @@ func (s *Store) SetGameSettings(gameID string, settings map[string]any) error {
 	if gameID == "" {
 		return errors.New("game id is empty")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.data.Games == nil {
-		s.data.Games = map[string]map[string]any{}
-	}
-	prev, had := s.data.Games[gameID]
-	s.data.Games[gameID] = settings
-	if err := s.save(); err != nil {
-		if had {
-			s.data.Games[gameID] = prev
-		} else {
-			delete(s.data.Games, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.Games, gameID, settings)
 }
 
 // CustomGames returns the games added by hand, oldest first.
@@ -451,9 +428,8 @@ func (s *Store) RemoveCustomGame(id string) error {
 	defer s.mu.Unlock()
 	for i, g := range s.data.CustomGames {
 		if g.ID == id {
-			prev := s.data.CustomGames
-			s.data.CustomGames = slices.Concat(prev[:i], prev[i+1:]) // prev stays whole for the rollback
-			rows := []func(){
+			return s.saveOr(
+				set(&s.data.CustomGames, slices.Concat(s.data.CustomGames[:i], s.data.CustomGames[i+1:])),
 				dropRow(s.data.Games, id),
 				dropRow(s.data.CompatAppIDs, id),
 				dropRow(s.data.InfoSources, id),
@@ -465,29 +441,10 @@ func (s *Store) RemoveCustomGame(id string) error {
 				dropRow(s.data.GameNotes, id),
 				dropRow(s.data.GameSaveBackup, id),
 				dropRow(s.data.GameSavePaths, id),
-			}
-			if err := s.save(); err != nil {
-				s.data.CustomGames = prev
-				for _, putBack := range rows {
-					putBack()
-				}
-				return err
-			}
-			return nil
+			)
 		}
 	}
 	return apperr.New("sideload.unknown", fmt.Sprintf("unknown game %q", id), map[string]string{"id": id})
-}
-
-// dropRow removes id from a per-game map and returns how to put it back.
-func dropRow[V any](m map[string]V, id string) (putBack func()) {
-	prev, had := m[id]
-	delete(m, id)
-	return func() {
-		if had {
-			m[id] = prev
-		}
-	}
 }
 
 // SetCustomGameYear saves a hand-added game's release year (0 clears it:
@@ -500,13 +457,7 @@ func (s *Store) SetCustomGameYear(id string, year int) error {
 	defer s.mu.Unlock()
 	for i, g := range s.data.CustomGames {
 		if g.ID == id {
-			prev := s.data.CustomGames[i].ReleaseYear
-			s.data.CustomGames[i].ReleaseYear = year
-			if err := s.save(); err != nil {
-				s.data.CustomGames[i].ReleaseYear = prev
-				return err
-			}
-			return nil
+			return s.saveOr(set(&s.data.CustomGames[i].ReleaseYear, year))
 		}
 	}
 	return apperr.New("sideload.unknown", fmt.Sprintf("unknown game %q", id), map[string]string{"id": id})
@@ -522,22 +473,7 @@ func (s *Store) PluginState(id string) (PluginState, bool) {
 }
 
 func (s *Store) SetPluginState(id string, t PluginState) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.data.Plugins == nil {
-		s.data.Plugins = map[string]PluginState{}
-	}
-	prev, had := s.data.Plugins[id]
-	s.data.Plugins[id] = t
-	if err := s.save(); err != nil {
-		if had {
-			s.data.Plugins[id] = prev
-		} else {
-			delete(s.data.Plugins, id)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.Plugins, id, t)
 }
 
 // ForgetPlugin drops every per-plugin record for id: the approval and enabled
@@ -551,66 +487,27 @@ func (s *Store) ForgetPlugin(id string, removeGames bool) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prevPlugins := maps.Clone(s.data.Plugins)
-	prevSettings := maps.Clone(s.data.PluginSettings)
-	prevGameSettings := maps.Clone(s.data.PluginGameSettings)
-	prevChat := maps.Clone(s.data.ChatAlerts)
-	prevSocial := maps.Clone(s.data.SocialPlugins)
-	prevPlaying := maps.Clone(s.data.SocialPlaying)
-	prevCloud := maps.Clone(s.data.CloudPlugins)
-	delete(s.data.Plugins, id)
-	delete(s.data.PluginSettings, id)
-	delete(s.data.ChatAlerts, id)
-	delete(s.data.SocialPlugins, id)
-	delete(s.data.SocialPlaying, id)
-	delete(s.data.CloudPlugins, id)
+	undo := []func(){
+		dropRow(s.data.Plugins, id),
+		dropRow(s.data.PluginSettings, id),
+		dropRow(s.data.ChatAlerts, id),
+		dropRow(s.data.SocialPlugins, id),
+		dropRow(s.data.SocialPlaying, id),
+		dropRow(s.data.CloudPlugins, id),
+	}
 	if removeGames {
 		for gid, v := range s.data.PluginGameSettings {
 			if v.Source == id {
-				delete(s.data.PluginGameSettings, gid)
+				undo = append(undo, dropRow(s.data.PluginGameSettings, gid))
 			}
 		}
 	}
-	if err := s.save(); err != nil {
-		s.data.Plugins = prevPlugins
-		s.data.PluginSettings = prevSettings
-		s.data.PluginGameSettings = prevGameSettings
-		s.data.ChatAlerts = prevChat
-		s.data.SocialPlugins = prevSocial
-		s.data.SocialPlaying = prevPlaying
-		s.data.CloudPlugins = prevCloud
-		return err
-	}
-	return nil
+	return s.saveOr(undo...)
 }
 
 // save writes the file atomically (temp file + rename), so a crash mid-write
 // never leaves a truncated settings file. Callers hold s.mu.
 func (s *Store) save() error {
 	s.data.Version = fileVersion
-	data, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".settings-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), s.path)
+	return atomicfile.WriteJSON(s.path, s.data)
 }

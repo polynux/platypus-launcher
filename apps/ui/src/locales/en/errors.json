@@ -124,7 +124,15 @@
     "freeSpaceCheck": "The free space couldn't be checked: {{error}}",
     "pluginCrashed": "The store's plugin crashed {{count}} times.",
     "pluginStopped": "The store's plugin was stopped before this finished. Check it in Plugins, then try again.",
-    "unsaved": "The download queue couldn't be saved, so it may be lost when Platypus closes: {{error}}"
+    "unsaved": "The download queue couldn't be saved, so it may be lost when Platypus closes: {{error}}",
+    "busy": "{{title}} already has a job in Downloads; wait for it or cancel it first.",
+    "unknown": "That job is no longer in Downloads.",
+    "cleaning": "{{title}} is being cleaned up; try again in a moment.",
+    "noData": "{{title}}: there is no downloaded data to delete.",
+    "notCanceled": "Cancel the download of {{title}} before deleting its data.",
+    "discardStopped": "{{name}} stopped while deleting the data.",
+    "leftover": "The {{plugin}} plugin can't delete a partial download. Files may remain in {{path}}.",
+    "discardFailed": "The downloaded data couldn't be deleted: {{error}}"
   },
   "lutris": {
     "slug": {
@@ -136,10 +144,18 @@
     "exists": "{{path}} already exists; choose another folder.",
     "insideGame": "{{path}} is inside the game's folder.",
     "noSpace": "Not enough space in {{dir}}: the game needs {{need}}, {{free}} is free.",
-    "notFolder": "{{path}} is not a folder.",
+    "notFolder": "There is no folder at {{path}}.",
     "notInLibrary": "{{title}} is not in {{plugin}}'s library.",
     "stopping": "The earlier move of this game is still stopping; try again in a moment.",
-    "unknownLocation": "{{title}} is installed, but Platypus doesn't know which folder holds its files."
+    "unknownLocation": "{{title}} is installed, but Platypus doesn't know which folder holds its files.",
+    "measureFailed": "The game's size couldn't be measured: {{error}}",
+    "notRecorded": "The move to {{path}} couldn't be saved: {{error}}",
+    "leftover": "The game moved, but the old folder {{path}} couldn't be removed.",
+    "isLink": "{{path}} is a link, not the game's folder; move the folder it points to by hand.",
+    "sourceGone": "There is no game folder at {{path}}.",
+    "inTheWay": "{{path}} is in the way and wasn't made by a move; remove it, then try again.",
+    "mismatch": "{{path}} doesn't match the move that was interrupted; both folders were left as they are.",
+    "failed": "The move failed: {{error}}"
   },
   "plugin": {
     "approvalDeclined": "Approval for {{name}} was declined.",
@@ -153,7 +169,15 @@
     "unknown": "Unknown plugin {{id}}.",
     "allowRoot": "Platypus can't allow the whole filesystem.",
     "allowHome": "Platypus can't allow your whole home folder; pick the game's folder.",
-    "allowSystemFolder": "Platypus can't launch games from system folders like {{path}}."
+    "allowSystemFolder": "Platypus can't launch games from system folders like {{path}}.",
+    "zip": {
+      "refused": "This zip can't be installed as a plugin: {{error}}",
+      "bundled": "The {{id}} plugin comes with Platypus and can't be replaced from a zip."
+    },
+    "invalid": "The plugin {{id}} is invalid: {{error}}",
+    "incompatible": "The plugin {{id}} can't run on this version of Platypus: {{error}}",
+    "changed": "The plugin {{id}} changed since you approved it; approve it again.",
+    "bundled": "The {{id}} plugin comes with Platypus: it can be disabled, not uninstalled."
   },
   "prefix": {
     "reset": {
@@ -178,7 +202,6 @@
     "unsupported": "{{name}} doesn't redeem codes."
   },
   "remove": {
-    "busy": "{{title}} already has a {{kind}} queued.",
     "escaped": "Refusing to delete {{path}}: it resolves outside itself.",
     "gamesFolder": "Refusing to delete {{path}}: it holds Platypus's {{folder}}.",
     "home": "Refusing to delete your home folder or one above it ({{path}}).",
@@ -194,7 +217,10 @@
     "symlink": "Refusing to delete {{path}}: it is a symlink.",
     "system": "Refusing to delete system folder {{path}}.",
     "unreadable": "Refusing to delete {{path}}: it can't be read.",
-    "userDir": "Refusing to delete {{path}}: it overlaps your {{folder}} folder."
+    "userDir": "Refusing to delete {{path}}: it overlaps your {{folder}} folder.",
+    "deleteFailed": "{{path}} couldn't be deleted: {{error}}",
+    "stillListed": "{{title}}'s files are deleted, but it couldn't be taken out of the library: {{error}}",
+    "leftover": "Still on disk: {{paths}}"
   },
   "settings": {
     "clock": {
@@ -225,7 +251,8 @@
       "invalid": "Language must be empty (System) or a BCP 47 tag like fr, got {{lang}}."
     },
     "workdir": {
-      "notFolder": "{{path}} is a file, not a folder."
+      "notFolder": "{{path}} is a file, not a folder.",
+      "invalid": "The working folder {{path}} must be a folder that exists, written in full."
     },
     "gameTone": {
       "invalid": "Game colour must be off, accent, whole or empty, got {{tone}}."
@@ -265,6 +292,13 @@
     },
     "colorScheme": {
       "invalid": "Colour scheme must be dark, light, black or empty, got {{scheme}}."
+    },
+    "notes": {
+      "tooLong": "The notes are too long to save; shorten them.",
+      "badCharacter": "The notes hold a character that can't be saved."
+    },
+    "prefix": {
+      "invalid": "The Wine prefix {{path}} must be a folder path written in full."
     }
   },
   "sideload": {
@@ -310,7 +344,8 @@
     "needsLogin": "Log in to the store first: it can't list the terms of {{title}} until you do.",
     "noJobTerms": "This download isn't waiting for a licence any more.",
     "unshowable": "The store sent a licence that Platypus can't show.",
-    "unreadable": "Couldn't read the terms of {{title}} from the store; retry."
+    "unreadable": "Couldn't read the terms of {{title}} from the store; retry.",
+    "refused": "The store didn't record that you accepted the terms of {{title}}: {{error}}"
   },
   "verify": {
     "gameUnsupported": "{{name}} can't verify {{title}}.",
@@ -336,7 +371,8 @@
       "invalid": "That version id is not valid.",
       "missing": "Pick a channel, a build, or type what the store asks for."
     },
-    "unsupported": "{{name}} doesn't offer version selection."
+    "unsupported": "{{name}} doesn't offer version selection.",
+    "libraryFailed": "The library holding {{title}} couldn't be read: {{error}}"
   },
   "savebackup": {
     "listFailed": "The save list couldn't be updated: {{error}}",
@@ -385,5 +421,38 @@
     "cloudOffline": "cloud saves not checked: offline",
     "cloudSkipped": "cloud saves not synced",
     "cloudChoice": "Waiting for your choice about {{title}}'s cloud saves"
+  },
+  "customize": {
+    "title": {
+      "tooLong": "A title is at most {{max}} characters.",
+      "badCharacter": "The title holds a character that can't be shown."
+    },
+    "image": {
+      "unreadable": "The image couldn't be read: {{error}}",
+      "notFile": "Choose an image file.",
+      "empty": "The image file is empty.",
+      "badType": "That is not a PNG, JPEG, GIF or WebP image.",
+      "damaged": "The image is damaged.",
+      "tooBig": "The image is over {{max}} MB.",
+      "tooLarge": "The image is {{width}} × {{height}}; the limit is {{max}} pixels on a side."
+    }
+  },
+  "collections": {
+    "full": "A library keeps at most {{max}} collections.",
+    "inUse": "The smart collection “{{smart}}” uses “{{name}}”; change its filter first.",
+    "unknown": "That collection no longer exists.",
+    "name": {
+      "missing": "The collection needs a name.",
+      "tooLong": "A collection name is at most {{max}} characters.",
+      "badCharacter": "The name holds a character that can't be shown."
+    },
+    "years": "The first year must come before the last one."
+  },
+  "folder": {
+    "notClean": "{{path}} isn't a valid folder path.",
+    "root": "Platypus can't use the filesystem root.",
+    "system": "Platypus can't use {{path}}: it's a system folder.",
+    "home": "Platypus can't use {{path}}: it's your home folder or one above it.",
+    "games": "Platypus can't use {{path}} itself: pick a folder inside it."
   }
 }

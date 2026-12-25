@@ -31,13 +31,5 @@ func (s *Store) SetColorScheme(scheme string) error {
 		return apperr.New("settings.colorScheme.invalid", fmt.Sprintf("colour scheme must be %q, %q, %q or empty, got %q", ColorSchemeDark, ColorSchemeLight, ColorSchemeBlack, scheme),
 			map[string]string{"scheme": scheme})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.ColorScheme
-	s.data.ColorScheme = scheme
-	if err := s.save(); err != nil {
-		s.data.ColorScheme = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.ColorScheme, scheme)
 }

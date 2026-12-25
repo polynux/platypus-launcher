@@ -89,17 +89,7 @@ func (s *Store) SavePrefixPreset(p types.PrefixPreset) (types.PrefixPreset, erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.data.PrefixPresets == nil {
-		s.data.PrefixPresets = map[string]types.PrefixPreset{}
-	}
-	prev, had := s.data.PrefixPresets[p.ID]
-	s.data.PrefixPresets[p.ID] = p
-	if err := s.save(); err != nil {
-		if had {
-			s.data.PrefixPresets[p.ID] = prev
-		} else {
-			delete(s.data.PrefixPresets, p.ID)
-		}
+	if err := s.saveOr(setRow(&s.data.PrefixPresets, p.ID, p)); err != nil {
 		return types.PrefixPreset{}, err
 	}
 	return p, nil
@@ -115,16 +105,10 @@ func (s *Store) DeletePrefixPreset(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, had := s.data.PrefixPresets[id]
-	if !had {
+	if _, had := s.data.PrefixPresets[id]; !had {
 		return apperr.New("settings.preset.notFound",
 			fmt.Sprintf("unknown preset %q", id),
 			map[string]string{"id": id})
 	}
-	delete(s.data.PrefixPresets, id)
-	if err := s.save(); err != nil {
-		s.data.PrefixPresets[id] = prev
-		return err
-	}
-	return nil
+	return s.saveOr(dropRow(s.data.PrefixPresets, id))
 }

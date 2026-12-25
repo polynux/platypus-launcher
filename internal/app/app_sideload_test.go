@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -34,12 +33,7 @@ func TestPickGameExecutableUsesPicker(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	exe := filepath.Join(home, "Games", "game", "game.exe")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("#!/bin/sh\n"), 0o755)
 
 	h := &fakePickerHost{fileRet: exe}
 	a := &App{host: h, settings: nil}
@@ -95,9 +89,7 @@ func TestSaveGameSettingsValidatesWorkingDir(t *testing.T) {
 	id := "g1"
 	work := t.TempDir()
 	file := filepath.Join(t.TempDir(), "f.exe")
-	if err := os.WriteFile(file, []byte("x"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, file, []byte("x"), 0o755)
 	for _, tc := range []struct {
 		name string
 		dir  string
@@ -120,9 +112,7 @@ func TestSaveGameSettingsValidatesWinePrefix(t *testing.T) {
 	a := sideloadApp(t)
 	id := "g1"
 	file := filepath.Join(t.TempDir(), "f.exe")
-	if err := os.WriteFile(file, []byte("x"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, file, []byte("x"), 0o755)
 	for _, tc := range []struct {
 		name   string
 		prefix string
@@ -146,9 +136,7 @@ func TestSaveGameSettingsCleansPaths(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	work := filepath.Join(home, "work")
-	if err := os.MkdirAll(work, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, work)
 	a := sideloadApp(t)
 	a.optHome = home
 	id := "g1"
@@ -169,9 +157,7 @@ func TestSaveGameSettingsCleansPaths(t *testing.T) {
 
 	// Unclean absolute paths are Cleaned too.
 	messy := work + string(filepath.Separator) + "." + string(filepath.Separator) + "sub" + string(filepath.Separator)
-	if err := os.MkdirAll(filepath.Join(work, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(work, "sub"))
 	if err := a.SaveGameSettings(id, map[string]any{"working_dir": messy}); err != nil {
 		t.Fatalf("unclean working_dir: %v", err)
 	}
@@ -205,12 +191,8 @@ func TestCustomGameLaunchHonoursWorkingDirAndPrefix(t *testing.T) {
 	home := t.TempDir()
 	// A runner the scan finds, so prepareLaunch can resolve "auto".
 	fakeProton := filepath.Join(home, ".local/share/Steam/compatibilitytools.d", "FakeTest")
-	if err := os.MkdirAll(fakeProton, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fakeProton, "proton"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, fakeProton)
+	mustWrite(t, filepath.Join(fakeProton, "proton"), []byte("#!/bin/sh\n"), 0o755)
 
 	root := t.TempDir()
 	st, err := settings.OpenWithHome(filepath.Join(root, "settings.json"), home)
@@ -218,17 +200,11 @@ func TestCustomGameLaunchHonoursWorkingDirAndPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	gameDir := filepath.Join(root, "game")
-	if err := os.MkdirAll(gameDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, gameDir)
 	exe := filepath.Join(gameDir, "game.exe")
-	if err := os.WriteFile(exe, []byte("MZ\x90\x00"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("MZ\x90\x00"), 0o755)
 	work := filepath.Join(root, "work")
-	if err := os.MkdirAll(work, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, work)
 	prefix := filepath.Join(root, "prefixes", "mine")
 	cg, err := st.AddCustomGame("Mine", exe)
 	if err != nil {

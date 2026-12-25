@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
   listPlugins: vi.fn(),
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     redeemCode: (source: string, code: string) => mocks.redeemCode(source, code),
     authStatus: () => mocks.authStatus(),
@@ -18,14 +19,6 @@ vi.mock('../../effect/runtime', () => ({
     rescanPlugins: () => Effect.succeed([] as never),
     openPluginsFolder: () => Effect.succeed(undefined as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
-  onAuth: () => () => {},
 }));
 
 import { RedeemDialog } from '../RedeemDialog';

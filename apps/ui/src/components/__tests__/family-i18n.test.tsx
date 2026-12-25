@@ -9,7 +9,8 @@ import type { FamilyMember, FamilyWarning, Game, StorePlugin } from '../../types
 const api = vi.hoisted(() => ({ getFamilyMembers: vi.fn() }));
 const hooks = vi.hoisted(() => ({ onFamily: null as null | ((w: FamilyWarning) => void) }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getFamilyMembers: (source: string) => Effect.promise(() => api.getFamilyMembers(source)),
   },
@@ -17,9 +18,6 @@ vi.mock('../../effect/runtime', () => ({
     hooks.onFamily = fn;
     return () => {};
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
 }));
 
 const plugin = { id: 'echo', name: 'Echo', status: 'ready', capabilities: ['family'], declared: ['family'] } as unknown as StorePlugin;

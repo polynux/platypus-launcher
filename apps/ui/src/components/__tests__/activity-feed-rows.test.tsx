@@ -20,7 +20,8 @@ const details = {
   release_date: '', hero_url: '', achievements: null,
 };
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getGameDetails: () => Effect.succeed(details as never),
     getCrashHints: () => Effect.succeed(null),
@@ -35,16 +36,6 @@ vi.mock('../../effect/runtime', () => ({
     setPreferredCopy: () => Effect.succeed(undefined as never),
     listActivity: () => Effect.succeed([] as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onCloud: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onChat: () => () => {},
-  onPlaytime: () => () => {}, onNotice: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 vi.mock('../../lib/compat', async (importOriginal) => {

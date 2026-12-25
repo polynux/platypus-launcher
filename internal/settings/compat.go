@@ -21,15 +21,7 @@ func (s *Store) RatingsOnline() bool {
 
 // SetRatingsOnline saves the "Fetch ratings online" switch.
 func (s *Store) SetRatingsOnline(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.FetchRatings
-	s.data.FetchRatings = &on
-	if err := s.save(); err != nil {
-		s.data.FetchRatings = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.FetchRatings, &on)
 }
 
 // ProtectionOnline says whether Platypus may fetch protection facts
@@ -43,15 +35,7 @@ func (s *Store) ProtectionOnline() bool {
 
 // SetProtectionOnline saves the "Fetch protection data online" switch.
 func (s *Store) SetProtectionOnline(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.FetchProtection
-	s.data.FetchProtection = &on
-	if err := s.save(); err != nil {
-		s.data.FetchProtection = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.FetchProtection, &on)
 }
 
 // ArtworkOnline says whether Platypus may look cover and banner art up
@@ -66,15 +50,7 @@ func (s *Store) ArtworkOnline() bool {
 
 // SetArtworkOnline saves the "Find artwork online" switch.
 func (s *Store) SetArtworkOnline(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.FindArtwork
-	s.data.FindArtwork = &on
-	if err := s.save(); err != nil {
-		s.data.FindArtwork = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.FindArtwork, &on)
 }
 
 // GameInfoOnline says whether Platypus may look a sideloaded game's
@@ -89,15 +65,7 @@ func (s *Store) GameInfoOnline() bool {
 
 // SetGameInfoOnline saves the "Find game info online" switch.
 func (s *Store) SetGameInfoOnline(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.FindGameInfo
-	s.data.FindGameInfo = &on
-	if err := s.save(); err != nil {
-		s.data.FindGameInfo = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.FindGameInfo, &on)
 }
 
 // InfoSource is the online info link of a sideloaded game (issue #38):
@@ -125,29 +93,10 @@ func (s *Store) SetInfoSource(gameID, source, id string) error {
 	default:
 		return apperr.New("info.source.invalid", "an info source is gog or lutris", nil)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.InfoSources[gameID]
 	if link == "" {
-		delete(s.data.InfoSources, gameID)
-	} else {
-		if s.data.InfoSources == nil {
-			s.data.InfoSources = map[string]string{}
-		}
-		s.data.InfoSources[gameID] = link
+		return forgetRow(s, &s.data.InfoSources, gameID)
 	}
-	if err := s.save(); err != nil {
-		if had {
-			if s.data.InfoSources == nil {
-				s.data.InfoSources = map[string]string{}
-			}
-			s.data.InfoSources[gameID] = prev
-		} else {
-			delete(s.data.InfoSources, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.InfoSources, gameID, link)
 }
 
 // CompatAppID is the Steam AppID the user set for a game's ratings, "" when
@@ -167,24 +116,8 @@ func (s *Store) SetCompatAppID(gameID, appID string) error {
 			return errBadAppID()
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev, had := s.data.CompatAppIDs[gameID]
 	if appID == "" {
-		delete(s.data.CompatAppIDs, gameID)
-	} else {
-		if s.data.CompatAppIDs == nil {
-			s.data.CompatAppIDs = map[string]string{}
-		}
-		s.data.CompatAppIDs[gameID] = appID
+		return forgetRow(s, &s.data.CompatAppIDs, gameID)
 	}
-	if err := s.save(); err != nil {
-		if had {
-			s.data.CompatAppIDs[gameID] = prev
-		} else {
-			delete(s.data.CompatAppIDs, gameID)
-		}
-		return err
-	}
-	return nil
+	return saveRow(s, &s.data.CompatAppIDs, gameID, appID)
 }

@@ -40,7 +40,8 @@ const api = vi.hoisted(() => ({
 
 const cloudHandlers = vi.hoisted(() => ({ current: new Set<(e: unknown) => void>() }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy(api, {
     get: (t, k: string) => (...args: unknown[]) => Effect.tryPromise({
       try: async () => (t as Record<string, (...a: unknown[]) => unknown>)[k](...args),
@@ -51,16 +52,6 @@ vi.mock('../../effect/runtime', () => ({
     cloudHandlers.current.add(cb);
     return () => { cloudHandlers.current.delete(cb); };
   },
-  onAuth: () => () => {},
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onSocial: () => () => {},
-  onFamily: () => () => {},
-  onLibrary: () => () => {},
-  onLibraryPartial: () => () => {},
-  onPlaytime: () => () => {},
-  onDiskUsage: () => () => {},
 }));
 
 import { VerifyDialog } from '../VerifyDialog';
@@ -348,7 +339,7 @@ describe('converted dialogs share the header and footer (F3)', () => {
 
   it('offline cloud prompt renders Cancel before Launch anyway', async () => {
     const g = game();
-    renderDialog(<CloudSavesHost games={[g]} onNotify={noop} onLog={noop} />);
+    renderDialog(<CloudSavesHost games={[g]} onNotify={noop} onLog={noop} onLaunch={noop} />);
     act(() => { cloudHandlers.current.forEach((cb) => cb({ game_id: g.id, kind: 'prompt', prompt: 'offline', message: 'The store is not reachable' })); });
     const dialog = await screen.findByRole('dialog', { name: 'Cloud saves not synced' });
     expectSharedChrome(dialog);
@@ -360,7 +351,7 @@ describe('converted dialogs share the header and footer (F3)', () => {
 
   it('client-running cloud prompt renders Cancel, sync-less launch, then client launch', async () => {
     const g = game();
-    renderDialog(<CloudSavesHost games={[g]} onNotify={noop} onLog={noop} />);
+    renderDialog(<CloudSavesHost games={[g]} onNotify={noop} onLog={noop} onLaunch={noop} />);
     act(() => { cloudHandlers.current.forEach((cb) => cb({ game_id: g.id, kind: 'prompt', prompt: 'client-running', message: 'Steam is running.', client: 'Steam' })); });
     const dialog = await screen.findByRole('dialog', { name: 'Store client running' });
     expectSharedChrome(dialog);
@@ -368,7 +359,7 @@ describe('converted dialogs share the header and footer (F3)', () => {
   });
 
   it('decision cloud prompt for a missing game renders a Close foot', async () => {
-    renderDialog(<CloudSavesHost games={[]} onNotify={noop} onLog={noop} />);
+    renderDialog(<CloudSavesHost games={[]} onNotify={noop} onLog={noop} onLaunch={noop} />);
     act(() => { cloudHandlers.current.forEach((cb) => cb({ game_id: 'missing', title: 'Echo Tiny', kind: 'prompt', prompt: 'offline', message: 'The store is not reachable' })); });
     const dialog = await screen.findByRole('dialog', { name: 'Cloud saves need a decision' });
     expectSharedChrome(dialog);

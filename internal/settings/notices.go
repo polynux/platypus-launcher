@@ -11,13 +11,5 @@ func (s *Store) ClientNotices() bool {
 
 // SetClientNotices saves the "Store client notices" switch.
 func (s *Store) SetClientNotices(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.ClientNotices
-	s.data.ClientNotices = &on
-	if err := s.save(); err != nil {
-		s.data.ClientNotices = prev
-		return err
-	}
-	return nil
+	return saveField(s, &s.data.ClientNotices, &on)
 }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"platypus/internal/apperr"
+	"platypus/internal/atomicfile"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/platform"
 	"platypus/internal/plugins"
@@ -71,15 +72,17 @@ const (
 	StateCanceled = "canceled"
 )
 
-// KindNoun names a job kind with its article, for messages like "already has
-// an update queued".
-func KindNoun(kind string) string {
-	switch kind {
-	case KindInstall, KindUpdate, KindUninstall:
-		return "an " + kind
-	default:
-		return "a " + kind
-	}
+// Downloads says whether a job of this kind leaves a partial download behind
+// when it is canceled, so whether discarding it deletes anything.
+func Downloads(kind string) bool { return kind == KindInstall || kind == KindUpdate }
+
+// Busy is the refusal of a second job for a game that already has one.
+func Busy(title, kind string) error {
+	return apperr.New("jobs.busy", fmt.Sprintf("%s already has a job queued (%s)", title, kind), map[string]string{"title": title})
+}
+
+func unknownJob(id string) error {
+	return apperr.New("jobs.unknown", "no job "+id, nil)
 }
 
 // Backend talks to the plugin that owns a job.
@@ -735,7 +738,7 @@ func (q *Queue) enqueue(j *types.Job) (types.Job, error) {
 	defer q.mu.Unlock()
 	for _, o := range q.jobs {
 		if o.GameID == j.GameID && holdsGame(o) {
-			return types.Job{}, fmt.Errorf("%s already has %s queued", j.Title, KindNoun(o.Kind))
+			return types.Job{}, Busy(j.Title, o.Kind)
 		}
 	}
 	now := time.Now().UnixMilli()
@@ -814,7 +817,7 @@ func (q *Queue) Cancel(ctx context.Context, id string) error {
 	j := q.find(id)
 	if j == nil {
 		q.mu.Unlock()
-		return fmt.Errorf("no job %s", id)
+		return unknownJob(id)
 	}
 	state, snapshot := j.State, *j
 	if !holdsGame(j) {
@@ -822,7 +825,8 @@ func (q *Queue) Cancel(ctx context.Context, id string) error {
 		return nil
 	}
 	j.State, j.Phase, j.Speed = StateCanceled, "", 0
-	j.CanceledAt, j.CleanedAt, j.Leftover = q.now().UnixMilli(), 0, ""
+	j.CanceledAt, j.CleanedAt = q.now().UnixMilli(), 0
+	setLeftover(j, types.Notice{})
 	j.UpdatedAt = j.CanceledAt
 	ended := *j
 	q.abortStart(id)
@@ -860,7 +864,7 @@ func (q *Queue) Pause(ctx context.Context, id string) error {
 	j := q.find(id)
 	if j == nil {
 		q.mu.Unlock()
-		return fmt.Errorf("no job %s", id)
+		return unknownJob(id)
 	}
 	state, snapshot := j.State, *j
 	if state != StateQueued && state != StateRunning {
@@ -898,24 +902,25 @@ func (q *Queue) requeue(id string, from ...string) error {
 	defer q.mu.Unlock()
 	j := q.find(id)
 	if j == nil {
-		return fmt.Errorf("no job %s", id)
+		return unknownJob(id)
 	}
 	if !slices.Contains(from, j.State) {
 		return nil
 	}
 	if q.discarding[id] {
-		return fmt.Errorf("%s is being cleaned up; try again in a moment", j.Title)
+		return apperr.New("jobs.cleaning", fmt.Sprintf("%s is being cleaned up; try again in a moment", j.Title), map[string]string{"title": j.Title})
 	}
 	for _, o := range q.jobs {
 		if o != j && o.GameID == j.GameID && holdsGame(o) {
-			return fmt.Errorf("%s already has %s queued", j.Title, KindNoun(o.Kind))
+			return Busy(j.Title, o.Kind)
 		}
 	}
 	// A resumed run starts counting crashes afresh. Pausing or canceling and
 	// resuming shows "resuming" until the plugin reports.
 	was := j.State
 	j.State, j.Error, j.Phase, j.Attempts = StateQueued, "", "", 0
-	j.CanceledAt, j.CleanedAt, j.Leftover = 0, 0, ""
+	j.CanceledAt, j.CleanedAt = 0, 0
+	setLeftover(j, types.Notice{})
 	if was != StateFailed {
 		j.Phase = "resuming"
 	}
@@ -934,7 +939,7 @@ func (q *Queue) MoveToFront(id string) error {
 	defer q.mu.Unlock()
 	j := q.find(id)
 	if j == nil {
-		return fmt.Errorf("no job %s", id)
+		return unknownJob(id)
 	}
 	if j.State != StateQueued && j.State != StatePaused {
 		return nil
@@ -990,7 +995,7 @@ func (q *Queue) ClearFinished() {
 // holdsData is true for a canceled download whose partial data is still on
 // disk. Callers hold q.mu.
 func (q *Queue) holdsData(j *types.Job) bool {
-	return j.State == StateCanceled && j.CleanedAt == 0 && (j.Kind == KindInstall || j.Kind == KindUpdate)
+	return j.State == StateCanceled && j.CleanedAt == 0 && Downloads(j.Kind)
 }
 
 func (q *Queue) List() []types.Job {
@@ -1122,13 +1127,17 @@ func (q *Queue) setVerify(source, id string, report types.VerifyReport) {
 
 // SetLeftover notes what a finished move could not clean up: the old folder,
 // still on disk after the game was moved. The job stays done.
-func (q *Queue) SetLeftover(id, msg string) {
+func (q *Queue) SetLeftover(id string, note types.Notice) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if j := q.find(id); j != nil {
-		j.Leftover = msg
+		setLeftover(j, note)
 		q.changed(true)
 	}
+}
+
+func setLeftover(j *types.Job, note types.Notice) {
+	j.Leftover, j.LeftoverCode, j.LeftoverParams = note.Message, note.Code, note.Params
 }
 
 // PluginExited restarts the running job of a plugin that crashed. The plugin
@@ -1284,7 +1293,7 @@ func (q *Queue) SetAllowNoSaves(id string) error {
 	defer q.mu.Unlock()
 	j := q.find(id)
 	if j == nil {
-		return fmt.Errorf("no job %s", id)
+		return unknownJob(id)
 	}
 	if j.Kind != KindUninstall {
 		return fmt.Errorf("only an uninstall skips its save backup")
@@ -1314,33 +1323,7 @@ func (q *Queue) changed(state bool) {
 }
 
 func (q *Queue) save() error {
-	data, err := json.MarshalIndent(file{Version: 1, Jobs: q.jobs}, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(q.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	// Temp file + Sync + rename, mirroring settings.save, so a crash
-	// mid-write never leaves a truncated jobs file (CORE-12).
-	tmp, err := os.CreateTemp(dir, ".jobs-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), q.path)
+	return atomicfile.WriteJSON(q.path, file{Version: 1, Jobs: q.jobs})
 }
 
 // SetClock replaces the time source (tests).
@@ -1378,13 +1361,6 @@ func (q *Queue) Cleanup(ctx context.Context) {
 			ids = append(ids, j.ID)
 		}
 	}
-	// Uninstalls have no download: just stop tracking their leftovers.
-	for _, j := range q.jobs {
-		if j.State == StateCanceled && j.CleanedAt == 0 && j.Kind == KindUninstall && j.CanceledAt <= cutoff {
-			j.CleanedAt = q.now().UnixMilli()
-			q.changed(true)
-		}
-	}
 	q.mu.Unlock()
 	for _, id := range ids {
 		if ctx.Err() != nil {
@@ -1403,15 +1379,15 @@ func (q *Queue) Discard(ctx context.Context, id string) error {
 	j := q.find(id)
 	if j == nil {
 		q.mu.Unlock()
-		return fmt.Errorf("no job %s", id)
+		return unknownJob(id)
 	}
-	if j.Kind == KindVerify || j.Kind == KindMove || j.Kind == KindBackup || j.Kind == KindRestore || j.Kind == KindRemove || j.Kind == KindRunnerInstall || j.Kind == KindClientSetup {
+	if !Downloads(j.Kind) {
 		q.mu.Unlock()
-		return fmt.Errorf("%s: %w", j.Title, ErrNoData)
+		return apperr.Wrap("jobs.noData", fmt.Errorf("%s: %w", j.Title, ErrNoData), map[string]string{"title": j.Title})
 	}
 	if j.State != StateCanceled {
 		q.mu.Unlock()
-		return fmt.Errorf("%s isn't canceled; cancel it before discarding its data", j.Title)
+		return apperr.New("jobs.notCanceled", fmt.Sprintf("%s isn't canceled; cancel it before discarding its data", j.Title), map[string]string{"title": j.Title})
 	}
 	if j.CleanedAt != 0 || q.discarding[id] {
 		q.mu.Unlock()
@@ -1422,7 +1398,7 @@ func (q *Queue) Discard(ctx context.Context, id string) error {
 	q.mu.Unlock()
 
 	err := ErrDiscardUnsupported
-	if d, ok := q.b.(Discarder); ok && snapshot.Kind != KindUninstall {
+	if d, ok := q.b.(Discarder); ok {
 		dctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		err = d.Discard(dctx, snapshot)
 		cancel()
@@ -1439,12 +1415,16 @@ func (q *Queue) Discard(ctx context.Context, id string) error {
 	}
 	switch {
 	case err == nil:
-		j.CleanedAt, j.Leftover = q.now().UnixMilli(), ""
+		j.CleanedAt = q.now().UnixMilli()
+		setLeftover(j, types.Notice{})
 	case unsupported:
 		j.CleanedAt = q.now().UnixMilli()
-		j.Leftover = fmt.Sprintf("The %s plugin can't delete a partial download. Files may remain in %s.", j.Source, j.InstallDir)
+		setLeftover(j, types.NewNotice("jobs.leftover", fmt.Sprintf("The %s plugin can't delete a partial download. Files may remain in %s.", j.Source, j.InstallDir),
+			map[string]string{"plugin": j.Source, "path": j.InstallDir}))
+	case apperr.CodeOf(err) != "": // it says itself why the data is still there
+		setLeftover(j, types.Notice{Message: err.Error(), Code: apperr.CodeOf(err), Params: apperr.ParamsOf(err)})
 	default:
-		j.Leftover = "Couldn't delete the downloaded data: " + err.Error()
+		setLeftover(j, types.NewNotice("jobs.discardFailed", "Couldn't delete the downloaded data: "+err.Error(), map[string]string{"error": err.Error()}))
 	}
 	j.UpdatedAt = q.now().UnixMilli()
 	q.changed(true)

@@ -10,10 +10,7 @@ import (
 // it to the default; it need not exist yet (created on demand at launch).
 func TestPrefixesFolderValidation(t *testing.T) {
 	dir := t.TempDir()
-	st, err := Open(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := openStore(t, filepath.Join(dir, "settings.json"))
 	if got := st.PrefixesFolder(); got != "" {
 		t.Fatalf("PrefixesFolder = %q, want empty (the default)", got)
 	}
@@ -54,10 +51,7 @@ func TestPrefixesFolderValidation(t *testing.T) {
 	if _, err := st.SetPrefixesFolder("/srv/prefixes"); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStore(t, filepath.Join(dir, "settings.json"))
 	if got := reopened.PrefixesFolder(); got != "/srv/prefixes" {
 		t.Fatalf("after reload PrefixesFolder = %q", got)
 	}

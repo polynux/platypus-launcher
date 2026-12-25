@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -69,9 +68,7 @@ func familyAppNotStarted(t *testing.T, protocols, caps string) *familyEnv {
 	manifest := `{"id":"echo","name":"Echo","version":"1.0.0","manifestVersion":1,
 		"protocol":{"versions":` + protocols + `},"store":"echo","exec":"bin/platypus-echo-app",
 		"capabilities":` + caps + `,"requires":[{"bin":"sleep","hint":"part of coreutils"}]}`
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644)
 	if _, err := a.plugins.Discover(); err != nil {
 		t.Fatal(err)
 	}

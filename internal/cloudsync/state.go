@@ -5,7 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"path/filepath"
+
+	"platypus/internal/atomicfile"
 )
 
 func newJobID() string {
@@ -36,28 +37,7 @@ func (c *Orchestrator) persist() {
 		return
 	}
 	c.state.Version = 1
-	data, err := json.MarshalIndent(c.state, "", "  ")
-	if err != nil {
-		return
-	}
-	dir := filepath.Dir(c.o.StatePath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		c.logf("cloud state: %v", err)
-		return
-	}
-	tmp, err := os.CreateTemp(dir, ".cloud-*.json")
-	if err != nil {
-		c.logf("cloud state: %v", err)
-		return
-	}
-	defer os.Remove(tmp.Name())
-	_, werr := tmp.Write(append(data, '\n'))
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		c.logf("cloud state: write failed")
-		return
-	}
-	if err := os.Rename(tmp.Name(), c.o.StatePath); err != nil {
+	if err := atomicfile.WriteJSON(c.o.StatePath, c.state); err != nil {
 		c.logf("cloud state: %v", err)
 	}
 }

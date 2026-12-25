@@ -150,9 +150,7 @@ func TestIsolatedLaunchFollowsTheClient(t *testing.T) {
 	var checks atomic.Int32
 	status := filepath.Join(t.TempDir(), "status")
 	setStatus := func(s string) {
-		if err := os.WriteFile(status, []byte(s), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, status, []byte(s), 0o644)
 	}
 	setStatus("updating")
 	e := isolationEnv(t, wineClientIsolationManifest,
@@ -237,9 +235,7 @@ func TestIsolatedLaunchWhosePluginDies(t *testing.T) {
 	var checks atomic.Int32
 	status := filepath.Join(t.TempDir(), "status")
 	setStatus := func(s string) {
-		if err := os.WriteFile(status, []byte(s), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, status, []byte(s), 0o644)
 	}
 	setStatus("updating")
 	e := isolationEnv(t, wineClientIsolationManifest,

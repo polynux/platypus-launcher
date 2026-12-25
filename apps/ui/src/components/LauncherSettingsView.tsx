@@ -641,40 +641,47 @@ export function RatingsSetting({ onNotify }: { onNotify: (msg: string, kind?: 'o
   );
 }
 
-/** "Find artwork online" for sideloaded games (issue #36): Steam's public
- *  store search after an add, and the on-demand finder in the art panel. Off,
- *  nothing goes out: the placeholder art stays and no search runs. */
-export function ArtworkSetting({ onNotify }: { onNotify: (msg: string, kind?: 'ok' | 'err') => void }) {
-  const { t } = useTranslation('settings');
+type Notify = (msg: string, kind?: 'ok' | 'err') => void;
+
+/** One on/off launcher setting: its row, what it is saved as and what is said
+ *  once it is saved. */
+function SwitchSetting({ read, save, fallback, heading, label, description, atlasDescription = description, credit, saved, onNotify }: {
+  read: (s: LauncherSettings) => boolean | undefined;
+  save: (on: boolean) => Effect.Effect<LauncherSettings, Error>;
+  /** What an unset or unreadable setting means. */
+  fallback: boolean;
+  heading: string;
+  label: string;
+  description: string;
+  atlasDescription?: React.ReactNode;
+  credit?: string;
+  saved: (on: boolean) => string;
+  onNotify: Notify;
+}) {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     Effect.runPromise(LauncherApi.getLauncherSettings())
-      .then((s) => setOn(s.artwork_online ?? true))
-      .catch(() => setOn(true));
+      .then((s) => setOn(read(s) ?? fallback))
+      .catch(() => setOn(fallback));
   }, []);
   const toggle = (next: boolean) => {
     setBusy(true);
-    Effect.runPromise(LauncherApi.setArtworkOnline(next))
+    Effect.runPromise(save(next))
       .then((s) => {
-        setOn(s.artwork_online ?? next);
-        onNotify(next ? t('artwork.on') : t('artwork.off'));
+        setOn(read(s) ?? next);
+        onNotify(saved(next));
       })
       .catch((e) => onNotify(coreErrMsg(e), 'err'))
       .finally(() => setBusy(false));
   };
+  const checked = on ?? fallback;
+  const disabled = on === null || busy;
   if (useVariant('settings-row.style') === 'srow') {
     return (
       <section>
-        <AtlasSSwitch
-          label={t('artwork.heading')}
-          desc={t('artwork.description')}
-          checked={on ?? true}
-          disabled={on === null || busy}
-          busy={busy}
-          onChange={() => toggle(!(on ?? true))}
-        />
-        <p className="border-t border-hairline pt-3 text-[12px] font-sans text-text-faint">{t('artwork.creditArt')}</p>
+        <AtlasSSwitch label={heading} desc={atlasDescription} checked={checked} disabled={disabled} busy={busy} onChange={() => toggle(!checked)} />
+        {credit && <p className="border-t border-hairline pt-3 text-[12px] font-sans text-text-faint">{credit}</p>}
       </section>
     );
   }
@@ -682,121 +689,74 @@ export function ArtworkSetting({ onNotify }: { onNotify: (msg: string, kind?: 'o
     <section className={SECTION}>
       <div className="flex items-start justify-between gap-6">
         <div>
-          <h2 className="text-[14px] font-bold">{t('artwork.heading')}</h2>
-          <p className="mt-1 max-w-[75ch] text-[12.5px] leading-relaxed text-text-body">
-{t('artwork.description')}
-          </p>
+          <h2 className="text-[14px] font-bold">{heading}</h2>
+          <p className="mt-1 max-w-[75ch] text-[12.5px] leading-relaxed text-text-body">{description}</p>
         </div>
-        <Switch aria-label={t('artwork.label')} checked={on ?? true} disabled={on === null || busy} onCheckedChange={toggle} />
+        <Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={toggle} />
       </div>
-      <div className="mt-4 space-y-1.5 border-t border-hairline pt-3 font-mono text-hint leading-relaxed text-text-muted">
-        <p>{t('artwork.creditArt')}</p>
-      </div>
+      {credit && (
+        <div className="mt-4 space-y-1.5 border-t border-hairline pt-3 font-mono text-hint leading-relaxed text-text-muted">
+          <p>{credit}</p>
+        </div>
+      )}
     </section>
+  );
+}
+
+/** "Find artwork online" for sideloaded games (issue #36): Steam's public
+ *  store search after an add, and the on-demand finder in the art panel. Off,
+ *  nothing goes out: the placeholder art stays and no search runs. */
+export function ArtworkSetting({ onNotify }: { onNotify: Notify }) {
+  const { t } = useTranslation('settings');
+  return (
+    <SwitchSetting
+      read={(s) => s.artwork_online}
+      save={LauncherApi.setArtworkOnline}
+      fallback={true}
+      heading={t('artwork.heading')}
+      label={t('artwork.label')}
+      description={t('artwork.description')}
+      credit={t('artwork.creditArt')}
+      saved={(on) => (on ? t('artwork.on') : t('artwork.off'))}
+      onNotify={onNotify}
+    />
   );
 }
 /** "Find game info online" for sideloaded games (issue #38): the on-demand
  *  description and details lookup. Off, nothing goes out: the game page keeps
  *  what it cached before and no new fetch runs. */
-export function GameInfoSetting({ onNotify }: { onNotify: (msg: string, kind?: 'ok' | 'err') => void }) {
+export function GameInfoSetting({ onNotify }: { onNotify: Notify }) {
   const { t } = useTranslation('settings');
-  const [on, setOn] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    Effect.runPromise(LauncherApi.getLauncherSettings())
-      .then((s) => setOn(s.game_info_online ?? true))
-      .catch(() => setOn(true));
-  }, []);
-  const toggle = (next: boolean) => {
-    setBusy(true);
-    Effect.runPromise(LauncherApi.setGameInfoOnline(next))
-      .then((s) => {
-        setOn(s.game_info_online ?? next);
-        onNotify(next ? t('gameInfo.on') : t('gameInfo.off'));
-      })
-      .catch((e) => onNotify(coreErrMsg(e), 'err'))
-      .finally(() => setBusy(false));
-  };
-  if (useVariant('settings-row.style') === 'srow') {
-    return (
-      <section>
-        <AtlasSSwitch
-          label={t('gameInfo.heading')}
-          desc={t('gameInfo.description')}
-          checked={on ?? true}
-          disabled={on === null || busy}
-          busy={busy}
-          onChange={() => toggle(!(on ?? true))}
-        />
-        <p className="border-t border-hairline pt-3 text-[12px] font-sans text-text-faint">{t('gameInfo.creditInfo')}</p>
-      </section>
-    );
-  }
   return (
-    <section className={SECTION}>
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <h2 className="text-[14px] font-bold">{t('gameInfo.heading')}</h2>
-          <p className="mt-1 max-w-[75ch] text-[12.5px] leading-relaxed text-text-body">
-{t('gameInfo.description')}
-          </p>
-        </div>
-        <Switch aria-label={t('gameInfo.label')} checked={on ?? true} disabled={on === null || busy} onCheckedChange={toggle} />
-      </div>
-      <div className="mt-4 space-y-1.5 border-t border-hairline pt-3 font-mono text-hint leading-relaxed text-text-muted">
-        <p>{t('gameInfo.creditInfo')}</p>
-      </div>
-    </section>
+    <SwitchSetting
+      read={(s) => s.game_info_online}
+      save={LauncherApi.setGameInfoOnline}
+      fallback={true}
+      heading={t('gameInfo.heading')}
+      label={t('gameInfo.label')}
+      description={t('gameInfo.description')}
+      credit={t('gameInfo.creditInfo')}
+      saved={(on) => (on ? t('gameInfo.on') : t('gameInfo.off'))}
+      onNotify={onNotify}
+    />
   );
 }
 /** "Desktop notifications for chat" (issue #12): a system notification for a
  *  new chat message when the window isn't focused. Off, only the in-app toasts
  *  stay. On by default, like the other switches. */
-export function ChatNotificationsSetting({ onNotify }: { onNotify: (msg: string, kind?: 'ok' | 'err') => void }) {
+export function ChatNotificationsSetting({ onNotify }: { onNotify: Notify }) {
   const { t } = useTranslation('settings');
-  const [on, setOn] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    Effect.runPromise(LauncherApi.getLauncherSettings())
-      .then((s) => setOn(s.chat_desktop_notify ?? true))
-      .catch(() => setOn(true));
-  }, []);
-  const toggle = (next: boolean) => {
-    setBusy(true);
-    Effect.runPromise(LauncherApi.setChatDesktopNotify(next))
-      .then((s) => {
-        setOn(s.chat_desktop_notify ?? next);
-        onNotify(next ? t('chat.on') : t('chat.off'));
-      })
-      .catch((e) => onNotify(coreErrMsg(e), 'err'))
-      .finally(() => setBusy(false));
-  };
-  if (useVariant('settings-row.style') === 'srow') {
-    return (
-      <section>
-        <AtlasSSwitch
-          label={t('chat.heading')}
-          desc={t('chat.description')}
-          checked={on ?? true}
-          disabled={on === null || busy}
-          busy={busy}
-          onChange={() => toggle(!(on ?? true))}
-        />
-      </section>
-    );
-  }
   return (
-    <section className={SECTION}>
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <h2 className="text-[14px] font-bold">{t('chat.heading')}</h2>
-          <p className="mt-1 max-w-[75ch] text-[12.5px] leading-relaxed text-text-body">
-{t('chat.description')}
-          </p>
-        </div>
-        <Switch aria-label={t('chat.label')} checked={on ?? true} disabled={on === null || busy} onCheckedChange={toggle} />
-      </div>
-    </section>
+    <SwitchSetting
+      read={(s) => s.chat_desktop_notify}
+      save={LauncherApi.setChatDesktopNotify}
+      fallback={true}
+      heading={t('chat.heading')}
+      label={t('chat.label')}
+      description={t('chat.description')}
+      saved={(on) => (on ? t('chat.on') : t('chat.off'))}
+      onNotify={onNotify}
+    />
   );
 }
 
@@ -818,51 +778,20 @@ function SocialSettings({ plugins, onNotify }: { plugins: StorePlugin[]; onNotif
 /** "Minimize to tray while a game runs" (issue #49): while a game runs the
  *  window hides to a tray icon instead of staying open, and comes back when
  *  the game exits. Off by default, unlike the online switches. */
-export function TraySetting({ onNotify }: { onNotify: (msg: string, kind?: 'ok' | 'err') => void }) {
+export function TraySetting({ onNotify }: { onNotify: Notify }) {
   const { t } = useTranslation('settings');
-  const [on, setOn] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    Effect.runPromise(LauncherApi.getLauncherSettings())
-      .then((s) => setOn(s.minimize_to_tray ?? false))
-      .catch(() => setOn(false));
-  }, []);
-  const toggle = (next: boolean) => {
-    setBusy(true);
-    Effect.runPromise(LauncherApi.setMinimizeToTray(next))
-      .then((s) => {
-        setOn(s.minimize_to_tray ?? next);
-        onNotify(next ? t('tray.on') : t('tray.off'));
-      })
-      .catch((e) => onNotify(coreErrMsg(e), 'err'))
-      .finally(() => setBusy(false));
-  };
-  if (useVariant('settings-row.style') === 'srow') {
-    return (
-      <section>
-        <AtlasSSwitch
-          label={t('tray.heading')}
-          desc={<span title={t('tray.description')}>{t('tray.atlasDescription')}</span>}
-          checked={on ?? false}
-          disabled={on === null || busy}
-          busy={busy}
-          onChange={() => toggle(!(on ?? false))}
-        />
-      </section>
-    );
-  }
   return (
-    <section className={SECTION}>
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <h2 className="text-[14px] font-bold">{t('tray.heading')}</h2>
-          <p className="mt-1 max-w-[75ch] text-[12.5px] leading-relaxed text-text-body">
-{t('tray.description')}
-          </p>
-        </div>
-        <Switch aria-label={t('tray.label')} checked={on ?? false} disabled={on === null || busy} onCheckedChange={toggle} />
-      </div>
-    </section>
+    <SwitchSetting
+      read={(s) => s.minimize_to_tray}
+      save={LauncherApi.setMinimizeToTray}
+      fallback={false}
+      heading={t('tray.heading')}
+      label={t('tray.label')}
+      description={t('tray.description')}
+      atlasDescription={<span title={t('tray.description')}>{t('tray.atlasDescription')}</span>}
+      saved={(on) => (on ? t('tray.on') : t('tray.off'))}
+      onNotify={onNotify}
+    />
   );
 }
 
@@ -870,51 +799,19 @@ export function TraySetting({ onNotify }: { onNotify: (msg: string, kind?: 'ok' 
  *  doing while it starts a game (Steam updating, validating, …). Off, the
  *  launch still waits for the game, it just reports nothing. On by default,
  *  like the other notices. */
-export function ClientNoticesSetting({ onNotify }: { onNotify: (msg: string, kind?: 'ok' | 'err') => void }) {
+export function ClientNoticesSetting({ onNotify }: { onNotify: Notify }) {
   const { t } = useTranslation('settings');
-  const [on, setOn] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    Effect.runPromise(LauncherApi.getLauncherSettings())
-      .then((s) => setOn(s.client_notices ?? true))
-      .catch(() => setOn(true));
-  }, []);
-  const toggle = (next: boolean) => {
-    setBusy(true);
-    Effect.runPromise(LauncherApi.setClientNotices(next))
-      .then((s) => {
-        setOn(s.client_notices ?? next);
-        onNotify(next ? t('notices.on') : t('notices.off'));
-      })
-      .catch((e) => onNotify(coreErrMsg(e), 'err'))
-      .finally(() => setBusy(false));
-  };
-  if (useVariant('settings-row.style') === 'srow') {
-    return (
-      <section>
-        <AtlasSSwitch
-          label={t('notices.heading')}
-          desc={t('notices.description')}
-          checked={on ?? true}
-          disabled={on === null || busy}
-          busy={busy}
-          onChange={() => toggle(!(on ?? true))}
-        />
-      </section>
-    );
-  }
   return (
-    <section className={SECTION}>
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <h2 className="text-[14px] font-bold">{t('notices.heading')}</h2>
-          <p className="mt-1 max-w-[75ch] text-[12.5px] leading-relaxed text-text-body">
-{t('notices.description')}
-          </p>
-        </div>
-        <Switch aria-label={t('notices.label')} checked={on ?? true} disabled={on === null || busy} onCheckedChange={toggle} />
-      </div>
-    </section>
+    <SwitchSetting
+      read={(s) => s.client_notices}
+      save={LauncherApi.setClientNotices}
+      fallback={true}
+      heading={t('notices.heading')}
+      label={t('notices.label')}
+      description={t('notices.description')}
+      saved={(on) => (on ? t('notices.on') : t('notices.off'))}
+      onNotify={onNotify}
+    />
   );
 }
 /** Where new Wine prefixes are created (issue #37): one folder per game in

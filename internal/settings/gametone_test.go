@@ -11,20 +11,14 @@ import (
 // refuses a value the UI never sends. Off (issue #134) is a valid pick.
 func TestGameTonePersistsAndDefaultsEmpty(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if s.GameTone() != "" {
 		t.Fatalf("GameTone = %q, want the default (empty)", s.GameTone())
 	}
 	if err := s.SetGameTone(GameToneWhole); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := OpenWithHome(filepath.Join(dir, "settings.json"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openStoreAt(t, filepath.Join(dir, "settings.json"), dir)
 	if reopened.GameTone() != GameToneWhole {
 		t.Fatalf("reopened GameTone = %q, want whole", reopened.GameTone())
 	}
@@ -34,7 +28,7 @@ func TestGameTonePersistsAndDefaultsEmpty(t *testing.T) {
 	if s.GameTone() != GameToneOff {
 		t.Fatalf("GameTone = %q, want off", s.GameTone())
 	}
-	err = s.SetGameTone("purple")
+	err := s.SetGameTone("purple")
 	if err == nil {
 		t.Fatal("SetGameTone(purple) succeeded, want an error")
 	}

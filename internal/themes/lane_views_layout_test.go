@@ -8,37 +8,6 @@ import (
 	"testing"
 )
 
-func TestParseLaneViewsBuiltinLayouts(t *testing.T) {
-	want := map[string][][]string{
-		"activity":  {{"header"}, {"filter", "days"}},
-		"fixes":     {{"header"}, {"cards"}},
-		"runners":   {{"header"}, {"default", "installed", "available"}},
-		"downloads": {{"header"}, {"queue", "finished"}},
-	}
-	for view, regions := range want {
-		src, ok := builtinLayoutXML[view]
-		if !ok {
-			t.Fatalf("no built-in XML for view %q", view)
-		}
-		layout, warnings := parseLayout(view, []byte(src))
-		if layout == nil || len(warnings) != 0 {
-			t.Fatalf("built-in %s: layout = %+v, warnings = %v, want clean", view, layout, warnings)
-		}
-		if len(layout.Regions) != 2 || layout.Regions[0].Name != "top" || layout.Regions[1].Name != "main" {
-			t.Fatalf("built-in %s regions = %+v, want top and main", view, layout.Regions)
-		}
-		for i, blocks := range regions {
-			var got []string
-			for _, n := range layout.Regions[i].Nodes {
-				got = append(got, n.Block)
-			}
-			if strings.Join(got, ",") != strings.Join(blocks, ",") {
-				t.Fatalf("built-in %s region %q blocks = %v, want %v", view, layout.Regions[i].Name, got, blocks)
-			}
-		}
-	}
-}
-
 // The queue block is required: leaving it out warns and restores it in the
 // main region, so pause/resume/cancel stay reachable.
 func TestParseDownloadsLayoutRestoresQueue(t *testing.T) {

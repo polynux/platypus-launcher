@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -28,9 +27,7 @@ func echoApp(t *testing.T, manifest string) (*App, *plugins.Manager) {
 	t.Cleanup(m.Shutdown)
 	installEchoApp(t, pluginsDir)
 	if manifest != "" {
-		if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644)
 	}
 	if _, err := m.Discover(); err != nil {
 		t.Fatal(err)

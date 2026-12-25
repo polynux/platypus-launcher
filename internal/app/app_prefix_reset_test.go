@@ -49,12 +49,8 @@ func TestResetPrefixMovesBrokenPrefixAsideAndRecreates(t *testing.T) {
 	t.Parallel()
 	a, home := resetTestApp(t, []types.Game{resetWineGame("broke", nil)})
 	prefix := runner.PrefixPath(types.Game{ID: "broke"}, home, a.effectivePrefixesFolder())
-	if err := os.MkdirAll(prefix, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(prefix, "old.txt"), []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, prefix)
+	mustWrite(t, filepath.Join(prefix, "old.txt"), []byte("old"), 0o644)
 	res, err := a.ResetPrefix("broke")
 	if err != nil {
 		t.Fatal(err)
@@ -114,18 +110,12 @@ func TestResetPrefixMissingPrefixCreatesFresh(t *testing.T) {
 func TestResetPrefixRefusesSymlinkedParent(t *testing.T) {
 	t.Parallel()
 	outside := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(outside, "Documents"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "Documents", "keep.txt"), []byte("keep"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(outside, "Documents"))
+	mustWrite(t, filepath.Join(outside, "Documents", "keep.txt"), []byte("keep"), 0o644)
 	a, _ := resetTestApp(t, []types.Game{resetWineGame("linked", nil)})
 	// The saved setting wins over the default, like a launch.
 	root := a.effectivePrefixesFolder()
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, root)
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
@@ -147,14 +137,10 @@ func TestResetPrefixRefusesSymlinkedParent(t *testing.T) {
 func TestResetPrefixRefusesSymlinkedPrefix(t *testing.T) {
 	t.Parallel()
 	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "keep.txt"), []byte("keep"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(outside, "keep.txt"), []byte("keep"), 0o644)
 	a, home := resetTestApp(t, []types.Game{resetWineGame("linkedself", nil)})
 	prefix := runner.PrefixPath(types.Game{ID: "linkedself"}, home, a.effectivePrefixesFolder())
-	if err := os.MkdirAll(filepath.Dir(prefix), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Dir(prefix))
 	if err := os.Symlink(outside, prefix); err != nil {
 		t.Fatal(err)
 	}
@@ -218,9 +204,7 @@ func TestResetPrefixClearsTheFlagForAPlayedGame(t *testing.T) {
 	})})
 	prefix := runner.PrefixPath(types.Game{ID: "played"}, home, a.effectivePrefixesFolder())
 	// A broken prefix on a played game flags; resetting clears it.
-	if err := os.MkdirAll(prefix, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, prefix)
 	lib, err := a.GetLibrary()
 	if err != nil {
 		t.Fatal(err)
@@ -256,9 +240,7 @@ func TestResetPrefixRefusesMissingParentUnderASymlink(t *testing.T) {
 	outside := t.TempDir()
 	a, _ := resetTestApp(t, []types.Game{resetWineGame("missing", nil)})
 	root := a.effectivePrefixesFolder()
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, root)
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
@@ -285,20 +267,12 @@ func TestPrefixBackupsListAndDelete(t *testing.T) {
 	a, _ := resetTestApp(t, []types.Game{resetWineGame("kept", nil)})
 	root := a.effectivePrefixesFolder()
 	old := filepath.Join(root, "kept.bak-1700000000")
-	if err := os.MkdirAll(filepath.Join(old, "drive_c"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(old, "drive_c", "x.dll"), []byte("12345"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(old, "drive_c"))
+	mustWrite(t, filepath.Join(old, "drive_c", "x.dll"), []byte("12345"), 0o644)
 	newer := filepath.Join(root, "kept.bak-1800000000-1")
-	if err := os.MkdirAll(newer, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, newer)
 	// A game's own prefix and a link are not backups.
-	if err := os.MkdirAll(filepath.Join(root, "kept"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, filepath.Join(root, "kept"))
 	if err := os.Symlink(old, filepath.Join(root, "linked.bak-1")); err != nil {
 		t.Fatal(err)
 	}
@@ -342,9 +316,7 @@ func TestPrefixBackupsListNestedCustomPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	backup := custom + ".bak-1700000000"
-	if err := os.MkdirAll(backup, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, backup)
 	got := a.PrefixBackups()
 	if len(got) != 1 || got[0].Path != backup || got[0].Name != filepath.Join("nested", "custom-prefix.bak-1700000000") {
 		t.Fatalf("nested prefix backups = %+v", got)
@@ -362,9 +334,7 @@ func TestPrefixBackupsSkipFoldersInsideLivePrefix(t *testing.T) {
 	a, _ := resetTestApp(t, []types.Game{resetWineGame("live", nil)})
 	root := a.effectivePrefixesFolder()
 	inside := filepath.Join(root, "live", "drive_c", "users", "me", "Saves.bak-1700000000")
-	if err := os.MkdirAll(inside, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, inside)
 	a.sessionRunning = func(id string) bool { return id == "live" }
 	for _, backup := range a.PrefixBackups() {
 		if backup.Path == inside {
@@ -389,17 +359,11 @@ func TestDeletePrefixBackupRefusesAnythingElse(t *testing.T) {
 	t.Parallel()
 	a, _ := resetTestApp(t, []types.Game{resetWineGame("safe", nil)})
 	root := a.effectivePrefixesFolder()
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, root)
 	prefix := filepath.Join(root, "safe")
-	if err := os.MkdirAll(prefix, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, prefix)
 	outside := filepath.Join(t.TempDir(), "elsewhere.bak-1")
-	if err := os.MkdirAll(outside, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, outside)
 	for _, path := range []string{prefix, outside, filepath.Join(root, "safe.txt")} {
 		if _, err := a.DeletePrefixBackup(path); err == nil {
 			t.Fatalf("deleted %q, want a refusal", path)
@@ -419,17 +383,13 @@ func TestPrefixBackupsLeaveALivePrefixAlone(t *testing.T) {
 	t.Parallel()
 	a, _ := resetTestApp(t, []types.Game{resetWineGame("restored", nil), resetWineGame("busy", nil)})
 	root := a.effectivePrefixesFolder()
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, root)
 	// The user "restored" an old prefix by pointing the game at it.
 	restored := filepath.Join(root, "restored.bak-1700000000")
 	busy := filepath.Join(root, "busy.bak-1700000001")
 	spare := filepath.Join(root, "gone.bak-1700000002")
 	for _, dir := range []string{restored, busy, spare} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustDir(t, dir)
 	}
 	if err := a.settings.SetGameSettings("restored", map[string]any{"wine_prefix": restored}); err != nil {
 		t.Fatal(err)
@@ -462,9 +422,7 @@ func TestResetPrefixRefusesAParentItCannotResolve(t *testing.T) {
 	outside := t.TempDir()
 	a, _ := resetTestApp(t, []types.Game{resetWineGame("dangling", nil)})
 	root := a.effectivePrefixesFolder()
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustDir(t, root)
 	if err := os.Symlink(filepath.Join(outside, "missing"), filepath.Join(root, "dang")); err != nil {
 		t.Fatal(err)
 	}

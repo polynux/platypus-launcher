@@ -11,7 +11,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -47,19 +46,13 @@ func offlineApp(t *testing.T, hits *atomic.Int64) (*App, types.Game) {
 	}
 	pluginsDir := filepath.Join(root, "plugins")
 	installEchoApp(t, pluginsDir)
-	if err := os.WriteFile(filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(echoCloudManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(echoCloudManifest), 0o644)
 	installed := filepath.Join(gamesFolder, "echo", "tiny")
 	mustDir(t, installed)
-	if err := os.WriteFile(filepath.Join(installed, "game.sh"), []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(installed, "game.sh"), []byte("#!/bin/sh\nsleep 30\n"), 0o755)
 	state := `{"loggedIn":true,"installed":{"tiny":` + quote(t, installed) + `}}`
 	mustDir(t, filepath.Join(root, "data", "echo"))
-	if err := os.WriteFile(filepath.Join(root, "data", "echo", "state.json"), []byte(state), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(root, "data", "echo", "state.json"), []byte(state), 0o644)
 	fail := &http.Client{Transport: roundTripFail(hits)}
 	a := &App{settings: trust, ctx: context.Background(), optHome: home}
 	a.net = netstate.New()
@@ -157,9 +150,7 @@ func TestLaunchSideloadedGameWhileOffline(t *testing.T) {
 	var hits atomic.Int64
 	a, _ := offlineApp(t, &hits)
 	exe := filepath.Join(t.TempDir(), "game.sh")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, exe, []byte("#!/bin/sh\nsleep 30\n"), 0o755)
 	custom, err := a.settings.AddCustomGame("Offline Native", exe)
 	if err != nil {
 		t.Fatal(err)

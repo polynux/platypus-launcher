@@ -8,18 +8,13 @@ const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
 }));
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: new Proxy({}, { get: (_t, name: string) => h.api[name] }),
   onCloud: (cb: (e: unknown) => void) => {
     h.handlers.add(cb);
     return () => h.handlers.delete(cb);
   },
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 import { CloudSavesPanel } from '../CloudSavesPanel';
@@ -211,7 +206,7 @@ describe('Cloud saves: sentences of Platypus itself come from the catalogs', () 
   });
 
   it('in the launch dialog', async () => {
-    render(<CloudSavesHost games={[game()]} onNotify={vi.fn()} onLog={vi.fn()} />);
+    render(<CloudSavesHost games={[game()]} onNotify={vi.fn()} onLog={vi.fn()} onLaunch={vi.fn()} />);
     emit({ kind: 'prompt', prompt: 'offline', reason: 'canceled', message: 'FROM CORE' });
     expect(await screen.findByText(/The save sync was canceled/)).toBeInTheDocument();
     expect(screen.queryByText(/FROM CORE/)).toBeNull();
@@ -219,7 +214,7 @@ describe('Cloud saves: sentences of Platypus itself come from the catalogs', () 
 });
 
 it('names an unnamed store client in words, in the dialog and its button', async () => {
-  render(<CloudSavesHost games={[game()]} onNotify={vi.fn()} onLog={vi.fn()} />);
+  render(<CloudSavesHost games={[game()]} onNotify={vi.fn()} onLog={vi.fn()} onLaunch={vi.fn()} />);
   emit({ kind: 'prompt', prompt: 'client-running', reason: 'client-running', message: 'FROM CORE' });
   expect(await screen.findByText("The store's client is running")).toBeInTheDocument();
   expect(screen.getByRole('button', { name: "Launch through the store's client" })).toBeInTheDocument();
@@ -381,8 +376,9 @@ describe('CloudSavesHost', () => {
   const setup = (games: Game[] = [game()]) => {
     const onNotify = vi.fn();
     const onLog = vi.fn();
-    render(<CloudSavesHost games={games} onNotify={onNotify} onLog={onLog} />);
-    return { onNotify, onLog };
+    const onLaunch = vi.fn();
+    render(<CloudSavesHost games={games} onNotify={onNotify} onLog={onLog} onLaunch={onLaunch} />);
+    return { onNotify, onLog, onLaunch };
   };
 
   it('toasts a finished push without a session-only row (the core feed logs it, A10)', () => {
@@ -410,12 +406,13 @@ describe('CloudSavesHost', () => {
   it('shows a conflict prompt as the conflict dialog; resolving launches the game', async () => {
     const g = game();
     h.api.resolveCloudSaves = ok(info({ status: status() }));
-    const { onNotify } = setup([g]);
+    const { onNotify, onLaunch } = setup([g]);
     emit({ kind: 'prompt', prompt: 'conflict', message: 'x', status: conflictStatus() });
     const dialog = await screen.findByRole('dialog', { name: /cloud save conflict/i });
     fireEvent.click(within(dialog).getByRole('button', { name: /^keep cloud$/i }));
     fireEvent.click(within(dialog).getByRole('button', { name: /apply 2 choices/i }));
     await waitFor(() => expect(h.api.launchGame).toHaveBeenCalledWith(g));
+    expect(onLaunch).toHaveBeenCalledWith(g, h.api.launchGame.mock.results.at(-1)?.value); // the app runs it, so Play shows it
     expect(onNotify).toHaveBeenCalledWith('Saves settled', 'ok');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

@@ -1797,11 +1797,11 @@ func (a *App) cleanGameSettingsPaths(gameSettings map[string]any) error {
 		if s, _ := v.(string); strings.TrimSpace(s) != "" {
 			clean, err := settings.CleanFolderFor(s, home)
 			if err != nil {
-				return fmt.Errorf("working directory: %w", err)
+				return apperr.Wrap("settings.workdir.invalid", fmt.Errorf("working directory: %w", err), map[string]string{"path": s})
 			}
 			st, err := os.Stat(clean)
 			if err != nil {
-				return fmt.Errorf("working directory: %w", err)
+				return apperr.Wrap("settings.workdir.invalid", fmt.Errorf("working directory: %w", err), map[string]string{"path": clean})
 			}
 			if !st.IsDir() {
 				return apperr.New("settings.workdir.notFolder", fmt.Sprintf("%s is a file, not a folder", clean), map[string]string{"path": clean})
@@ -1813,7 +1813,7 @@ func (a *App) cleanGameSettingsPaths(gameSettings map[string]any) error {
 		if s, _ := v.(string); strings.TrimSpace(s) != "" {
 			clean, err := settings.CleanFolderFor(s, home)
 			if err != nil {
-				return fmt.Errorf("wine prefix: %w", err)
+				return apperr.Wrap("settings.prefix.invalid", fmt.Errorf("wine prefix: %w", err), map[string]string{"path": s})
 			}
 			gameSettings["wine_prefix"] = clean
 		}

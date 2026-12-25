@@ -21,18 +21,12 @@ const details = {
   videos: [{ url: 'https://example.com/t.mp4', thumbnail: 't.jpg', title: 'Trailer', mime: 'video/mp4' }],
 };
 
-vi.mock('../../effect/runtime', () => ({
+vi.mock('../../effect/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../effect/runtime')>()),
   LauncherApi: {
     getCrashHints: () => Effect.succeed(null),
     getGameDetails: () => Effect.succeed(details as never),
   },
-  onJobs: () => () => {},
-  onActivity: () => () => {},
-  onSession: () => () => {},
-  onFamily: () => () => {},
-  onSocial: () => () => {},
-  onPlaytime: () => () => {},
-  onLibraryPartial: () => () => {},
 }));
 
 vi.mock('../../lib/compat', async (importOriginal) => {

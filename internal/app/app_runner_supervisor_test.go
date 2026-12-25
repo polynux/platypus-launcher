@@ -30,9 +30,7 @@ func TestRunnerPluginNotReadyStopsLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The binary is running: replace it by rename, as an update would.
-	if err := os.WriteFile(bin+".new", append(data, 0), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, bin+".new", append(data, 0), 0o755)
 	if err := os.Rename(bin+".new", bin); err != nil {
 		t.Fatal(err)
 	}

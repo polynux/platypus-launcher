@@ -9,8 +9,10 @@ import (
 	"compress/flate"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"platypus/internal/apperr"
 	"platypus/internal/settings"
 )
 
@@ -161,8 +163,10 @@ func TestInstallZipRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m, _, pluginsDir := zipManager(t)
-			if _, err := m.InstallFromZip(writeTestZip(t, entries), false); err == nil {
-				t.Fatalf("%s: install should fail", name)
+			// The catalog's sentence says it was refused; the reason must not.
+			_, err := m.InstallFromZip(writeTestZip(t, entries), false)
+			if reason := apperr.ParamsOf(err)["error"]; apperr.CodeOf(err) != "plugin.zip.refused" || reason == "" || strings.Contains(reason, "plugin zip") {
+				t.Fatalf("%s: err = %v, reason %q", name, err, reason)
 			}
 			found, err := m.Discover()
 			if err != nil {
