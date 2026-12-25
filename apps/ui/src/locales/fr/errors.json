@@ -145,7 +145,12 @@
     "unknownLocation": "« {{title}} » est installé, mais Platypus ne sait pas quel dossier contient ses fichiers.",
     "measureFailed": "La taille du jeu n'a pas pu être mesurée : {{error}}",
     "notRecorded": "Le jeu est maintenant dans {{path}}, mais Platypus n'a pas pu l'enregistrer : {{error}}",
-    "leftover": "Le jeu a été déplacé, mais l'ancien dossier {{path}} n'a pas pu être supprimé."
+    "leftover": "Le jeu a été déplacé, mais l'ancien dossier {{path}} n'a pas pu être supprimé.",
+    "isLink": "{{path}} est un lien, pas le dossier du jeu ; déplacez à la main le dossier vers lequel il pointe.",
+    "sourceGone": "Le dossier du jeu {{path}} n'existe plus.",
+    "inTheWay": "{{path}} gêne le déplacement et n'a pas été créé par Platypus ; supprimez-le, puis réessayez.",
+    "mismatch": "{{path}} ne correspond pas au déplacement interrompu ; les deux dossiers ont été laissés tels quels.",
+    "failed": "Le déplacement a échoué : {{error}}"
   },
   "plugin": {
     "approvalDeclined": "L'approbation de {{name}} a été refusée.",

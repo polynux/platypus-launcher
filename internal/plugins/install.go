@@ -44,12 +44,12 @@ type InstallResult struct {
 func (m *Manager) InstallFromZip(zipPath string, confirmReplace bool) (InstallResult, error) {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return InstallResult{}, apperr.Wrap("plugin.zip.refused", fmt.Errorf("not a plugin zip: %w", err), nil)
+		return InstallResult{}, apperr.Wrap("plugin.zip.refused", fmt.Errorf("not a plugin zip: %w", err), map[string]string{"error": err.Error()})
 	}
 	defer r.Close()
 	staged, man, err := m.stageZip(&r.Reader)
 	if err != nil {
-		return InstallResult{}, apperr.Wrap("plugin.zip.refused", err, nil)
+		return InstallResult{}, apperr.Wrap("plugin.zip.refused", err, map[string]string{"error": strings.TrimPrefix(err.Error(), "refusing plugin zip: ")})
 	}
 	defer os.RemoveAll(filepath.Dir(staged))
 	if BundledPluginIDs[man.ID] {

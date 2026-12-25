@@ -529,6 +529,14 @@ func TestQueueRefusalsAreCoded(t *testing.T) {
 	if got := q.List()[0]; got.LeftoverCode != "jobs.discardFailed" || got.LeftoverParams["error"] != "disk on fire" {
 		t.Errorf("leftover = %q %v", got.LeftoverCode, got.LeftoverParams)
 	}
+	// A failure that says itself why keeps its own code.
+	b.dmu.Lock()
+	b.discErr = apperr.New("jobs.discardStopped", "Echo stopped", map[string]string{"name": "Echo"})
+	b.dmu.Unlock()
+	_ = q.Discard(context.Background(), j.ID)
+	if got := q.List()[0]; got.LeftoverCode != "jobs.discardStopped" || got.LeftoverParams["name"] != "Echo" {
+		t.Errorf("leftover = %q %v", got.LeftoverCode, got.LeftoverParams)
+	}
 	if err := q.Resume(j.ID); err != nil {
 		t.Fatal(err)
 	}

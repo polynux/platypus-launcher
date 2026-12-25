@@ -145,7 +145,12 @@
     "unknownLocation": "{{title}} is installed, but Platypus doesn't know which folder holds its files.",
     "measureFailed": "The game's size couldn't be measured: {{error}}",
     "notRecorded": "The game is now in {{path}}, but Platypus couldn't save that: {{error}}",
-    "leftover": "The game moved, but the old folder {{path}} couldn't be removed."
+    "leftover": "The game moved, but the old folder {{path}} couldn't be removed.",
+    "isLink": "{{path}} is a link, not the game's folder; move the folder it points to by hand.",
+    "sourceGone": "The game's folder {{path}} isn't there any more.",
+    "inTheWay": "{{path}} is in the way and wasn't made by a move; remove it, then try again.",
+    "mismatch": "{{path}} doesn't match the move that was interrupted; both folders were left as they are.",
+    "failed": "The move failed: {{error}}"
   },
   "plugin": {
     "approvalDeclined": "Approval for {{name}} was declined.",

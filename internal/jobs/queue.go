@@ -1430,6 +1430,8 @@ func (q *Queue) Discard(ctx context.Context, id string) error {
 		j.CleanedAt = q.now().UnixMilli()
 		setLeftover(j, types.NewNotice("jobs.leftover", fmt.Sprintf("The %s plugin can't delete a partial download. Files may remain in %s.", j.Source, j.InstallDir),
 			map[string]string{"plugin": j.Source, "path": j.InstallDir}))
+	case apperr.CodeOf(err) != "": // it says itself why the data is still there
+		setLeftover(j, types.Notice{Message: err.Error(), Code: apperr.CodeOf(err), Params: apperr.ParamsOf(err)})
 	default:
 		setLeftover(j, types.NewNotice("jobs.discardFailed", "Couldn't delete the downloaded data: "+err.Error(), map[string]string{"error": err.Error()}))
 	}

@@ -117,7 +117,7 @@ func (a *App) currentFolder(game types.Game) (string, error) {
 	// on its own.
 	lib, err := a.sourceLibrary(game.Source)
 	if err != nil {
-		return "", fmt.Errorf("reading %s's library: %w", p.Manifest.Name, err)
+		return "", apperr.Wrap("versions.libraryFailed", fmt.Errorf("reading %s's library: %w", p.Manifest.Name, err), map[string]string{"title": game.Title, "error": err.Error()})
 	}
 	for _, g := range lib {
 		if g.ID != game.ID {
@@ -296,6 +296,9 @@ func (a *App) runCoreMove(ctx context.Context, j types.Job) {
 			return
 		}
 		// A cancel ends the job as canceled already; the note is for the rest.
+		if apperr.CodeOf(err) == "" {
+			err = apperr.Wrap("move.failed", err, nil)
+		}
 		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
