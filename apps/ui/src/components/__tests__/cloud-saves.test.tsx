@@ -160,6 +160,18 @@ describe('Cloud saves row: state', () => {
     expect(h.api.checkCloudSaves).toHaveBeenCalledWith(expect.objectContaining({ id: g.id }));
   });
 
+  it('tells a screen reader that a check runs', async () => {
+    let answer = () => {};
+    h.api.checkCloudSaves = vi.fn(() => Effect.promise(() => new Promise<CloudInfo>((ok) => { answer = () => ok(info()); })));
+    render(<CloudSavesPanel game={fresh()} plugin={plugin()} />);
+    await screen.findByTestId('cloud-state');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /check now/i }));
+    expect(await screen.findByRole('status')).toHaveTextContent('checking');
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+  });
+
   it('shows a failed check as an alert', async () => {
     h.api.checkCloudSaves = fail('plugin echo is stopped');
     render(<CloudSavesPanel game={fresh()} plugin={plugin()} />);
