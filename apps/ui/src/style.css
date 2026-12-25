@@ -43,7 +43,7 @@
   --color-danger: oklch(63.7% 0.237 25.331);
   --color-focus: oklch(87.9% 0.169 91.605);
 
-  /* Type floor (DESIGN.md §1.4): mono uppercase labels, and body/hints/notes. */
+  /* Type floor (DESIGN.md, "Type"): mono uppercase labels, and body/hints/notes. */
   --text-micro: 0.71875rem; /* 11.5px */
   --text-hint: 0.75rem; /* 12px */
 
