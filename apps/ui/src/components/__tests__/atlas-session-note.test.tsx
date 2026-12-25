@@ -39,5 +39,14 @@ describe('the Atlas session note', () => {
     const status = within(hero).getByRole('status');
     expect(status.textContent).toMatch(/The Echo plugin stopped/);
     expect(stop.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The same game is also the first card below: the note is said once.
+    expect(screen.getAllByText(/The Echo plugin stopped/)).toHaveLength(1);
+  });
+
+  it('shows on Home under the card of a running game that is not suggested', () => {
+    const other = { ...game, id: 'h', title: 'Backlog', is_installed: false } as Game;
+    render(<AtlasHome games={[{ ...game, last_played_at: 5 } as Game]} allGames={[{ ...game, last_played_at: 5 } as Game, other]} activity={[]} runners={[]} dismissedHero={new Set<string>()} onDismissHero={() => {}} onOpenGame={() => {}} onNavigate={() => {}} sessions={{ g: note }} onStop={vi.fn()} />);
+    expect(within(screen.getByRole('region', { name: 'Backlog' })).queryByRole('status')).toBeNull();
+    expect(screen.getAllByText(/The Echo plugin stopped/)).toHaveLength(1);
   });
 });

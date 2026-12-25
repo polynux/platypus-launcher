@@ -179,7 +179,7 @@ export function AtlasHome({ games, allGames, activity, dismissedHero, onDismissH
                     </Button>
                   ))}
                 </div>
-                <SessionNote session={sessions?.[g.id]} className="mt-1.5 text-text-muted" />
+                {g.id !== suggested?.id && <SessionNote session={sessions?.[g.id]} className="mt-1.5 text-text-muted" />}
               </li>
             );
           })}
