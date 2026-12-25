@@ -44,7 +44,7 @@ func newRefreshEnv(t *testing.T, manifest string, env map[string]string) refresh
 	for k, v := range env {
 		merged[k] = v
 	}
-	e := refreshEnv{fixturesEnv: wineClientEnvWith(t, merged, manifest), file: file, host: &diskHost{}}
+	e := refreshEnv{fixturesEnv: fixturesAppWith(t, merged, manifest, true), file: file, host: &diskHost{}}
 	e.a.host = e.host
 	e.a.pluginEndWait = 5 * time.Second
 	setupEchoClient(t, e.fixturesEnv)
@@ -794,7 +794,7 @@ func TestRefreshNeedsTheProtocol(t *testing.T) {
 func TestRefreshBeforeTheSetup(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "library")
-	e := refreshEnv{fixturesEnv: wineClientEnvWith(t, map[string]string{"ECHO_REFRESH_FILE": file}, wineClientRefreshManifest), file: file, host: &diskHost{}}
+	e := refreshEnv{fixturesEnv: fixturesAppWith(t, map[string]string{"ECHO_REFRESH_FILE": file}, wineClientRefreshManifest, true), file: file, host: &diskHost{}}
 	e.a.host = e.host
 	if err := e.a.RefreshClientLibrary("echo"); !plugins.IsUnavailable(err) {
 		t.Fatalf("refresh before the setup: %v, want -32002", err)

@@ -18,17 +18,17 @@ wait for real intervals because they have no test clock.
   plugin processes, Python plugins, full protocol conformance suites,
   download pacing, polling timeouts.
 - Network (`PLATYPUS_TEST_NETWORK=1`): tests that dial non-loopback
-  hosts. None exist yet; the guard fails the default run if one appears.
+  hosts; the guard fails such a test in the default run.
 - Scripts (root package.json): `test:fast` (default, no network, no
   slow), `test:slow`, `test:network`, `test:all`. `bun run test` keeps
   meaning what CI and agents use today (UI + desktop only, fast set) —
   deliberate: CI already runs Go separately, and agents keep a short
   command for the UI while iterating.
 
-Helpers: `internal/testenv` (`RequireNetwork(t)`, `RequireSlow(t)`).
-Go network guard: `internal/testenv` installs an `http.DefaultTransport`
-+ dialer refusing non-loopback in `TestMain`-driven packages (or via the
-helper). Vitest network guard: `apps/ui/src/test/setup.ts` stubs
+Helpers: `internal/testenv` (`RequireNetwork(t)`, `RequireSlow(t)`, and
+`Build(t, pkg)` for a Go program a test runs, compiled once per run).
+Go network guard: importing `internal/testenv` makes `http.DefaultTransport`
+refuse non-loopback hosts. Vitest network guard: `apps/ui/src/test/setup.ts` stubs
 `fetch` to refuse non-localhost.
 
 ### Isolated clients (`internal/clientns`)

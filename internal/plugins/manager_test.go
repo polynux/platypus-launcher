@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,42 +13,10 @@ import (
 
 	"platypus/internal/jsonrpc"
 	"platypus/internal/settings"
+	"platypus/internal/testenv"
 )
 
-var (
-	echoOnce sync.Once
-	echoBin  string
-	echoErr  error
-)
-
-// sharedBinDir holds the binary a test run builds once; runTests removes it.
-var sharedBinDir string
-
-func runTests(m *testing.M) int {
-	dir, err := os.MkdirTemp("", "platypus-test-bin-")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(dir)
-	sharedBinDir = dir
-	return m.Run()
-}
-
-// buildEcho compiles plugins/echo once per test run.
-func buildEcho(t *testing.T) string {
-	t.Helper()
-	echoOnce.Do(func() {
-		echoBin = filepath.Join(sharedBinDir, "platypus-echo")
-		out, err := exec.Command("go", "build", "-o", echoBin, "platypus/plugins/echo").CombinedOutput()
-		if err != nil {
-			echoErr = errors.New(string(out))
-		}
-	})
-	if echoErr != nil {
-		t.Fatalf("building echo plugin: %v", echoErr)
-	}
-	return echoBin
-}
+const echoPkg = "platypus/plugins/echo"
 
 // install copies the echo plugin into pluginsDir/echo, optionally editing its
 // manifest first.
@@ -59,7 +26,7 @@ func install(t *testing.T, pluginsDir string, edit func(m map[string]any)) strin
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	bin, err := os.ReadFile(buildEcho(t))
+	bin, err := os.ReadFile(testenv.Build(t, echoPkg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +478,7 @@ func TestExecSymlinkOutsideFolder(t *testing.T) {
 	dir := install(t, e.plugins, nil)
 	bin := filepath.Join(dir, "bin/platypus-echo")
 	os.Remove(bin)
-	if err := os.Symlink(buildEcho(t), bin); err != nil {
+	if err := os.Symlink(testenv.Build(t, echoPkg), bin); err != nil {
 		t.Fatal(err)
 	}
 	if p := e.discover(t)["echo"]; p.Status != StatusInvalid {

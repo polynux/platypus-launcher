@@ -3,6 +3,7 @@ package themes
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -183,64 +184,18 @@ func TestParseLayoutLimitsAndVersions(t *testing.T) {
 	}
 }
 
-// Every theme parses with zero warnings; warm ships no layouts and keeps
-// the built-in arrangement.
-func TestBuiltinLayouts(t *testing.T) {
-	for _, th := range All() {
-		if len(th.Info.Warnings) != 0 {
-			t.Errorf("%s: warnings %v, want none", th.Info.ID, th.Info.Warnings)
-		}
+// A theme without a layout for a view, and a theme that is gone, show the
+// built-in arrangement.
+func TestLayoutForFallsBack(t *testing.T) {
+	builtin := LayoutFor("missing", "dashboard")
+	if builtin == nil {
+		t.Fatal("a missing theme resolved no layout")
 	}
-	warm, ok := Find(BaseID)
-	if !ok {
-		t.Fatal("no default theme")
+	if got := LayoutFor(BaseID, "dashboard"); !reflect.DeepEqual(got, builtin) {
+		t.Fatalf("the default theme's dashboard = %+v, want the built-in one", got)
 	}
-	if len(warm.Layouts) != 0 {
-		t.Fatalf("warm ships layouts %v, want none", warm.Layouts)
-	}
-	cool, ok := Find("cool")
-	if !ok {
-		t.Fatal("no cool theme")
-	}
-	dashboard, ok := cool.Layouts["dashboard"]
-	if !ok {
-		t.Fatalf("cool ships layouts %v, want a dashboard layout", cool.Layouts)
-	}
-	if len(dashboard.Regions) != 2 || dashboard.Regions[1].Name != "side" {
-		t.Fatalf("cool dashboard = %+v", dashboard)
-	}
-	library, ok := cool.Layouts["library"]
-	if !ok {
-		t.Fatalf("cool ships layouts %v, want a library layout", cool.Layouts)
-	}
-	if len(library.Regions) != 2 || library.Regions[1].Name != "side" {
-		t.Fatalf("cool library = %+v", library)
-	}
-	game, ok := cool.Layouts["game"]
-	if !ok {
-		t.Fatalf("cool ships layouts %v, want a game layout", cool.Layouts)
-	}
-	if len(game.Regions) != 3 || game.Regions[0].Name != "hero" {
-		t.Fatalf("cool game = %+v, want hero, main and side", game)
-	}
-	// Cool moves the media under the about text; the built-in shows it above.
-	var main *types.ThemeLayoutRegion
-	for i := range game.Regions {
-		if game.Regions[i].Name == "main" {
-			main = &game.Regions[i]
-		}
-	}
-	if main == nil || len(main.Nodes) < 2 || main.Nodes[0].Block != "about" || main.Nodes[1].Block != "media" {
-		t.Fatalf("cool game main = %+v, want about then media", main)
-	}
-	if LayoutFor("warm", "dashboard") == nil || LayoutFor("warm", "library") == nil || LayoutFor("warm", "game") == nil {
-		t.Fatal("warm resolves no layout, want the built-in arrangement")
-	}
-	if LayoutFor("cool", "dashboard") == nil || LayoutFor("cool", "library") == nil || LayoutFor("cool", "game") == nil {
-		t.Fatal("cool resolves no layout, want its dashboard, library and game layouts")
-	}
-	if LayoutFor("missing", "dashboard") == nil {
-		t.Fatal("a missing theme resolved no layout, want the built-in arrangement")
+	if got := LayoutFor("cool", "dashboard"); got == nil || reflect.DeepEqual(got, builtin) {
+		t.Fatalf("cool's dashboard = %+v, want its own", got)
 	}
 	if LayoutFor("cool", "attic") != nil {
 		t.Fatal("an unknown view resolved a layout")
@@ -566,5 +521,31 @@ func TestLayoutXSDPerView(t *testing.T) {
 	xsd := LayoutXSDForView("dashboard")
 	if !strings.Contains(xsd, `name="side"`) || !strings.Contains(xsd, `<xs:enumeration value="left" />`) || !strings.Contains(xsd, `<xs:enumeration value="right" />`) {
 		t.Errorf("enum attr missing from XSD:\n%s", xsd)
+	}
+}
+
+// The chips are decoration: leaving them out warns about nothing and keeps
+// the layout without them, so a theme can hide them.
+func TestParseLibraryHeaderLayoutHidesChips(t *testing.T) {
+	src := `
+<layout view="library-header" catalog="1.2">
+  <region name="bar">
+    <block name="search" />
+    <block name="sort" />
+  </region>
+  <region name="sub">
+    <block name="warnings" />
+  </region>
+</layout>`
+	layout, warnings := parseLayout("library-header", []byte(src))
+	if layout == nil || len(warnings) != 0 {
+		t.Fatalf("chips-free library-header: layout = %+v, warnings = %v, want clean", layout, warnings)
+	}
+	for _, region := range layout.Regions {
+		for _, node := range region.Nodes {
+			if node.Block == "chips" {
+				t.Fatalf("layout = %+v, want no chips block", layout)
+			}
+		}
 	}
 }

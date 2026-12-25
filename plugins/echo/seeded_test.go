@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -13,15 +14,15 @@ func TestSeededLibraryIsDeterministic(t *testing.T) {
 
 	first := bulkGames()
 	second := bulkGames()
+	if len(first) != 25 {
+		t.Fatalf("%d bulk games, want 25", len(first))
+	}
 	if !reflect.DeepEqual(first, second) {
 		t.Fatalf("bulk games differ between identical runs:\nfirst  %+v\nsecond %+v", first[0], second[0])
 	}
 
 	var played, unplayed, withStatus, native int
 	for _, e := range first {
-		if e["installed"] == true {
-			// installed pattern is ECHO_GAMES's own (every fourth).
-		}
 		if lp, _ := e["lastPlayed"].(int64); lp > 0 {
 			played++
 		} else {
@@ -91,13 +92,23 @@ func TestSeededLibraryIsDeterministic(t *testing.T) {
 	}
 
 	// Details carry the seeded releaseDate/compat facts, stably.
-	d1 := seededBulkDetails("bulk-0001")
+	answer, err := dispatch("game.details", json.RawMessage(`{"id":"bulk-0001"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1, _ := answer.(map[string]any)
 	d2 := seededBulkDetails("bulk-0001")
 	if !reflect.DeepEqual(d1, d2) {
 		t.Fatalf("seeded details unstable: %+v vs %+v", d1, d2)
 	}
 	if d1["releaseDate"] == nil || d1["platforms"] == nil {
 		t.Fatalf("seeded details miss facts: %+v", d1)
+	}
+	// Most, not all, name their Steam game, which compat facts are keyed on.
+	if !slices.ContainsFunc([]string{"bulk-0001", "bulk-0002", "bulk-0003", "bulk-0004"}, func(id string) bool {
+		return seededBulkDetails(id)["steamAppId"] != nil
+	}) {
+		t.Fatal("no seeded game names its Steam game")
 	}
 }
 

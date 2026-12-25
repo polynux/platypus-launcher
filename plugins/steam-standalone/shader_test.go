@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"platypus/internal/jobs"
+	"platypus/internal/testenv"
 	"platypus/plugins/steam-standalone/fakesteam"
 )
 
@@ -218,7 +219,7 @@ func TestSteamShaderCacheSkipsCurrentBuckets(t *testing.T) {
 			"shader_dir":    shaderDir,
 			"job_id":        "test-shader",
 		})
-		cmd := exec.Command(prebuiltDL, "shader")
+		cmd := exec.Command(testenv.Build(t, dlPkg), "shader")
 		cmd.Stdin = bytes.NewReader(req)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout

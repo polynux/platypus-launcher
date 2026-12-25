@@ -2,26 +2,26 @@ package app
 
 import (
 	"context"
-	"encoding/json"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 
+	"platypus/internal/dataplug"
 	"platypus/internal/jobs"
 	"platypus/internal/ledger"
 	"platypus/internal/plugins"
 	"platypus/internal/session"
 	"platypus/internal/settings"
 	"platypus/internal/stores"
+	"platypus/internal/testenv"
 	"platypus/internal/types"
 )
 
-// fixturesApp is an App around the real echo plugin with fixture behaviour
-// knobs, wired for installs and launches: settings, queue, ledger, sessions
-// with an event channel, and the store registry.
+// fixturesEnv is an App around the real echo plugin, wired for installs and
+// launches: settings, queue, ledger, sessions with an event channel, and the
+// store registry.
 type fixturesEnv struct {
 	a      *App
 	events chan types.SessionEvent
@@ -32,7 +32,16 @@ const fixturesManifest = `{"id":"echo","name":"Echo","version":"1.0.0","manifest
 	"protocol":{"versions":["1.0","1.1","1.2","1.3","1.4","1.5","1.6","1.7","1.8","1.9","1.10","1.11","1.12","1.13","1.14","1.15","1.16"]},"store":"echo","exec":"bin/platypus-echo-app",
 	"capabilities":["library","install","launch","auth","discard","playtime"]}`
 
+// fixturesApp is a fixturesEnv without a runner. env adds to the plugins'
+// environment, such as echo's behaviour knobs.
 func fixturesApp(t *testing.T, env map[string]string) *fixturesEnv {
+	t.Helper()
+	return fixturesAppWith(t, env, fixturesManifest, false)
+}
+
+// fixturesAppWith is fixturesApp with echo's manifest given, and the fake
+// runner when a test starts Windows programs.
+func fixturesAppWith(t *testing.T, env map[string]string, manifest string, runner bool) *fixturesEnv {
 	t.Helper()
 	root := t.TempDir()
 	st, err := settings.OpenWithHome(filepath.Join(root, "settings.json"), root)
@@ -43,28 +52,34 @@ func fixturesApp(t *testing.T, env map[string]string) *fixturesEnv {
 		t.Fatal(err)
 	}
 	events := make(chan types.SessionEvent, 64)
-	a := &App{settings: st, ctx: context.Background(), optHome: root}
+	a := &App{settings: st, ctx: context.Background(), optHome: root, data: dataplug.NewRegistry()}
 	if a.ledger, err = ledger.Open(filepath.Join(root, "install-history.json")); err != nil {
 		t.Fatal(err)
 	}
 	pluginsDir := filepath.Join(root, "plugins")
-	merged := map[string]string{"ECHO_STEP_MS": "2"}
-	for k, v := range env {
-		merged[k] = v
-	}
+	merged := map[string]string{"ECHO_STEP_MS": "2", "FAKE_RUNNER_RECORD": filepath.Join(root, "runner-record.jsonl")}
+	maps.Copy(merged, env)
 	a.plugins = plugins.NewManager(plugins.Options{
 		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: st,
 		Home: root, Env: merged,
 		OnNotify: a.pluginNotify,
+		OnExit:   func(id string, _ error) { a.failClientRuns(id) },
 	})
 	t.Cleanup(a.plugins.Shutdown)
 	installEchoApp(t, pluginsDir)
-	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(fixturesManifest), 0o644)
+	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644)
+	approved := []string{"echo"}
+	if runner {
+		installFakeRunner(t, pluginsDir)
+		approved = append(approved, "runner")
+	}
 	if _, err := a.plugins.Discover(); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.plugins.Approve("echo"); err != nil {
-		t.Fatal(err)
+	for _, id := range approved {
+		if err := a.plugins.Approve(id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	a.jobs, err = jobs.Open(filepath.Join(root, "jobs.json"), jobBackend{a}, nil)
 	if err != nil {
@@ -72,6 +87,7 @@ func fixturesApp(t *testing.T, env map[string]string) *fixturesEnv {
 	}
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
+	a.jobs.SetWaits(a.jobWaits)
 	runCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); a.jobs.Run(runCtx) }()
@@ -87,6 +103,19 @@ func fixturesApp(t *testing.T, env map[string]string) *fixturesEnv {
 		t.Fatal(err)
 	}
 	return &fixturesEnv{a: a, events: events, root: root}
+}
+
+const fakeRunnerManifest = `{"id":"runner","name":"Fake runner","version":"1.0.0","manifestVersion":1,
+	"protocol":{"versions":["1.17"],"transport":"jsonrpc-stdio"},
+	"exec":"bin/platypus-fake-runner","capabilities":["runner"]}`
+
+func installFakeRunner(t *testing.T, pluginsDir string) {
+	t.Helper()
+	dir := filepath.Join(pluginsDir, "runner")
+	mustDir(t, filepath.Join(dir, "bin"))
+	bin := mustRead(t, testenv.Build(t, "platypus/internal/app/testdata/fakerunner"))
+	mustWrite(t, filepath.Join(dir, "bin", "platypus-fake-runner"), bin, 0o755)
+	mustWrite(t, filepath.Join(dir, "plugin.json"), []byte(fakeRunnerManifest), 0o644)
 }
 
 func (e *fixturesEnv) waitJob(t *testing.T, id, state string) types.Job {
@@ -164,11 +193,7 @@ func installTestRunnerPlugin(t *testing.T, a *App) {
 	dir := filepath.Join(a.plugins.Dir(), "runner")
 	bin := filepath.Join(dir, "bin", "platypus-runner")
 	mustDir(t, filepath.Dir(bin))
-	cmd := exec.Command("go", "build", "-o", bin, "./plugins/runner")
-	cmd.Dir = repoPath("")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build runner plugin: %v: %s", err, output)
-	}
+	mustWrite(t, bin, mustRead(t, testenv.Build(t, "platypus/plugins/runner")), 0o755)
 	mustWrite(t, filepath.Join(dir, "plugin.json"), mustRead(t, repoPath("plugins/runner/plugin.json")), 0o644)
 	if _, err := a.plugins.Discover(); err != nil {
 		t.Fatal(err)
@@ -204,98 +229,6 @@ func TestFixtureCleanExitHasNoHints(t *testing.T) {
 		case <-deadline:
 			t.Fatal("timed out waiting for the stopped launch")
 		}
-	}
-}
-
-// A seeded library returns the same facts each run: the same seed lists the
-// same library, playtime and details through the real plugin process.
-func TestSeededLibraryIsStableThroughTheApp(t *testing.T) {
-	e := fixturesApp(t, map[string]string{"ECHO_GAMES": "30", "ECHO_SEED": "7"})
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	call := func(method string, params, result any) {
-		t.Helper()
-		if err := e.a.plugins.Call(ctx, "echo", method, params, result); err != nil {
-			t.Fatalf("%s: %v", method, err)
-		}
-	}
-	var first, second struct {
-		Games []json.RawMessage `json:"games"`
-	}
-	call("library.list", nil, &first)
-	call("library.list", nil, &second)
-	if !reflect.DeepEqual(first, second) {
-		t.Fatal("library.list differs between identical runs with the same seed")
-	}
-	bulk := 0
-	var played, withStatus int
-	for _, raw := range first.Games {
-		var g struct {
-			ID         string `json:"id"`
-			Installed  bool   `json:"installed"`
-			LastPlayed int64  `json:"lastPlayed"`
-			Status     string `json:"status"`
-		}
-		if err := json.Unmarshal(raw, &g); err != nil {
-			t.Fatal(err)
-		}
-		if len(g.ID) < 5 || g.ID[:5] != "bulk-" {
-			continue
-		}
-		bulk++
-		if g.LastPlayed > 0 {
-			played++
-		}
-		if g.Status != "" {
-			withStatus++
-		}
-	}
-	if bulk != 30 {
-		t.Fatalf("bulk games = %d, want 30", bulk)
-	}
-	if played == 0 || played == bulk {
-		t.Fatalf("seeded lastPlayed: %d of %d played, want a mix", played, bulk)
-	}
-	if withStatus == 0 {
-		t.Fatal("no seeded bulk game carries a status hint")
-	}
-
-	var pt1, pt2 struct {
-		Games []struct {
-			ID      string `json:"id"`
-			Minutes int    `json:"minutes"`
-		} `json:"games"`
-	}
-	call("playtime.list", nil, &pt1)
-	call("playtime.list", nil, &pt2)
-	if !reflect.DeepEqual(pt1, pt2) {
-		t.Fatal("playtime.list differs between identical runs with the same seed")
-	}
-	bulkPT := 0
-	for _, g := range pt1.Games {
-		if len(g.ID) >= 5 && g.ID[:5] == "bulk-" {
-			bulkPT++
-		}
-	}
-	if bulkPT == 0 {
-		t.Fatal("no seeded bulk game reports playtime")
-	}
-
-	var det1, det2 json.RawMessage
-	call("game.details", map[string]any{"id": "bulk-0003"}, &det1)
-	call("game.details", map[string]any{"id": "bulk-0003"}, &det2)
-	if string(det1) != string(det2) {
-		t.Fatal("game.details differs between identical runs with the same seed")
-	}
-	var det struct {
-		ReleaseDate string `json:"releaseDate"`
-		SteamAppID  string `json:"steamAppId"`
-	}
-	if err := json.Unmarshal(det1, &det); err != nil {
-		t.Fatal(err)
-	}
-	if det.ReleaseDate == "" || det.SteamAppID == "" {
-		t.Fatalf("seeded details miss facts: %s", det1)
 	}
 }
 

@@ -1,65 +1,58 @@
-// Atlas layout views (issue #116-#118): the exact required block names per
-// view, straight from the catalog. Flipping a block back to hideable must
-// fail here, not just in the generated docs.
 package themes
 
 import (
-	"sort"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
+
+	"platypus/internal/types"
 )
 
+// The required blocks of every view and the region each comes back in,
+// straight from the catalog. Flipping a block back to hideable, or moving it,
+// must fail here, not just in the generated docs.
 func TestRequiredBlocksPerView(t *testing.T) {
 	got := map[string][]string{}
 	for _, e := range Catalog {
-		if e.Kind != "block" {
-			continue
+		if view, name, ok := splitBlockEntry(e.Entry); ok && e.Kind == "block" && e.Required {
+			got[view] = append(got[view], name+" in "+e.Region)
+			slices.Sort(got[view])
 		}
-		view := e.Entry
-		if i := strings.LastIndex(e.Entry, "."); i >= 0 {
-			view = e.Entry[:i]
-		} else {
-			continue
-		}
-		switch view {
-		case "activity", "fixes", "runners", "downloads", "settings", "library-header":
-		default:
-			continue
-		}
-		if e.Required {
-			got[view] = append(got[view], e.Entry)
-		}
-	}
-	for _, names := range got {
-		sort.Strings(names)
 	}
 	want := map[string][]string{
-		"activity": {},
-		"fixes":    {"fixes.cards"},
-		"runners":  {"runners.available", "runners.default", "runners.installed"},
-		"downloads": {
-			"downloads.finished",
-			"downloads.header",
-			"downloads.queue",
-		},
-		"settings": {
-			"settings.appearance", "settings.artwork", "settings.backups",
-			"settings.chat", "settings.cleanup", "settings.cloud",
-			"settings.folders", "settings.gameinfo", "settings.language",
-			"settings.notices", "settings.prefixes", "settings.ratings",
-			"settings.theme", "settings.tray",
-		},
-		"library-header": {"library-header.warnings"},
+		"downloads":      {"finished in main", "header in top", "queue in main"},
+		"fixes":          {"cards in main"},
+		"game":           {"actions in hero", "back in hero", "outside in hero"},
+		"library":        {"warnings in top"},
+		"library-header": {"warnings in sub"},
+		"plugins":        {"store in main"},
+		"runners":        {"available in main", "default in main", "installed in main"},
+		"settings":       {"appearance in main", "artwork in main", "backups in main", "chat in main", "cleanup in main", "cloud in main", "folders in main", "gameinfo in main", "language in main", "notices in main", "prefixes in main", "ratings in main", "theme in main", "tray in main"},
 	}
-	for view, names := range want {
-		if len(got[view]) != len(names) {
-			t.Errorf("view %s: required = %v, want %v", view, got[view], names)
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("required blocks = %v, want %v", got, want)
+	}
+}
+
+// A layout that leaves a required block out still gets it, in its built-in
+// region, with a warning: what it holds stays reachable in every theme.
+func TestEveryRequiredBlockIsRestored(t *testing.T) {
+	for _, e := range Catalog {
+		if e.Kind != "block" || !e.Required {
 			continue
 		}
-		for i := range names {
-			if got[view][i] != names[i] {
-				t.Errorf("view %s: required = %v, want %v", view, got[view], names)
-				break
+		view, name, _ := splitBlockEntry(e.Entry)
+		for _, regions := range []string{"", fmt.Sprintf(`<region name=%q></region>`, e.Region)} {
+			layout, warnings := parseLayout(view, []byte(fmt.Sprintf(`<layout view=%q>%s</layout>`, view, regions)))
+			if !strings.Contains(strings.Join(warnings, "\n"), fmt.Sprintf("leaves out required block %q", name)) {
+				t.Errorf("%s: warnings = %v, want the required-block warning", e.Entry, warnings)
+			}
+			if layout == nil || !slices.ContainsFunc(layout.Regions, func(r types.ThemeLayoutRegion) bool {
+				return r.Name == e.Region && slices.ContainsFunc(r.Nodes, func(n types.ThemeLayoutNode) bool { return n.Block == name })
+			}) {
+				t.Errorf("%s: layout = %+v, want the block in %s", e.Entry, layout, e.Region)
 			}
 		}
 	}

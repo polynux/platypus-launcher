@@ -28,7 +28,7 @@ const wineClient124Manifest = `{"id":"echo","name":"Echo","version":"1.0.0","man
 
 func clientOpenEnv(t *testing.T, env map[string]string) *fixturesEnv {
 	t.Helper()
-	return wineClientEnvWith(t, env, wineClientOpenManifest)
+	return fixturesAppWith(t, env, wineClientOpenManifest, true)
 }
 
 // pollClientRunning waits until the card reads running (or not), so the
@@ -77,7 +77,7 @@ func TestClientStateNotSetUp(t *testing.T) {
 // A 1.24 wine-client store (no client.openSpec) gets no card, even set up:
 // only 1.25 declares the standalone spec.
 func TestClientStateUnsupportedOn124(t *testing.T) {
-	e := wineClientEnvWith(t, nil, wineClient124Manifest)
+	e := fixturesAppWith(t, nil, wineClient124Manifest, true)
 	j, err := e.a.SetupClient("echo", false)
 	if err != nil {
 		t.Fatalf("SetupClient: %v", err)

@@ -14,7 +14,7 @@ import (
 
 // recentsEnv is chatEnv with the production emit hook: every conversation
 // change folds into the recents, as startChat wires it.
-func recentsEnv(t *testing.T) *App {
+func recentsEnv(t *testing.T) (*App, *chatSink) {
 	t.Helper()
 	a, sink := chatEnv(t)
 	a.chat.Forget("echo")
@@ -30,7 +30,7 @@ func recentsEnv(t *testing.T) *App {
 		},
 		Logf: func(string, ...any) {},
 	})
-	return a
+	return a, sink
 }
 
 // waitRecent polls until the recents hold friend's conversation with text as
@@ -53,7 +53,7 @@ func TestChatConversationsSurviveForget(t *testing.T) {
 	// The Chats tab after a reload: the recents list the session's read and
 	// unread conversations, most recent first, once memory is dropped.
 	t.Parallel()
-	a := recentsEnv(t)
+	a, sink := recentsEnv(t)
 	// Memory only until a data dir opens: the listing still works.
 	a.openChatRecents(t.TempDir())
 	t.Cleanup(a.flushChatRecents)
@@ -70,11 +70,7 @@ func TestChatConversationsSurviveForget(t *testing.T) {
 	if err := a.ChatSend("echo", chatBot, "hi there"); err != nil {
 		t.Fatal(err)
 	}
-	waitSocial(t, "the bot's reply, unread", func() bool {
-		return a.chat.Snapshot("echo", chatBot).Unread == 1
-	})
-	// The preview is recorded on the plugin reader, just after the snapshot
-	// above flips: wait for it too, before dropping memory.
+	waitBotReply(t, a, sink)
 	waitRecent(t, a, chatBot, "ereht ih")
 
 	// A restart drops the conversations from memory; the recents cover them.
@@ -108,7 +104,7 @@ func TestChatConversationsSurviveForget(t *testing.T) {
 // lists them, always read (C1: unread comes only from the live snapshot).
 func TestChatConversationsPersistAcrossRestarts(t *testing.T) {
 	t.Parallel()
-	a := recentsEnv(t)
+	a, _ := recentsEnv(t)
 	dir := t.TempDir()
 	a.openChatRecents(dir)
 	t.Cleanup(a.flushChatRecents)
@@ -191,7 +187,7 @@ func TestChatRecentsFileVersions(t *testing.T) {
 // in the session, and nothing is written.
 func TestChatConversationsMemoryOnly(t *testing.T) {
 	t.Parallel()
-	a := recentsEnv(t)
+	a, _ := recentsEnv(t)
 	echoConfig(t, a, map[string]any{"botDelayMs": 10})
 	if _, err := a.ChatOpen("echo", chatAna); err != nil {
 		t.Fatal(err)
@@ -255,7 +251,7 @@ func TestChatRecentsSaveIsDebounced(t *testing.T) {
 // live conversations forgotten, so the next account starts with no Chats.
 func TestChatRecentsClearedOnLogout(t *testing.T) {
 	t.Parallel()
-	a := recentsEnv(t)
+	a, _ := recentsEnv(t)
 	dir := t.TempDir()
 	a.openChatRecents(dir)
 	t.Cleanup(a.flushChatRecents)
@@ -288,7 +284,7 @@ func TestChatRecentsClearedOnLogout(t *testing.T) {
 // though its rows are still on disk until the next rescan prunes them.
 func TestChatConversationsSkipsPluginsWithoutChat(t *testing.T) {
 	t.Parallel()
-	a := recentsEnv(t)
+	a, _ := recentsEnv(t)
 	dir := t.TempDir()
 	a.openChatRecents(dir)
 	t.Cleanup(a.flushChatRecents)
@@ -309,7 +305,7 @@ func TestChatConversationsSkipsPluginsWithoutChat(t *testing.T) {
 // A rescan that no longer finds a plugin takes its rows with it (C3).
 func TestChatRecentsPrunedOnRemoval(t *testing.T) {
 	t.Parallel()
-	a := recentsEnv(t)
+	a, _ := recentsEnv(t)
 	dir := t.TempDir()
 	a.openChatRecents(dir)
 	t.Cleanup(a.flushChatRecents)
@@ -401,7 +397,7 @@ func (h *chatClearedHost) OpenURL(string) error { return nil }
 // event that names the store and no friend.
 func TestChatRecentsClearedOnLogoutIsAnnounced(t *testing.T) {
 	t.Parallel()
-	a := recentsEnv(t)
+	a, _ := recentsEnv(t)
 	host := &chatClearedHost{}
 	a.host = host
 	a.recordChatRecent(chat.View{

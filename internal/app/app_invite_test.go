@@ -12,58 +12,10 @@ import (
 	"time"
 
 	"platypus/internal/apperr"
-	"platypus/internal/plugins"
-	"platypus/internal/settings"
 	"platypus/internal/social"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
-
-// inviteEnv is socialEnv with the echo plugin speaking 1.24: its manifest
-// and its ECHO_PROTOCOLS both gain the revision, so the gate negotiates it.
-func inviteEnv(t *testing.T) *App {
-	t.Helper()
-	t.Setenv("ECHO_PROTOCOLS", "1.0,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8,1.9,1.10,1.11,1.12,1.13,1.14,1.15,1.16,1.17,1.18,1.19,1.20,1.21,1.22,1.24")
-	root := t.TempDir()
-	st, err := settings.OpenWithHome(filepath.Join(root, "settings.json"), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &App{settings: st, ctx: context.Background(), optHome: root}
-	pluginsDir := filepath.Join(root, "plugins")
-	a.plugins = plugins.NewManager(plugins.Options{
-		Dir: pluginsDir, LogDir: filepath.Join(root, "logs"), DataDir: filepath.Join(root, "data"), Settings: st,
-		Home: root, OnNotify: a.pluginNotify,
-	})
-	t.Cleanup(a.plugins.Shutdown)
-	installEchoApp(t, pluginsDir)
-	data, err := os.ReadFile(repoPath("plugins/echo/plugin.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatal(err)
-	}
-	m["exec"] = "bin/platypus-echo-app"
-	proto := m["protocol"].(map[string]any)
-	proto["versions"] = append(proto["versions"].([]any), "1.24")
-	out, _ := json.Marshal(m)
-	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), out, 0o644)
-	if _, err := a.plugins.Discover(); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.plugins.Approve("echo"); err != nil {
-		t.Fatal(err)
-	}
-	a.social = social.NewManager(social.Options{
-		Backend: socialBackend{a},
-		Enabled: st.SocialEnabled,
-		Emit:    func(social.View) {},
-	})
-	t.Cleanup(a.social.StopAll)
-	return a
-}
 
 func inviteParams(friend, name, storeID, kind, frag string) json.RawMessage {
 	iv := map[string]any{
@@ -95,7 +47,8 @@ func TestInviteGateNeeds124AndAFriend(t *testing.T) {
 	if v := old.social.View("echo"); len(v.Invites) != 0 {
 		t.Fatalf("1.22 invite reached the view: %+v", v.Invites)
 	}
-	a := inviteEnv(t)
+	t.Setenv("ECHO_PROTOCOLS", os.Getenv("ECHO_PROTOCOLS")+",1.24")
+	a, _ := socialEnv(t)
 	a.syncSocial()
 	waitSocial(t, "echo friends", func() bool { return len(a.social.View("echo").Friends) > 0 })
 	a.pluginNotify("echo", social.NoteInvite,

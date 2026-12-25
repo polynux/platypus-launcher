@@ -401,10 +401,10 @@ func TestConformanceSteamStandalone(t *testing.T) {
 	t.Setenv("FAKE_CM_STATE", cmState)
 	_, endpoint := startFakeCM(t, "../../plugins/steam-standalone/testdata/fake_cm.py")
 	// platypus-steam-dl comes from a PATH copy (the copied plugin tree has no
-	// built binary); it was built once in TestMain, before any test could
-	// override HOME. The fake CDN serves the fixture depot and the fake CM
+	// built binary). The fake CDN serves the fixture depot and the fake CM
 	// points the downloader at it.
-	t.Setenv("PATH", prebuiltDLDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dl := testenv.Build(t, "platypus/plugins/steam-standalone/cmd/platypus-steam-dl")
+	t.Setenv("PATH", filepath.Dir(dl)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_DD_STATE", state)
 	fix := fakesteam.Build(fakesteam.ReadKnobs())
 	cdn := fakesteam.StartCDN(t, fix)

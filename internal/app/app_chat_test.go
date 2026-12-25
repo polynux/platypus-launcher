@@ -17,8 +17,28 @@ const (
 
 // chatSink records what the conversation manager emits.
 type chatSink struct {
-	mu  sync.Mutex
-	evs []chat.Event
+	mu     sync.Mutex
+	evs    []chat.Event
+	counts int // chat.unread notifications applied
+}
+
+func (s *chatSink) noted(method string) {
+	if method == chat.NoteUnread {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.counts++
+	}
+}
+
+// waitBotReply waits for the bot's answer: its message, then the store's
+// unread count, which is a notification of its own.
+func waitBotReply(t *testing.T, a *App, sink *chatSink) {
+	t.Helper()
+	waitSocial(t, "the bot's reply, unread", func() bool {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		return sink.counts == 1 && a.chat.Snapshot("echo", chatBot).Unread == 1
+	})
 }
 
 func (s *chatSink) emit(e chat.Event) {
@@ -56,8 +76,8 @@ func (s *chatSink) alerts(friend string) int {
 // plugin, whose manifest declares the chat capability.
 func chatEnv(t *testing.T) (*App, *chatSink) {
 	t.Helper()
-	a, st := socialEnv(t)
 	sink := &chatSink{}
+	a, st := socialEnvWith(t, false, sink.noted)
 	a.chat = chat.NewManager(chat.Options{
 		Backend: chatBackend{a},
 		Alert:   st.ChatAlerts,
@@ -412,7 +432,7 @@ func countText(sent []map[string]string, text string) int {
 // total counts both, and an incoming message's event carries its store.
 func TestChatWithTwoStores(t *testing.T) {
 	t.Parallel()
-	a, st := socialEnvWith(t, true)
+	a, st := socialEnvWith(t, true, nil)
 	sink := &chatSink{}
 	a.chat = chat.NewManager(chat.Options{
 		Backend: chatBackend{a},
@@ -543,9 +563,7 @@ func TestChatUnreadSnapshotSeedsBadges(t *testing.T) {
 	if err := a.ChatSend("echo", chatBot, "hi there"); err != nil {
 		t.Fatal(err)
 	}
-	waitSocial(t, "the bot's reply, unread", func() bool {
-		return a.chat.Snapshot("echo", chatBot).Unread == 1
-	})
+	waitBotReply(t, a, sink)
 	alerts := sink.alerts(chatBot)
 
 	// A restart drops the conversations from memory; the snapshot seeds them again.
@@ -622,7 +640,7 @@ func TestChatUnreadSnapshotNeedsProtocol113(t *testing.T) {
 // the snapshot the login triggers.
 func TestChatUnreadSnapshotAfterLogin(t *testing.T) {
 	t.Parallel()
-	a, _ := chatEnv(t)
+	a, sink := chatEnv(t)
 	echoConfig(t, a, map[string]any{"botDelayMs": 10})
 	if _, err := a.ChatOpen("echo", chatBot); err != nil {
 		t.Fatal(err)
@@ -631,9 +649,7 @@ func TestChatUnreadSnapshotAfterLogin(t *testing.T) {
 	if err := a.ChatSend("echo", chatBot, "hi there"); err != nil {
 		t.Fatal(err)
 	}
-	waitSocial(t, "the bot's reply, unread", func() bool {
-		return a.chat.Snapshot("echo", chatBot).Unread == 1
-	})
+	waitBotReply(t, a, sink)
 	a.chat.Forget("echo")
 
 	st, err := a.PluginAuthComplete("echo", map[string]string{"code": "letmein"})

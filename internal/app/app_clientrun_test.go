@@ -31,7 +31,7 @@ func clientRunEnv(t *testing.T, env map[string]string) *fixturesEnv {
 	for k, v := range env {
 		merged[k] = v
 	}
-	return wineClientEnvWith(t, merged, wineClientRunManifest)
+	return fixturesAppWith(t, merged, wineClientRunManifest, true)
 }
 
 func setupEchoClient(t *testing.T, e *fixturesEnv) {

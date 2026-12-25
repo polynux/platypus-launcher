@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 func TestDownloadStreamWritesFiles(t *testing.T) {
 	key := testKey()
 	m, encMap := buildFixtureDepot(t, key, 4, 4)
-	hosts, _ := startHosts(t, m, encMap, []time.Duration{0, 0, 0, 0}, -1, -1, "")
+	hosts, fakes := startHosts(t, m, encMap, []time.Duration{0, 0, 0, 0}, -1, -1, "")
 	s := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 8, MaxConns: 8, MaxPerHost: 4})
 	dir := t.TempDir()
 	w, err := Preallocate(m, dir)
@@ -33,11 +34,24 @@ func TestDownloadStreamWritesFiles(t *testing.T) {
 	if got := atomic.LoadInt64(&calls); got != int64(len(encMap)) {
 		t.Fatalf("sink calls = %d, want %d", got, len(encMap))
 	}
+	for i, f := range fakes {
+		if atomic.LoadInt64(f.requests) == 0 {
+			t.Fatalf("host %d served nothing", i)
+		}
+	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if bad, _ := Verify(m, dir); len(bad) != 0 {
 		t.Fatalf("verify failed: %v", bad)
+	}
+	// A file damaged afterwards is found.
+	p := filepath.Join(dir, m.Files[0].Name)
+	raw := mustRead(t, p)
+	raw[0] ^= 1
+	mustWrite(t, p, raw)
+	if bad, _ := Verify(m, dir); len(bad) != 1 || bad[0] != m.Files[0].Name {
+		t.Fatalf("verify found %v, want %s", bad, m.Files[0].Name)
 	}
 }
 
@@ -67,14 +81,9 @@ func TestDownloadStreamResumeSkip(t *testing.T) {
 	// Pretend skipped chunks are already written (e.g. restored from
 	// staging one at a time); streaming must not fetch them.
 	got := map[string][]byte{}
-	full := map[string][]byte{}
 	// Fetch everything once to get plaintexts for the skipped set.
 	allHosts, _ := startHosts(t, m, encMap, []time.Duration{0}, -1, -1, "")
-	tmp, err := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 2, MaxConns: 2}).Download(context.Background(), m, 11, allHosts, key, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	full = tmp
+	full := fetchAll(t, NewScheduler(NewClient(), SchedulerConfig{InitialConns: 2, MaxConns: 2}), m, allHosts, key)
 	for id := range skip {
 		if err := w.Write(id, full[id]); err != nil {
 			t.Fatal(err)
@@ -113,10 +122,7 @@ func TestInstallWriterSharedChunk(t *testing.T) {
 	var shared Chunk
 	var sharedPlain []byte
 	s0 := NewScheduler(NewClient(), SchedulerConfig{InitialConns: 1, MaxConns: 1})
-	all, err := s0.Download(context.Background(), m, 11, hosts, key, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	all := fetchAll(t, s0, m, hosts, key)
 	for _, c := range m.Files[0].Chunks {
 		shared = c
 		sharedPlain = all[string(c.ID)]
@@ -134,18 +140,13 @@ func TestInstallWriterSharedChunk(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	raw1, err := os.ReadFile(dir + "/dir/file00.dat")
+	copied, err := os.ReadFile(dir + "/copy.dat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw2, err := os.ReadFile(dir + "/copy.dat")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw2) != string(sharedPlain) {
+	if string(copied) != string(sharedPlain) {
 		t.Fatal("shared chunk not written to second file")
 	}
-	_ = raw1
 }
 
 // TestDownloadStreamSinkErrorReturns proves a failing sink (a full disk)

@@ -32,7 +32,7 @@ func installEchoB(t *testing.T, pluginsDir string) {
 // switch, and switching one off leaves the other connected.
 func TestTwoStoresHaveTheirOwnFriends(t *testing.T) {
 	t.Parallel()
-	a, _ := socialEnvWith(t, true)
+	a, _ := socialEnvWith(t, true, nil)
 	a.syncSocial()
 
 	waitSocial(t, "both friends lists connected", func() bool {

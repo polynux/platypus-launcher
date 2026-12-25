@@ -24,7 +24,7 @@ func heldClientRunEnv(t *testing.T, manifest string, env map[string]string) *fix
 	for k, v := range env {
 		merged[k] = v
 	}
-	e := wineClientEnvWith(t, merged, manifest)
+	e := fixturesAppWith(t, merged, manifest, true)
 	setupEchoClient(t, e)
 	return e
 }

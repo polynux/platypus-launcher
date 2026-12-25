@@ -243,10 +243,10 @@ func setup(t *testing.T) *env {
 	sets, _ := settings.Open(filepath.Join(root, "settings.json"))
 	notes := &notifyLog{}
 	e := &env{t: t, root: root, folder: filepath.Join(root, "Games", "steam"), gamesFolder: filepath.Join(root, "Games"), cmState: cmState, notes: notes}
-	// platypus-steam-dl is built once in TestMain (real environment) and only
-	// copied here, the way install.sh ships it into the plugin's bin/.
+	// platypus-steam-dl is built once per run and copied here, the way
+	// install.sh ships it into the plugin's bin/.
 	// Logins and downloads both go through it, against the fake CM.
-	copyFile(t, prebuiltDL, filepath.Join(binDir, "platypus-steam-dl"), 0o755)
+	copyFile(t, testenv.Build(t, dlPkg), filepath.Join(binDir, "platypus-steam-dl"), 0o755)
 	// The fake CDN serves the fixture depot; the fake CM points the
 	// downloader at it (see fakesteam).
 	e.refreshCDN()

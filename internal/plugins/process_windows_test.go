@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"platypus/internal/testenv"
 )
 
 // The Windows plugin tests drive the test binary itself as the plugin: one
@@ -42,7 +44,7 @@ func TestMain(m *testing.M) {
 		}
 		select {} // killed by the job close or TerminateProcess
 	}
-	os.Exit(runTests(m))
+	os.Exit(testenv.RunTests(m))
 }
 
 func readPluginHelperPid(t *testing.T, file string) int {
