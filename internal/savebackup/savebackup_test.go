@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -781,7 +782,19 @@ func TestRefusalsAreCoded(t *testing.T) {
 			t.Errorf("%s: %v (%s %v)", c.name, c.err, apperr.CodeOf(c.err), apperr.ParamsOf(c.err))
 		}
 	}
-	// A backup in a folder that can't be written to stays, and says why.
+	if !errors.Is(restore(disk), disk) {
+		t.Error("the cause is lost")
+	}
+}
+
+// A backup in a folder that can't be written to stays, and says why.
+func TestAFailedDeleteIsCoded(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs folder permissions that apply")
+	}
+	root := t.TempDir()
+	game := types.Game{ID: "g", Title: "Game"}
+	svc := New(Options{DataDir: root, CacheDir: root, Home: root})
 	src := filepath.Join(root, "a.sav")
 	if err := os.WriteFile(src, []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
@@ -795,10 +808,8 @@ func TestRefusalsAreCoded(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-	if err := svc.Delete(game.ID, b.ID); os.Geteuid() != 0 && (apperr.CodeOf(err) != "savebackup.deleteFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], "permission denied")) {
+	err = svc.Delete(game.ID, b.ID)
+	if apperr.CodeOf(err) != "savebackup.deleteFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], "permission denied") {
 		t.Errorf("delete: %v (%s)", err, apperr.CodeOf(err))
-	}
-	if !errors.Is(restore(disk), disk) {
-		t.Error("the cause is lost")
 	}
 }

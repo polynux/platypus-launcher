@@ -176,11 +176,13 @@ function mapKeys(src, blank, i) {
     if (blank[end] === '{') depth++;
     else if (blank[end] === '}' && --depth === 0) break;
   }
-  return [...src.slice(i, end).matchAll(/"([A-Za-z]\w*)"\s*:/g)].map((m) => m[1]);
+  // A key's colon is still there once strings and comments are blanked out.
+  return [...src.slice(i, end).matchAll(/"([A-Za-z]\w*)"\s*:/g)].filter((m) => blank[i + m.index + m[0].length - 1] === ':').map((m) => m[1]);
 }
 
 // The param names a coded call passes: from the map literal in the call, none
-// for nil, from the literal a variable was last set to. Null when unreadable.
+// for nil, from the literal a variable of the same function was last set to and
+// the keys added to it since. Null when unreadable.
 function paramsOf(src, blank, open) {
   let depth = 0;
   let end = open;
@@ -194,8 +196,12 @@ function paramsOf(src, blank, open) {
   if (arg === 'nil') return [];
   if (arg.startsWith('map[string]string{')) return mapKeys(src, blank, blank.indexOf('{', last));
   if (!/^\w+$/.test(arg)) return null;
-  const set = [...blank.slice(0, open).matchAll(new RegExp(`\\b${arg}\\s*:?=\\s*map\\[string\\]string\\{`, 'g'))].at(-1);
-  return set ? mapKeys(src, blank, set.index + set[0].length - 1) : null;
+  const start = blank.lastIndexOf('\nfunc ', open) + 1;
+  const set = [...blank.slice(start, open).matchAll(new RegExp(`\\b${arg}\\s*:?=\\s*map\\[string\\]string\\{`, 'g'))].at(-1);
+  if (!set) return null;
+  const from = start + set.index;
+  const added = [...src.slice(from, open).matchAll(new RegExp(`\\b${arg}\\["(\\w+)"\\]\\s*=(?!=)`, 'g'))].map((m) => m[1]);
+  return [...mapKeys(src, blank, from + set[0].length - 1), ...added];
 }
 
 const goCodes = new Set();

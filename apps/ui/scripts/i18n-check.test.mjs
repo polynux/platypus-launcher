@@ -170,6 +170,10 @@ describe('i18n:check', () => {
     const known = (call) => go(`1\nfunc f() {\n\tabout := map[string]string{"title": t, "error": e}\n\t_ = ${call}\n}`);
     expect(known('apperr.New("x.failed", "m", about)').exit).toBe(0);
     expect(known('apperr.New("x.failed", "m", other)').exit).toBe(1);
+    const body = (code) => go(`1\nfunc a() {\n\tp := map[string]string{"title": t}\n${code}`);
+    expect(body('\tp["error"] = e\n\t_ = apperr.New("x.failed", "m", p)\n}').exit).toBe(0);
+    expect(body('}\nfunc b(p map[string]string) {\n\t_ = apperr.New("x.plain", "m", p)\n\t_ = apperr.New("x.failed", "m", p)\n}').stderr).toMatch(/can't be read here/);
+    expect(go('apperr.New("x.failed", "m", map[string]string{"title": `"error": `, /* "error": */})').stderr).toMatch(/passes no "error"/);
     // Wrap adds the cause itself.
     for (const call of ['apperr.Wrap("x.failed", err, map[string]string{"title": t})', 'apperr.New("x.failed", "m", map[string]string{"title": t, "error": e.Error()})',
       'apperr.New("x.plain", "m", params)', 'apperr.New("x.plain", "m", nil)']) {

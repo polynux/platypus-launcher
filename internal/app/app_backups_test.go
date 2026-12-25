@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -581,6 +583,19 @@ func TestBackupFailuresAreCoded(t *testing.T) {
 		t.Fatal(err)
 	}
 	fails("savebackup.failed", "error", "not a directory")
+}
+
+// "Update save list" while the list's server fails.
+func TestAFailedSaveListUpdateIsCoded(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
+	t.Cleanup(srv.Close)
+	e.a.savebk = savebackup.New(savebackup.Options{Settings: e.a.settings, DataDir: t.TempDir(), CacheDir: t.TempDir(), ManifestURL: srv.URL, Client: srv.Client()})
+	err := e.a.RefreshSaveManifest()
+	if apperr.CodeOf(err) != "savebackup.listFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], "500") {
+		t.Fatalf("err = %v (%s)", err, apperr.CodeOf(err))
+	}
 }
 
 // Save files that are all links: the backup fails and says so, and an

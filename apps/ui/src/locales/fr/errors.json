@@ -341,7 +341,7 @@
     "restoreFailed": "La restauration a échoué : {{error}}",
     "unsafe": "Cette sauvegarde contient un chemin de fichier dangereux : Platypus a arrêté la restauration.",
     "restoreBlocked": "Rien n'a été restauré : impossible de sauvegarder d'abord les fichiers actuels. {{error}}",
-    "restoreBlockedTooBig": "Rien n'a été restauré : Platypus sauvegarde d'abord les fichiers actuels, et ils dépassent 10 Gio, la taille maximale. Retirez les gros dossiers que vous avez ajoutés dans Emplacements de sauvegarde, puis réessayez.",
+    "restoreBlockedTooBig": "Rien n'a été restauré : Platypus sauvegarde d'abord les fichiers actuels, et ils dépassent 10 Gio, la taille maximale. Si vous avez ajouté de gros dossiers dans Emplacements de sauvegarde, retirez-les, puis réessayez.",
     "noPaths": "Platypus ne connaît aucun chemin de sauvegarde pour {{title}} ; ajoutez-en ou supprimez sans sauvegarde.",
     "failed": "La sauvegarde a échoué : {{error}}",
     "running": "{{title}} est en cours d’exécution ; sauvegardez après sa fermeture.",
