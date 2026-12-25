@@ -832,3 +832,13 @@ func TestClosedClientListsAgain(t *testing.T) {
 		t.Fatalf("library = %+v, want the games", lib.Warnings)
 	}
 }
+
+// A plugin that stopped offering the refresh (it was replaced by an older
+// one) is refused in the UI's language.
+func TestRefreshOfAPluginWithoutIt(t *testing.T) {
+	e := newRefreshEnv(t, wineClientIsolationManifest, nil)
+	err := e.a.RefreshClientLibrary("echo")
+	if apperr.CodeOf(err) != "client.noRefresh" || apperr.ParamsOf(err)["client"] != "Echo" {
+		t.Fatalf("refresh = %v (%v), want client.noRefresh for Echo", err, apperr.ParamsOf(err))
+	}
+}
