@@ -472,9 +472,9 @@ func (t *Theme) setFonts(raw map[string]any, fsys fs.FS, themeDir string) {
 	}
 }
 
-// fontStackCustom checks a font list like fontStack, but a quoted family may
-// also be one the theme ships in [fonts]. It returns the list in canonical
-// form.
+// fontStackCustom checks a font list: families the app bundles or the theme
+// ships in [fonts], in double quotes, and generic families, comma separated.
+// It returns the list in canonical form.
 func (t *Theme) fontStackCustom(v string) (string, error) {
 	var out []string
 	for _, item := range strings.Split(v, ",") {
@@ -506,36 +506,12 @@ func checkToken(name, v string) (string, error) {
 			return v, nil
 		}
 		return "", fmt.Errorf("%q is not a colour (hex, rgb(), hsl() or oklch())", v)
-	case slices.Contains(radiusTokens, name):
+	default: // a radius: font tokens go through fontStackCustom
 		if lengthRe.MatchString(v) {
 			return v, nil
 		}
 		return "", fmt.Errorf("%q is not a length in px or rem", v)
-	default:
-		return fontStack(v)
 	}
-}
-
-// fontStack checks a font list: bundled family names in double quotes and
-// generic families, comma separated. It returns the list in canonical form.
-func fontStack(v string) (string, error) {
-	var out []string
-	for _, item := range strings.Split(v, ",") {
-		item = strings.TrimSpace(item)
-		if len(item) >= 2 && strings.HasPrefix(item, `"`) && strings.HasSuffix(item, `"`) {
-			name := item[1 : len(item)-1]
-			if !slices.Contains(bundledFonts, name) {
-				return "", fmt.Errorf("font %q is not one the app ships", name)
-			}
-			out = append(out, `"`+name+`"`)
-			continue
-		}
-		if !slices.Contains(genericFonts, item) {
-			return "", fmt.Errorf("font %q is neither a bundled family in quotes nor a generic family", item)
-		}
-		out = append(out, item)
-	}
-	return strings.Join(out, ", "), nil
 }
 
 // setWash validates the wash layers. One bad layer costs the whole wash, which

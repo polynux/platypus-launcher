@@ -324,11 +324,10 @@ func (g *gen) tsType(t reflect.Type, collect bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		rec := "Record<" + key + ", " + elem + ">"
 		if t.Name() != "" {
-			return g.resolve(t, rec, collect)
+			return g.resolve(t, collect)
 		}
-		return rec, nil
+		return "Record<" + key + ", " + elem + ">", nil
 	case reflect.Interface:
 		// any / interface{}: the value is JSON, its shape unknown.
 		return "unknown", nil
@@ -336,7 +335,7 @@ func (g *gen) tsType(t reflect.Type, collect bool) (string, error) {
 		if t.Name() == "" {
 			return "", fmt.Errorf("anonymous struct %s needs a named Go type", t)
 		}
-		return g.resolve(t, "", collect)
+		return g.resolve(t, collect)
 	default:
 		return "", fmt.Errorf("cannot map %s (kind %s) to TypeScript", t, t.Kind())
 	}
@@ -346,7 +345,7 @@ func (g *gen) tsType(t reflect.Type, collect bool) (string, error) {
 // StoreType) to their alias reference.
 func (g *gen) primitive(t reflect.Type, ts string, collect bool) (string, error) {
 	if t.Name() != "" && t.PkgPath() != "" {
-		return g.resolve(t, ts, collect)
+		return g.resolve(t, collect)
 	}
 	return ts, nil
 }
@@ -364,9 +363,9 @@ func (g *gen) mapKey(t reflect.Type) (string, error) {
 }
 
 // resolve returns the namespaced reference of a named bridge type, recording
-// it first when collect is set. Structs (underlying "") are emitted as
-// interfaces; named primitives and maps as aliases for underlying.
-func (g *gen) resolve(t reflect.Type, underlying string, collect bool) (string, error) {
+// it first when collect is set. Structs are emitted as
+// interfaces; named primitives and maps as aliases.
+func (g *gen) resolve(t reflect.Type, collect bool) (string, error) {
 	ns, ok := namespaces[t.PkgPath()]
 	if !ok {
 		return "", fmt.Errorf("type %s.%s is outside the bridge packages (types, chat, social)", t.PkgPath(), t.Name())
@@ -382,7 +381,6 @@ func (g *gen) resolve(t reflect.Type, underlying string, collect bool) (string, 
 			g.order = append(g.order, key)
 		}
 	}
-	_ = underlying
 	return ns + "." + t.Name(), nil
 }
 

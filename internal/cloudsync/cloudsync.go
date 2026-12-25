@@ -127,7 +127,6 @@ type Pending struct {
 	StoreID  string             `json:"store_id"`
 	Title    string             `json:"title"`
 	JobID    string             `json:"job_id"`
-	Started  bool               `json:"started"` // the push with JobID was sent; it may have run
 	Ctx      types.CloudContext `json:"ctx"`
 	Since    int64              `json:"since"`
 	// Owed: an earlier session's push was still owed when this launch replaced

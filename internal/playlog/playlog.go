@@ -310,31 +310,12 @@ func (l *Log) Minutes(gameID string) int {
 	return int(l.data.Games[gameID].TotalSec / 60)
 }
 
-// TotalSec is gameID's local total in seconds.
-func (l *Log) TotalSec(gameID string) int64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.data.Games[gameID].TotalSec
-}
-
 // LastPlayed is when gameID last ran (a session started or ended there),
 // unix seconds, or 0 when it never did.
 func (l *Log) LastPlayed(gameID string) int64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.data.Games[gameID].LastPlayed
-}
-
-// Recent returns up to n of gameID's last closed sessions, oldest first.
-// Sessions under MinSessionSec were never kept.
-func (l *Log) Recent(gameID string, n int) []Session {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	recent := l.data.Games[gameID].Recent
-	if n <= 0 || n >= len(recent) {
-		return append([]Session{}, recent...)
-	}
-	return append([]Session{}, recent[len(recent)-n:]...)
 }
 
 // RecentSession is one closed session with the game it belongs to.
