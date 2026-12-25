@@ -4,7 +4,7 @@
 // persists like the classic library mode.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { cleanup, render as rtlRender, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Effect } from 'effect';
 import * as matchers from 'vitest-axe/matchers';
@@ -194,6 +194,24 @@ describe('/22 library bar controls (issue #135)', () => {
     // jsdom has no layout: the row takes the bar's whole height (borders
     // included, which the underline covers) and clips what is past it.
     expect(strip).toHaveClass('overflow-x-auto', 'overflow-y-hidden', 'self-stretch', '-my-px');
+  });
+
+  it('leaves the store tabs the room of the Collections and Filters labels on a narrow window', () => {
+    render(
+      <Shell
+        {...baseProps}
+        view={{ name: 'library', collection: 'c1' }}
+        collections={[{ id: 'c1', name: 'Couch co-op' }] as never}
+      />
+    );
+    // jsdom has no layout: the label shows from the wide breakpoint up, and
+    // the button keeps its name and tooltip without it.
+    for (const [name, label] of [['Couch co-op', 'Couch co-op'], ['Library filters', 'Filters']]) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('title', name);
+      expect(button).toHaveAttribute('aria-label', name);
+      expect(within(button).getByText(label)).toHaveClass('hidden', 'xl:inline');
+    }
   });
 
   it('toggles Sideloaded when custom games exist', async () => {

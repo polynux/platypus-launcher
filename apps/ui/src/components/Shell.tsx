@@ -597,7 +597,8 @@ function MorePlacesMenu({ p }: { p: ShellProps }) {
 // counts, Every store plus one tab per store (its count follows that switch;
 // warning dots for plugins that need attention, the lab's Sideloaded toggle),
 // and the Collections menu, Filters button and list/grid/table view switch on
-// the right.
+// the right. Under the xl width Collections and Filters are icons only, so the
+// store tabs get the room.
 function LibraryBar({ p }: { p: ShellProps }) {
   const { t } = useTranslation(['nav', 'common', 'library']);
   const ownership = p.ownership ?? 'installed';
@@ -785,14 +786,15 @@ function LibraryFiltersButton({ p }: { p: ShellProps }) {
         <button
           type="button"
           aria-label={t('library:listDetail.filtersAria')}
+          title={t('library:listDetail.filtersAria')}
           aria-expanded={open}
           className={cx(
-            'relative inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-xl px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+            'relative inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 xl:px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
             open || activeCount > 0 ? 'bg-surface-strong text-text' : 'text-text-muted hover:bg-surface hover:text-text'
           )}
         >
           <SlidersHorizontal className="h-[15px] w-[15px]" aria-hidden />
-          {t('library:filters')}
+          <span className="hidden xl:inline">{t('library:filters')}</span>
           {activeCount > 0 && <span className="size-1.5 rounded-full bg-accent-strong" aria-label={t('nav:needsAttention')} />}
         </button>
       </DropdownMenuTrigger>
@@ -900,14 +902,16 @@ function CollectionsMenu({ p }: { p: ShellProps }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          aria-label={label}
+          title={label}
           aria-pressed={active != null}
           className={cx(
-            'relative inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-xl px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+            'relative inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 xl:px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
             active ? 'bg-surface-strong text-text' : 'text-text-muted hover:bg-surface hover:text-text'
           )}
         >
           <Layers className="h-[15px] w-[15px]" aria-hidden />
-          <span className="max-w-40 truncate">{label}</span>
+          <span className="hidden max-w-40 truncate xl:inline">{label}</span>
           {active && <span aria-hidden className="absolute inset-x-3 -bottom-[9px] h-0.5 rounded-full bg-accent" />}
         </button>
       </DropdownMenuTrigger>
