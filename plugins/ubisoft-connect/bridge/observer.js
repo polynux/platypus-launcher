@@ -100,11 +100,21 @@ if (!window.__platypusUbi) {
   window.__pbAlive = function () { return 1; };
   // Ubisoft's password form: the shell shows it (inside shadow roots) when
   // no saved session is left, and tells the client nothing. Once it stayed
-  // for three looks, the plugin hears its name, and nothing of the form.
+  // on screen for three looks, the plugin hears its name, and nothing of the
+  // form. One that is only prepared (no size, hidden) doesn't count.
+  var shown = function (el) {
+    var r = el.getBoundingClientRect();
+    if (!el.isConnected || r.width <= 0 || r.height <= 0) return false;
+    if (typeof el.checkVisibility === 'function') return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    var s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility === 'visible';
+  };
   var hasPassword = function (root) {
-    if (root.querySelector('input[type=password]')) return true;
     var all = root.querySelectorAll('*');
-    for (var i = 0; i < all.length; i++) if (all[i].shadowRoot && hasPassword(all[i].shadowRoot)) return true;
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].matches('input[type=password]') && shown(all[i])) return true;
+      if (all[i].shadowRoot && hasPassword(all[i].shadowRoot)) return true;
+    }
     return false;
   };
   var looks = 0;

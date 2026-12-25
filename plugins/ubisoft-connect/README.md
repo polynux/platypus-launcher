@@ -54,7 +54,7 @@ registry selects.** Each run:
    was written back (`QueryResultSetSecureStorageItem`; a heuristic: the
    result doesn't name the item, and live the only delete before sign-in was
    the expired `RememberMeTicket`), a failed result, or Ubisoft's password form
-   staying on the page (the observer reports its presence as
+   staying visible on the page (the observer reports its presence as
    `PlatypusSignInForm`, nothing else: with no saved session left, the shell
    shows it and sends the client nothing) means the session expired: the run
    stops and the job fails with "Ubisoft Connect needs you to sign in again.
