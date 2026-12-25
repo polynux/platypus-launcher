@@ -4,9 +4,9 @@ Research for the Epic plugin (`plugins/epic-legendary`), which wraps
 [legendary](https://github.com/legendary-gl/legendary). Sources: legendary
 `170964e75affc0c04be467ec2b12879376738ef5` (2026-11-04), Heroic's current
 `main` (checked 2026-11-17) and `gaming-stats-api`
-`5fde37fb798f96a50d602b63dfd778dd157241fe` (2026-11-08). No live Epic account
-was used; everything below is read from the source, and the plugin's checks ran
-against fakes.
+`5fde37fb798f96a50d602b63dfd778dd157241fe` (2026-11-08). The
+text is read from the source; "Live results" at the end says what a real
+account confirms.
 
 ## Verify and repair (`game.verify`)
 
@@ -169,20 +169,8 @@ legendary exposes only `--install-tag <tag>` (selective download) and
 So `install-options` stays off; an empty or tag-only dialog would promise more
 than legendary's CLI can do.
 
-## Live checks still needed (real account, read-only first)
+## Still to check
 
-1. `legendary verify` output line formats and the summary wording on a real
-   install, including a large game; a check of a clean install and of one
-   deliberately corrupted file.
-2. `legendary repair` on that corrupted file: fresh check, repair completes,
-   the next check is clean.
-3. `playtime.list`: the endpoint answers the bearer from
-   `legendary get-token --json --bearer`, the response shape is the array
-   above, and minutes match EGL for a few games.
-4. `achievements.list` on a game with known progress (e.g. a completed and a
-   hidden achievement): keys, unlock timestamps and global percentages.
-5. `game.relocated` after a real core move: legendary's record follows it, the
-   game launches from its new folder, and no update is offered.
 6. Previous versions (real account, after an update is available): install a
    game, let Epic publish/keep an update, then
    - update it, and check

@@ -2,8 +2,8 @@
 
 What `plugins/gog-gogdl` reads besides gogdl's own manifest and build data:
 authentication, achievements, playtime, file verification and install options.
-Written 2026-11-17; no GOG account was available, so every endpoint below is
-from the sources named, not from a live call (see "Live checks" at the end).
+Written 2026-11-17. The endpoints come from the sources named; "Live results"
+at the end says which ones a real account confirms.
 
 ## Authentication and credentials
 
@@ -141,26 +141,10 @@ Sources: heroic-gogdl `gogdl/args.py`, `gogdl/dl/managers/v2.py`
 (`calculate_download_size`), `gogdl/dl/objects/v2.py`
 (`calculate_download_size`), `gogdl/dl/managers/linux.py`.
 
-## Live checks still needed
+## Still to check
 
-No account was available, so these are unverified on the wire:
-
-1. `X-Gog-Lc` accepts the mapped code (a bare `de` becomes `de-DE`); if GOG
-   rejects the mapping, achievements fall back to a fixed `en-US`.
-2. The achievements list's paging (`limit` 1000): games with more than one page
-   are assumed not to exist.
-3. `games/<id>/users/<user>/sessions` returns `time_sum` in minutes for a real
-   account, and how many requests a large library tolerates (one per game, at
-   most 25 s of them per call).
-4. Whether `clients/<id>/users/<user>/sessions` is equivalent (comet's form).
-5. A repair on a corrupted Windows install re-downloads only the broken chunks
-   and the post-check comes back clean; and the same for a Linux installer,
-   including that the language and add-ons stay installed.
-6. Depot language codes really are the ones gogdl's table names (`en`, `br`,
-   `cn`, English names) for real multi-language games.
-7. `game.options` on a movie/extra (no installers) answers empty groups rather
-   than an error, and a language GOG dropped from a game is refused when asked
-   for.
+A Linux installer repair (language and add-ons kept), achievements over more
+than one page, and legacy depot language codes (`en`, `br`, `cn`).
 
 ## Live results (arco, 2026-11-17)
 

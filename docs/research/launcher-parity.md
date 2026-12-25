@@ -18,7 +18,7 @@ the user's own account is entitled to.
 1. **Most store features reduce to about ten store-agnostic capabilities** (library, install lifecycle, DLC,
    versions, cloud saves, social, achievements, playtime, redeem, family). Cloud and social are already designed
    ([steam-cloud-social.md](../plans/steam-cloud-social.md)); the rest are small or medium once the capability
-   system is table-driven (§5).
+   system is table-driven.
 2. **Version selection is genuinely possible on GOG, partly on Steam, barely on Epic, unknown on Ubisoft.** GOG
    publishes a public builds list per product and OS (verified live, no login) and Heroic already ships "pin a
    build" on top of `gogdl --build` [src]. Steam lists *branches* (and their manifest ids) in app info, but no
@@ -34,7 +34,7 @@ the user's own account is entitled to.
 4. **Capabilities today are a flat manifest list that core hard-codes** (`knownCapabilities`, a manifest with an
    unknown name is invalid, and the UI tests `plugin.capabilities.includes(...)`). That works for six names and
    will not scale to fifteen: it needs namespaces with versions, per-game availability, and tolerance for
-   capabilities newer than the running core (§5).
+   capabilities newer than the running core. (The shipped system has the last two.)
 5. **Licences matter for reuse.** Playnite and PlayniteExtensions are MIT (their Ubisoft/Epic/GOG/Steam library
    code can be ported with attribution). legendary, gogdl, nile and Heroic are GPL-3.0: keep calling them as
    separate executables (as today), do not copy their code. UplayKit and `galaxy-integration-uplay` are MIT. The
@@ -243,23 +243,8 @@ Goal: a store-agnostic "install a different build" capability. What each store t
   exposes `GetPatch(trackId, trackType)` [src: `DemuxSocketExt.cs`]). Whether tracks other than `DEFAULT` exist
   publicly, or whether the client can install old versions, is unknown. Treat as **unsupported** until proven.
 
-### 3.5 Proposed store-agnostic shape
-
-The shape (details in the plan): `versions.list { id }` returns *channels* and *builds*; `versions.install` is a
-normal install job with a `target`. Differences between stores are expressed as data, not branches in core:
-
-- `kind`: `channel` (a moving pointer: Steam branch, GOG branch) or `build` (an immutable build: GOG build id, a
-  Steam manifest set). Core shows channels as a dropdown and builds as a history list.
-- `requires`: `none`, `password` (branch password, never stored by core), `manifest-id` (user types or pastes it),
-  `archived` (only builds Platypus/the plugin saw).
-- `pinned`: the install should not auto-update. Core keeps "pinned build X" in game settings and tells the plugin
-  on `game.update`.
-- Honest capability: a plugin lists `versions` only if it can do at least one of channel or build selection; the
-  per-game answer comes from `versions.list` (empty channels are fine).
-
-Core also needs a **local install ledger** (store, game id, installed build/channel, date, manifest reference the
-plugin returned) that outlives updates. It is what turns "no history API" into "rollback to previous" for Steam
-and Epic. The ledger lives in core because it is store-agnostic, but plugins decide what an `archiveRef` means.
+The shipped version shape and capability system are in [protocol.md](../plugins/protocol.md), "Versions" and
+"Capabilities".
 
 ---
 
@@ -309,55 +294,6 @@ login in the Wine prefix and read its caches (no Platypus login at all). Option 
 **Recommendation**: Ubisoft plugin, phase A (library from local cache, launch/install/uninstall through the
 client, installed detection) — useful and low-risk. Phase B (web API for friends and playtime) only after Q-U1.
 No native downloads.
-
----
-
-## 5. The capability system
-
-### 5.1 Today [src: `internal/plugins/manifest.go`, `process.go`, `plugtest.go`, `stores/plugin.go`, frontend]
-
-- The manifest lists capability names: `library`, `install`, `launch`, `auth`, `cloud-saves`, `discard`.
-- `knownCapabilities` is a hard-coded map; an unknown name makes the manifest **invalid**. A plugin written for a
-  newer Platypus therefore cannot even be listed by an older one.
-- `initialize` returns `capabilities` too; the conformance suite requires it to equal the manifest's. The manifest
-  is what the UI uses (`plugin.capabilities.includes('install')` in `GamePage.tsx`, `PluginsView.tsx`).
-- Gating is per capability, not per method: `Installable: lg.Installable && s.has("install")`. A missing optional
-  method is signalled by `-32601`, used for `game.details`.
-- Capabilities are global per plugin. There is no way to say "versions work for this game only", which is what
-  the reality is (a Steam game with no beta branches; a GOG game with one build; an Epic game with no archive).
-
-### 5.2 Design forces
-
-1. New feature = new RPC namespace + new UI surface + (sometimes) a core orchestrator (cloud, social).
-2. Plugins and core ship separately; both directions of mismatch must degrade gracefully.
-3. Users should see features appear only where a plugin really offers them, and see why a missing one is missing.
-4. The same capability differs in depth by store (GOG builds vs Steam channels); depth must be data.
-5. Store-specific replication must stay in the plugin so it can be dropped.
-
-### 5.3 Proposal (details in the plan)
-
-1. **Namespaced, versioned capabilities.** Names stay flat strings but may carry a version suffix:
-   `cloud-saves`, `versions@1`. Core knows a registry (`capability -> { methods, minProtocol, surfaces }`) as
-   data, not scattered `if` statements.
-2. **Unknown capabilities are tolerated.** An unrecognised name is ignored with a warning on the Plugins view
-   ("this plugin offers X, which this Platypus doesn't use"); only a malformed name is invalid. Plugins can mark a
-   capability `required` to refuse an older core.
-3. **`initialize` is the truth, the manifest is the promise.** The manifest declares the maximum (shown to the
-   user before approval, hashed); `initialize` returns the subset actually available right now with feature flags
-   (`{"versions": {"channels": true, "builds": true, "password": true}}`), so a missing tool or a logged-out state
-   switches features off without editing files. Conformance: initialize ⊆ manifest.
-4. **Per-game availability** through optional fields on `LibraryGame` / `game.details`
-   (`features: ["versions","dlc","cloud"]`), so the Versions control appears only for games that have something to
-   choose. Failing that, the method answers an empty result.
-5. **Per-method negotiation stays JSON-RPC's `-32601`.** Optional methods inside a declared capability are
-   probed once and cached.
-6. **UI surfaces are bound to the registry.** A surface (cloud row, versions menu, friends summary, DLC list,
-   redeem entry, family badge) declares the capability it needs and renders nothing otherwise. A disabled-state
-   explanation ("Steam Cloud needs a login") comes from the plugin through the state it returns.
-7. **Core orchestrators are capability clients, not store code.** `cloudsync`, `social`, `versions` talk to
-   `Store` interface extensions (`stores.CloudStore`, …) that `stores.Plugin` implements by RPC and that the
-   built-in Steam path may not implement at all. Adding a store never needs core changes; adding a capability
-   does, once.
 
 ---
 

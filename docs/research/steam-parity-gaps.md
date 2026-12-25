@@ -1,8 +1,8 @@
 # Research: Steam client parity gaps in Platypus
 
-Status: research only, written 2026-11-17 on `docs/steam-parity-gaps`. Nothing
-here changes code. Live probes were strictly read-only: a CM logon + PICS
-read through the worktree-built helper with
+Status: the gaps are filed as #198-#207 and built; #202 (redeem) still needs
+its live check. The text describes 2026-11-17. Live probes were strictly
+read-only: a CM logon + PICS read through the worktree-built helper with
 `PLATYPUS_PLUGIN_DATA=$HOME/.local/share/platypus-live/steam`, one anonymous
 public-mirror read, and keyless Web API calls. No token, account name,
 steamid, family id or friend name was printed, logged or committed; account
@@ -307,102 +307,3 @@ login); the plugin needs no change. **S**, value **low-medium**.
   goes through core.
 - **Chat extras** (group chats, voice, images/history search): protocol 1.9
   deliberately excludes them [src].
-
----
-
-## Prioritised top 10 (value × feasibility)
-
-| # | Gap | Why this rank |
-|---|---|---|
-| 1 | DLC ownership + per-DLC install (§1) | High value; protocol + data + licences all exist — pure plugin work |
-| 2 | Offline/cloudSync/lastPlayed flags (§5) | ~20 lines, protocol-ready, answers offline play |
-| 3 | `settings` capability: region select, shader toggle (§9) | Small enabler for §§3–4 |
-| 4 | Compat facts in details: `steamAppId`/`platforms` (§10) | ~10 lines, fixes badges |
-| 5 | `redeem.submit` (§9) | Small, account-write, unblocks key buyers |
-| 6 | News/events link-out (§6) | Keyless API, tiny |
-| 7 | Workshop subscriptions + updates (§2) | Highest remaining user value, but L |
-| 8 | Shader pre-caching fetch (§3) | Needs depot investigation first |
-| 9 | Friend invites / join game (§7) | Needs EMsg identification first |
-| 10 | Bandwidth limit + update schedule (core) (§4) | Core-owned, benefits every store |
-
-## GitHub issue drafts
-
-### 1. Steam: DLC ownership display and per-DLC install
-**Scope:** implement `game.options` with a `dlc` group: enumerate
-`extended.listofdlc` + per-depot `dlcappid` from PICS, resolve ownership via
-the post-logon licence list (`Session.Licenses()`), filter depots at
-install/update/size time; changing options on an installed game is a
-`game.update` with new options (protocol 1.5).
-**Acceptance:** a game with DLC (e.g. Fallout 4, depots tagged per-DLC [live])
-shows owned/unowned add-ons; unchecking an owned DLC removes its depots on
-update; unowned DLC is refused with the store link; `installSize` counts the
-selection.
-
-### 2. Steam: send offline/cloudSync/lastPlayed library hints (1.15)
-**Scope:** `library.list` sets `offline: "ok"` for direct-launch games,
-`"network"` for client-required ones, `cloudSync: false`, `lastPlayed` from
-`rtime_last_played` (already parsed for playtime). No core change.
-**Acceptance:** offline launcher shows the "needs connection" chip only on
-client games; snapshots serve the library with no network.
-
-### 3. Steam: implement `settings` capability (region, shader toggle)
-**Scope:** `settings.schema` with a download-region select (default: current
-cell behaviour incl. `PLATYPUS_STEAM_CELLID` override) and feature flags for
-later work (shader cache); `settings.apply` persists to plugin data.
-**Acceptance:** region change alters CM server-list selection on next
-install; values round-trip through core; secrets never touch settings.
-
-### 4. Steam: send compat facts in `game.details`
-**Scope:** add `steamAppId` (== appid) and `platforms` (from PICS appinfo
-`common`, confirm field name with one PICS read) to `game_details`; leave
-`drm` absent.
-**Acceptance:** `linux-compat` badges resolve without title matching; no
-guessed DRM badge appears.
-
-### 5. Steam: implement `redeem.submit`
-**Scope:** confirm the `ClientRegisterKey` CM path against SteamKit2, then
-`redeem.submit { code }` → register + human message; map refusal to `-32000`.
-Account-write: live tests need explicit approval; never log the code (core
-already redacts to first/last two chars).
-**Acceptance:** valid key grants the game (approved test), rejected key shows
-the store's message, no code in logs.
-
-### 6. Steam: per-game news via keyless ISteamNews
-**Scope:** link-out first (community announcements URL in details/store
-page); optionally a small method feeding core toasts, using
-`ISteamNews/GetNewsForApp/v2` (verified keyless). Read-only.
-**Acceptance:** game page links open that game's news; no auth, no account
-involved.
-
-### 7. Steam: Workshop subscriptions (new `workshop` capability)
-**Scope:** protocol proposal + plugin: `PublishedFile.Subscribe/Unsubscribe/
-GetDetails/QueryFiles/GetItemInfo` + `PublishedFileClient` notifications over
-the existing CM session; content fetch reusing the depot-download path
-(DepotDownloader `-pubfile` pattern, anonymous-first); per-app placement
-rules defaulting to `<install>/workshop/<fileid>`; `SetSubscriptionListFrom-
-Collection` for collections. Subscribe/Unsubscribe are account-write (approval
-required to live-test); no past-version support (upstream limitation).
-**Acceptance:** subscribing downloads current files into the game folder,
-updates arrive on launch path, unsubscribing removes them, collections
-resolve in one call.
-
-### 8. Steam: shader pre-caching download
-**Scope:** first identify the depot/manifest set behind the client's
-`CheckShaderDepotManifest` task for one owned game (live, read-only), then a
-settings-gated background fetch into the prefix at install/update end.
-**Acceptance:** documented depot mapping + cold-start frametime improvement on
-a Fossilize/RADV title; toggle in settings.
-
-### 9. Steam: friend game invites and join
-**Scope:** identify the invite/join EMsg + payload from SteamKit2/
-SteamDatabase (`node-steam-user` has no such API — verified), extend `social`
-with invite notifications, implement join as `launchSpec` with connect args
-for supporting games.
-**Acceptance:** incoming invite surfaces as a toast with Join; joining starts
-the game with the right connect string where the game supports it.
-
-### 10. Core: download bandwidth limit and update schedule
-**Scope:** core-owned (all stores): rate cap on the job downloader path +
-auto-update windows in settings; per-job progress already exists.
-**Acceptance:** capped downloads hold the configured rate; updates outside the
-window wait; works with the Steam plugin unchanged.
