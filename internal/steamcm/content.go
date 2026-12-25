@@ -1,50 +1,19 @@
-// High-level CM calls: token exchange, depot keys, PICS, server list,
-// request codes and CDN tokens. Field numbers come from
+// High-level CM calls: depot keys, PICS, server list, request codes and
+// CDN tokens. Field numbers come from
 // SteamDatabase/Protobufs (steammessages_auth.steamclient.proto,
 // steammessages_clientserver_2.proto, steammessages_clientserver_appinfo.proto,
 // steammessages_contentsystem.steamclient.proto).
 package steamcm
 
 import (
-	"context"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"time"
 
 	"platypus/internal/depot"
 	"platypus/internal/steam"
 )
-
-// Exchange trades the refresh token for an access token over an
-// authenticated CM session, like steam_cm.py's exchange(). Renewal is
-// deliberately not requested: renewing would invalidate the refresh token
-// DepotDownloader keeps in its login key.
-func Exchange(ctx context.Context, refreshToken string) (string, error) {
-	steamID, err := SteamIDFromToken(refreshToken)
-	if err != nil {
-		return "", err
-	}
-	s, err := Dial(ctx, refreshToken)
-	if err != nil {
-		return "", err
-	}
-	defer s.Close()
-	e := &depot.Enc{}
-	e.Str(1, refreshToken)
-	e.Fixed64(2, steamID)
-	body, err := s.Call("Authentication.GenerateAccessTokenForApp#1", e.Bytes(), 30*time.Second)
-	if err != nil {
-		return "", err
-	}
-	m, err := depot.Decode(body)
-	if err != nil {
-		return "", &CMError{Msg: fmt.Sprintf("Steam's token response didn't parse: %v", err)}
-	}
-	if tok := m.Bytes(1); len(tok) > 0 {
-		return string(tok), nil
-	}
-	return "", &CMError{Msg: "Steam's token response carried no access token"}
-}
 
 // DepotKey fetches one depot's decryption key (EMsg 5438/5439,
 // CMsgClientGetDepotDecryptionKey: depot_id = 1, app_id = 2; the response
@@ -306,7 +275,6 @@ type Server struct {
 	UseHTTPS      bool
 	AllowedAppIDs []uint32
 	WeightedLoad  float32
-	CellID        int32
 }
 
 // ServersForSteamPipe fetches the download sources (ContentServerDirectory.
@@ -335,10 +303,9 @@ func (s *Session) ServersForSteamPipe(cellID uint32, maxServers uint32, timeout 
 			continue
 		}
 		sv := Server{
-			Type:   string(sm.Bytes(1)),
-			Host:   string(sm.Bytes(8)),
-			VHost:  string(sm.Bytes(9)),
-			CellID: int32(sm.Int(3)),
+			Type:  string(sm.Bytes(1)),
+			Host:  string(sm.Bytes(8)),
+			VHost: string(sm.Bytes(9)),
 		}
 		switch string(sm.Bytes(12)) {
 		case "https", "all", "valid":
@@ -347,7 +314,7 @@ func (s *Session) ServersForSteamPipe(cellID uint32, maxServers uint32, timeout 
 		if f := sm.AllInts(5); len(f) > 0 {
 			// weighted_load is a float32 on the wire (fixed32).
 			bits := uint32(f[0])
-			sv.WeightedLoad = float32FromBits(bits)
+			sv.WeightedLoad = math.Float32frombits(bits)
 		}
 		for _, a := range sm.AllInts(13) {
 			sv.AllowedAppIDs = append(sv.AllowedAppIDs, uint32(a))
