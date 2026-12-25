@@ -180,7 +180,7 @@ func gameJobsEmpty() bool {
 func TestWindowsJobListsTheGamesProcesses(t *testing.T) {
 	tr, rec, parent, child := startHelperGame(t, "gjob", t.TempDir())
 	gameJobs.Lock()
-	job := gameJobs.m[parent]
+	job := gameJobs.m[parent].job
 	gameJobs.Unlock()
 	for _, room := range []int{64, 1} {
 		pids, _ := jobPids(job, room)

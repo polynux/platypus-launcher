@@ -40,29 +40,35 @@ type wndClassEx struct {
 // PLATYPUS_SESSION_SAVEFILE, as a game saves, and ends; with
 // PLATYPUS_SESSION_STUBBORN it stays. PLATYPUS_SESSION_OPENFILE appears once
 // the window is open. With PLATYPUS_SESSION_CONSOLE it has a console window
-// too: closing that ends a program at once, by default.
+// too: closing that is noted in the file named there and ends the program at
+// once, as it does by default. PLATYPUS_SESSION_CONSOLE_ONLY leaves the game's
+// own window out.
 func runHelperWindow() {
 	runtime.LockOSThread()
-	openHelperWindow("platypus-test-game", func(hwnd, msg, wParam, lParam uintptr) uintptr {
-		const wmDestroy = 0x0002
-		switch msg {
-		case wmClose:
-			_ = os.WriteFile(os.Getenv("PLATYPUS_SESSION_SAVEFILE"), []byte("saved"), 0o644)
-			if os.Getenv("PLATYPUS_SESSION_STUBBORN") == "" {
-				procDestroyWindow.Call(hwnd)
-			}
-			return 0
-		case wmDestroy:
-			procPostQuitMessage.Call(0)
-			return 0
-		}
-		r, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
-		return r
-	})
-	if os.Getenv("PLATYPUS_SESSION_CONSOLE") != "" {
+	console := os.Getenv("PLATYPUS_SESSION_CONSOLE")
+	if console != "" {
 		openHelperWindow(consoleClass, func(hwnd, msg, wParam, lParam uintptr) uintptr {
 			if msg == wmClose {
+				_ = os.WriteFile(console, nil, 0o644)
 				os.Exit(4)
+			}
+			r, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
+			return r
+		})
+	}
+	if os.Getenv("PLATYPUS_SESSION_CONSOLE_ONLY") == "" {
+		openHelperWindow("platypus-test-game", func(hwnd, msg, wParam, lParam uintptr) uintptr {
+			const wmDestroy = 0x0002
+			switch msg {
+			case wmClose:
+				_ = os.WriteFile(os.Getenv("PLATYPUS_SESSION_SAVEFILE"), []byte("saved"), 0o644)
+				if os.Getenv("PLATYPUS_SESSION_STUBBORN") == "" {
+					procDestroyWindow.Call(hwnd)
+				}
+				return 0
+			case wmDestroy:
+				procPostQuitMessage.Call(0)
+				return 0
 			}
 			r, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
 			return r
@@ -221,7 +227,8 @@ func TestWindowsStopOutlastsTheLauncher(t *testing.T) {
 			tr := NewTracker(rec.emit)
 			tr.SetLogDir(t.TempDir())
 			tr.grace = 5 * time.Second
-			if _, err := tr.StartDirect("g", g.cmd, "launcher", nil); err != nil {
+			launcher, err := tr.StartDirect("g", g.cmd, "launcher", nil)
+			if err != nil {
 				t.Fatal(err)
 			}
 			game := readHelperPid(t, filepath.Join(g.dir, "child.pid"))
@@ -232,6 +239,17 @@ func TestWindowsStopOutlastsTheLauncher(t *testing.T) {
 			started := time.Now()
 			if err := tr.Stop("g", false); err != nil {
 				t.Fatal(err)
+			}
+			if stubborn != "" {
+				// Windows must not give the launcher's pid to another game
+				// while the stop still goes by it.
+				waitWindowsDead(t, launcher, 4*time.Second)
+				time.Sleep(500 * time.Millisecond) // until its exit was noticed
+				h, _, _ := procOpenProcess.Call(testQueryAccess, 0, uintptr(launcher))
+				if h == 0 {
+					t.Error("the launcher's pid is free while its game is being stopped")
+				}
+				procCloseHandle.Call(h)
 			}
 			rec.waitState(t, "stopped", 20*time.Second)
 			if ended := time.Since(started); (ended >= tr.grace) != (stubborn != "") {
@@ -249,14 +267,18 @@ func TestWindowsStopOutlastsTheLauncher(t *testing.T) {
 }
 
 // Closing a console window ends its program at once, before it could save, so
-// a game's own window goes first.
-func TestWindowsStopLeavesTheConsoleOfAGameWithAWindow(t *testing.T) {
-	g := newWindowGame(t, "window", "PLATYPUS_SESSION_CONSOLE=1")
-	pid := g.start(t)
-	killProcesses(pid, true, "", false)
-	waitWindowsDead(t, pid, 20*time.Second)
-	if !g.saved() {
-		t.Fatal("the game's console was closed before it could save")
+// it is only for a game with nothing else on screen.
+func TestWindowsStopAndConsoleWindows(t *testing.T) {
+	for _, only := range []string{"", "1"} {
+		console := filepath.Join(t.TempDir(), "console")
+		g := newWindowGame(t, "window", "PLATYPUS_SESSION_CONSOLE="+console, "PLATYPUS_SESSION_CONSOLE_ONLY="+only)
+		pid := g.start(t)
+		killProcesses(pid, true, "", false)
+		waitWindowsDead(t, pid, 20*time.Second)
+		_, err := os.Stat(console)
+		if closed := err == nil; closed != (only != "") || g.saved() == closed {
+			t.Errorf("console only %q: console closed %v, game's window closed %v", only, closed, g.saved())
+		}
 	}
 }
 

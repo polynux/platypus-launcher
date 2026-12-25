@@ -109,8 +109,17 @@ type processEntry32 struct {
 // the handle alone ends nothing (no KILL_ON_JOB_CLOSE by design).
 var gameJobs = struct {
 	sync.Mutex
-	m map[int]syscall.Handle
-}{m: map[int]syscall.Handle{}}
+	m map[int]gameJob
+}{m: map[int]gameJob{}}
+
+// gameJob is a game's job and the handle of its leader, which keeps Windows
+// from giving the leader's pid to another process while the job is known by it.
+type gameJob struct{ job, leader syscall.Handle }
+
+func (j gameJob) close() {
+	procCloseHandle.Call(uintptr(j.job))
+	procCloseHandle.Call(uintptr(j.leader))
+}
 
 // prepareProcess starts the game in its own process group, so a CTRL_BREAK
 // stop reaches everything it spawned and never Platypus. Go's exec already
@@ -149,14 +158,13 @@ func assignGameJob(pid int) {
 		procCloseHandle.Call(job)
 		return
 	}
-	ok, _, _ = procAssignProcessToJob.Call(job, procHandle)
-	procCloseHandle.Call(procHandle)
-	if ok == 0 {
-		procCloseHandle.Call(job)
+	game := gameJob{syscall.Handle(job), syscall.Handle(procHandle)}
+	if ok, _, _ = procAssignProcessToJob.Call(job, procHandle); ok == 0 {
+		game.close()
 		return
 	}
 	gameJobs.Lock()
-	gameJobs.m[pid] = syscall.Handle(job)
+	gameJobs.m[pid] = game
 	gameJobs.Unlock()
 }
 
@@ -171,21 +179,21 @@ func releaseGameJob(pid int) {
 	}
 	gameJobs.Unlock()
 	if found {
-		procCloseHandle.Call(uintptr(job))
+		job.close()
 	}
 }
 
 // waitGameJob returns once every process of a stopped game has ended, or the
 // forced stop has taken its job: a launcher closes at once when asked, while
-// the game it started may still save.
+// the game it started may still save. pid is the leader, which has ended.
 func waitGameJob(pid int) {
 	for {
 		gameJobs.Lock()
-		job, found := gameJobs.m[pid]
+		game, found := gameJobs.m[pid]
 		running := false
 		if found {
-			pids, _ := jobPids(job, 64)
-			running = len(pids) > 0
+			pids, ok := jobPids(game.job, 64)
+			running = !ok || slices.ContainsFunc(pids, func(p int) bool { return p != pid })
 		}
 		gameJobs.Unlock()
 		if !running {
@@ -214,14 +222,14 @@ func killProcesses(pid int, direct bool, _ string, force bool) {
 		return
 	}
 	gameJobs.Lock()
-	job, found := gameJobs.m[pid]
+	game, found := gameJobs.m[pid]
 	if found {
 		delete(gameJobs.m, pid)
 	}
 	gameJobs.Unlock()
 	if found {
-		procTerminateJobObject.Call(uintptr(job), 1)
-		procCloseHandle.Call(uintptr(job))
+		procTerminateJobObject.Call(uintptr(game.job), 1)
+		game.close()
 		return
 	}
 	for _, p := range descendantPids(pid) {
@@ -236,8 +244,8 @@ func gamePids(pid int) []int {
 	// Held until the job is read, so its handle can't be closed meanwhile.
 	gameJobs.Lock()
 	defer gameJobs.Unlock()
-	if job, found := gameJobs.m[pid]; found {
-		if pids, ok := jobPids(job, 64); ok {
+	if game, found := gameJobs.m[pid]; found {
+		if pids, ok := jobPids(game.job, 64); ok {
 			return pids
 		}
 	}
