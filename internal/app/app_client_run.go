@@ -18,7 +18,7 @@ import (
 )
 
 // clientRunTarget is one running core-run client command: its plugin source
-// and job kind, so holds can name what the client is doing.
+// and job kind (or kindRefresh), so holds can name what the client is doing.
 type clientRunTarget struct {
 	source string
 	kind   string
@@ -26,18 +26,24 @@ type clientRunTarget struct {
 
 // clientRuns tracks the core-run client commands (protocol 1.23): one run
 // per job id, like clientSetups. clientRunSource maps a running job to its
-// target, so launches can hold while the client's command runs.
+// target, so launches can hold while the client's command runs. A source
+// runs one command at a time: a second one is refused.
 func (a *App) clientRunBegin(id, source, kind string, cancel context.CancelFunc) (*coreRun, error) {
+	a.clientRunMu.Lock()
+	defer a.clientRunMu.Unlock()
+	for _, t := range a.clientRunSource {
+		if t.source == source {
+			return nil, a.clientBusy(source, t.kind)
+		}
+	}
 	run, err := a.clientRuns.begin(id, cancel)
 	if err != nil {
 		return nil, err
 	}
-	a.clientRunMu.Lock()
 	if a.clientRunSource == nil {
 		a.clientRunSource = map[string]clientRunTarget{}
 	}
 	a.clientRunSource[id] = clientRunTarget{source: source, kind: kind}
-	a.clientRunMu.Unlock()
 	return run, nil
 }
 
@@ -52,6 +58,64 @@ func (a *App) clientRunEnd(id string, run *coreRun) {
 // running (protocol 1.23): the client's games refuse to launch meanwhile.
 func (a *App) clientRunHolding(source string) bool {
 	return a.clientRunKind(source) != ""
+}
+
+// clientName is what the user calls a source's client: its plugin's name.
+func (a *App) clientName(source string) string {
+	if p, ok := a.plugins.Plugin(source); ok {
+		return p.Manifest.Name
+	}
+	return source
+}
+
+// clientBusy refuses what waits for the client's running command.
+func (a *App) clientBusy(source, kind string) error {
+	name := a.clientName(source)
+	enVerb, frVerb := clientRunVerb(kind)
+	return apperr.New("client.busy",
+		fmt.Sprintf("%s is %s; try again once it finishes", name, enVerb),
+		map[string]string{"client": name, "action": enVerb, "actionFr": frVerb})
+}
+
+// clientPlaying refuses a client command of that kind while a game runs.
+func (a *App) clientPlaying(source, kind string) error {
+	name := a.clientName(source)
+	enAction, frAction := clientRunNoun(kind)
+	return apperr.New("client.gameRunning",
+		fmt.Sprintf("%s is running a game; stop it before %s.", name, enAction),
+		map[string]string{"client": name, "action": enAction, "actionFr": frAction})
+}
+
+// clientInUse refuses a client command of that kind while the client is open
+// or runs a game: killing its wineserver would take the game with it.
+func (a *App) clientInUse(source, kind string) error {
+	if !a.wineClientRunning(source) {
+		return nil
+	}
+	if a.clientOpens.running(source) {
+		name := a.clientName(source)
+		return apperr.New("client.open",
+			fmt.Sprintf("%s is open; quit it (from its tray icon too), then try again.", name),
+			map[string]string{"client": name})
+	}
+	return a.clientPlaying(source, kind)
+}
+
+// launchHeldByClient refuses a game's launch while its client runs a command
+// of the core's.
+func (a *App) launchHeldByClient(game types.Game) error {
+	kind := a.clientRunKind(game.Source)
+	switch kind {
+	case "":
+		return nil
+	case kindRefresh: // nothing of the game's own: the client is just busy
+		return a.clientBusy(game.Source, kind)
+	}
+	client := a.clientName(game.Source)
+	enVerb, frVerb := clientRunVerb(kind)
+	return apperr.New("game.clientRunBusy",
+		fmt.Sprintf("%s is %s in %s; launch it once that finishes", game.Title, enVerb, client),
+		map[string]string{"title": game.Title, "client": client, "action": enVerb, "actionFr": frVerb})
 }
 
 // clientRunKind is the kind of the client's running clientRun job, or "".
@@ -114,23 +178,8 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 	if a.clientRunHolding(j.Source) {
 		return fmt.Errorf("%s is busy with another client command; try again once it finishes", j.Title)
 	}
-	if a.wineClientRunning(j.Source) {
-		// Killing the client's wineserver would take the running game
-		// with it: refuse to start while the client runs a game.
-		p, ok := a.plugins.Plugin(j.Source)
-		name := j.Source
-		if ok {
-			name = p.Manifest.Name
-		}
-		if a.clientOpens.running(j.Source) {
-			return apperr.New("client.open",
-				fmt.Sprintf("%s is open; quit it (from its tray icon too), then try again.", name),
-				map[string]string{"client": name})
-		}
-		enAction, frAction := clientRunNoun(j.Kind)
-		return apperr.New("client.gameRunning",
-			fmt.Sprintf("%s is running a game; stop it before %s.", name, enAction),
-			map[string]string{"client": name, "action": enAction, "actionFr": frAction})
+	if err := a.clientInUse(j.Source, j.Kind); err != nil {
+		return err
 	}
 	runCtx, cancel := context.WithCancel(a.ctx)
 	cr, err := a.clientRunBegin(j.ID, j.Source, j.Kind, cancel)
@@ -170,14 +219,17 @@ func (a *App) jobStillRuns(j types.Job) bool {
 // (client.bridgeStop, protocol 1.26) gets to end the job.
 const pluginEndWait = 2 * time.Minute
 
+func (a *App) endWait() time.Duration {
+	if a.pluginEndWait != 0 {
+		return a.pluginEndWait
+	}
+	return pluginEndWait
+}
+
 // awaitPluginEnd fails a job whose plugin stopped the client run and then
 // never ended the job. A later attempt of the job isn't touched.
 func (a *App) awaitPluginEnd(j types.Job) {
-	wait := a.pluginEndWait
-	if wait == 0 {
-		wait = pluginEndWait
-	}
-	deadline := time.Now().Add(wait)
+	deadline := time.Now().Add(a.endWait())
 	for time.Now().Before(deadline) {
 		if !a.jobStillRuns(j) {
 			return
@@ -191,14 +243,25 @@ func (a *App) awaitPluginEnd(j types.Job) {
 	if !a.jobStillRuns(j) {
 		return
 	}
-	name := j.Source
-	if p, ok := a.plugins.Plugin(j.Source); ok {
-		name = p.Manifest.Name
-	}
+	a.jobs.Fail(j.Source, j.ID, a.runNeverEnded(j))
+}
+
+func (a *App) runNeverEnded(j types.Job) error {
+	name := a.clientName(j.Source)
 	enNoun, frNoun := clientRunNoun(j.Kind)
-	a.jobs.Fail(j.Source, j.ID, apperr.New("client.runNeverEnded",
+	return apperr.New("client.runNeverEnded",
 		fmt.Sprintf("%s stopped its client but never ended %s; try again", name, enNoun),
-		map[string]string{"client": name, "action": enNoun, "actionFr": frNoun}))
+		map[string]string{"client": name, "action": enNoun, "actionFr": frNoun})
+}
+
+// runPluginStopped is the failure of a client command of that kind whose
+// plugin died.
+func (a *App) runPluginStopped(source, kind string) error {
+	name := a.clientName(source)
+	enNoun, frNoun := clientRunNoun(kind)
+	return apperr.New("client.runPluginStopped",
+		fmt.Sprintf("%s stopped during %s; try again", name, enNoun),
+		map[string]string{"client": name, "action": enNoun, "actionFr": frNoun})
 }
 
 // clientRunVerb names what a clientRun job does, for hold messages.
@@ -208,6 +271,8 @@ func clientRunVerb(kind string) (en, fr string) {
 		return "updating", "mise à jour"
 	case jobs.KindUninstall:
 		return "uninstalling", "désinstallation"
+	case kindRefresh:
+		return "reading its library", "lecture de sa bibliothèque"
 	default:
 		return "installing", "installation"
 	}
@@ -220,6 +285,8 @@ func clientRunNoun(kind string) (en, fr string) {
 		return "the update", "la mise à jour"
 	case jobs.KindUninstall:
 		return "the uninstall", "la désinstallation"
+	case kindRefresh:
+		return "the refresh", "l'actualisation"
 	default:
 		return "the install", "l'installation"
 	}
@@ -232,11 +299,9 @@ func clientRunNoun(kind string) (en, fr string) {
 // says the user has to stop it. A client that exited by itself keeps what it
 // left (its updater, say), job or launch: its bound ends it.
 func (a *App) failClientRuns(source string) {
+	a.refreshPluginExited(source)
 	for _, game := range a.bridges.orphan(source) {
-		name := source
-		if p, ok := a.plugins.Plugin(source); ok {
-			name = p.Manifest.Name
-		}
+		name := a.clientName(source)
 		a.sessions.Note(game, types.NewNotice("session.unfollowed",
 			name+"'s plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it.",
 			map[string]string{"client": name}))
@@ -248,15 +313,7 @@ func (a *App) failClientRuns(source string) {
 		}
 	}
 	for _, j := range live {
-		p, ok := a.plugins.Plugin(source)
-		name := source
-		if ok {
-			name = p.Manifest.Name
-		}
-		enNoun, frNoun := clientRunNoun(j.Kind)
-		a.jobs.Fail(source, j.ID, apperr.New("client.runPluginStopped",
-			fmt.Sprintf("%s stopped during %s; try again", name, enNoun),
-			map[string]string{"client": name, "action": enNoun, "actionFr": frNoun}))
+		a.jobs.Fail(source, j.ID, a.runPluginStopped(source, j.Kind))
 	}
 }
 
@@ -310,23 +367,8 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		}
 	}
 
-	p, ok := a.plugins.Plugin(j.Source)
-	name := j.Source
-	if ok {
-		name = p.Manifest.Name
-	} else {
+	if _, ok := a.plugins.Plugin(j.Source); !ok {
 		fail(unknownPlugin(j.Source))
-		return
-	}
-	present, err := a.runnerPlugin()
-	if err != nil {
-		fail(err)
-		return
-	}
-	if !present {
-		fail(apperr.New("game.noRunner",
-			fmt.Sprintf("%s needs the runner plugin to run its client", name),
-			map[string]string{"title": name + " client"}))
 		return
 	}
 	wrapped, err := a.wrapClientRun(j, clientDir, run)
@@ -352,6 +394,16 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 // prefix: the default runner and none of the game's settings, like a client
 // setup (protocol 1.20, S1).
 func (a *App) wrapClientRun(j types.Job, clientDir string, run *stores.ClientRun) (*prepared, error) {
+	present, err := a.runnerPlugin()
+	if err != nil {
+		return nil, err
+	}
+	if !present {
+		name := a.clientName(j.Source)
+		return nil, apperr.New("game.noRunner",
+			fmt.Sprintf("%s needs the runner plugin to run its client", name),
+			map[string]string{"title": name + " client"})
+	}
 	game := types.Game{
 		ID:     stores.ClientGameID(j.Source),
 		Source: j.Source,

@@ -130,6 +130,7 @@ export interface CoreApi {
   PreviewLaunchCommand(game: types.Game): Promise<string>;
   PreviewRestoreSaveBackup(game: types.Game, backupID: string): Promise<types.RestorePreview>;
   RedeemCode(source: string, code: string): Promise<types.RedeemResult>;
+  RefreshClientLibrary(source: string): Promise<void>;
   RefreshDiskUsage(): Promise<types.DiskUsage>;
   RefreshSaveManifest(): Promise<void>;
   RememberCollectionTitles(titles: Record<string, string>): Promise<types.Collection[]>;
@@ -339,6 +340,7 @@ export const coreMethods: (keyof CoreApi)[] = [
   'PreviewLaunchCommand',
   'PreviewRestoreSaveBackup',
   'RedeemCode',
+  'RefreshClientLibrary',
   'RefreshDiskUsage',
   'RefreshSaveManifest',
   'RememberCollectionTitles',

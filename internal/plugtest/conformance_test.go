@@ -64,6 +64,39 @@ func TestConformanceEcho(t *testing.T) {
 	}.Conformance(t)
 }
 
+// An echo whose library only its client reads (protocol 1.27) is asked for a
+// refresh run; the plain one, which doesn't declare the feature, never is.
+func TestConformanceEchoRefresh(t *testing.T) {
+	testenv.RequireSlow(t)
+	file := filepath.Join(t.TempDir(), "library")
+	if err := os.WriteFile(file, []byte("1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		file string
+		want int
+	}{{file, 2}, {"", 0}} {
+		s := plugtest.Suite{
+			ID:      "echo",
+			CopyDir: "../../plugins/echo",
+			BuildCmd: []string{"go", "build", "-o", "plugins/echo/bin/platypus-echo",
+				"platypus/plugins/echo"},
+			BuildOut:          "plugins/echo/bin/platypus-echo",
+			NoUninstallCancel: true,
+			Env:               map[string]string{"ECHO_REFRESH_FILE": tc.file},
+			Login: func(t *testing.T, s *plugtest.Session) {
+				if err := s.Call("auth.complete", map[string]any{"fields": map[string]string{"code": "letmein"}}, nil); err != nil {
+					t.Fatal(err)
+				}
+			},
+			PickGame: func(t *testing.T, games []types.Game) types.Game { return pick(t, games, "tiny") },
+		}
+		if got := echoCalls(t, s.Conformance(t))["client.refreshSpec"]; got != tc.want {
+			t.Errorf("ECHO_REFRESH_FILE=%q: client.refreshSpec asked %d times, want %d", tc.file, got, tc.want)
+		}
+	}
+}
+
 // echoAllCapabilities declares every capability in the registry (the unused
 // ones too), then lets initialize switch some off and report features.
 func echoAllCapabilities(env map[string]string) plugtest.Suite {

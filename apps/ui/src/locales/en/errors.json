@@ -51,7 +51,11 @@
     "isolationBlocked": "{{client}} can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does).",
     "runNeverEnded": "{{client}} stopped its client but never ended {{action}}; try again.",
     "runPluginStopped": "{{client}} stopped during {{action}}; try again.",
-    "runFailed": "{{client}}'s client didn't start or stopped with an error: {{error}}"
+    "runFailed": "{{client}}'s client didn't start or stopped with an error: {{error}}",
+    "jobPending": "{{client}} has an operation in Downloads; try again once it finishes.",
+    "refreshing": "Reading the {{client}} library…",
+    "signIn": "{{client}} needs you to sign in again. Open it from its card in Plugins, sign in and quit it, then refresh its library.",
+    "refreshFailed": "The {{client}} library couldn't be refreshed: {{error}}"
   },
   "cloud": {
     "none": "This game has no cloud saves Platypus can sync.",

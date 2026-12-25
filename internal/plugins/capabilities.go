@@ -47,7 +47,7 @@ const (
 
 var registry = []Capability{
 	{Name: "library", Since: rev10, Orchestrated: true,
-		Methods: []string{"library.list"}, OptionalMethods: []string{"game.details"},
+		Methods: []string{"library.list"}, OptionalMethods: []string{"game.details", "client.refreshSpec"}, // a library only the client reads (1.27)
 		Surfaces: []string{"library", "game-page"}},
 	{Name: "install", Since: rev10, Orchestrated: true,
 		Methods:  []string{"game.installSize", "game.install", "game.update", "game.uninstall", "job.cancel"},

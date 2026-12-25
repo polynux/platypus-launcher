@@ -235,16 +235,8 @@ func (a *App) heldByJob(game types.Game) error {
 		if _, ok := a.jobs.Holding(stores.ClientGameID(game.Source), jobs.KindClientSetup); ok {
 			return apperr.New("game.launchBusy", fmt.Sprintf("%s is being set up; launch it once that finishes", game.Title), map[string]string{"title": game.Title, "what": "set up"})
 		}
-		if kind := a.clientRunKind(game.Source); kind != "" {
-			enVerb, frVerb := clientRunVerb(kind)
-			p, ok := a.plugins.Plugin(game.Source)
-			client := game.Source
-			if ok {
-				client = p.Manifest.Name
-			}
-			return apperr.New("game.clientRunBusy",
-				fmt.Sprintf("%s is %s in %s; launch it once that finishes", game.Title, enVerb, client),
-				map[string]string{"title": game.Title, "client": client, "action": enVerb, "actionFr": frVerb})
+		if err := a.launchHeldByClient(game); err != nil {
+			return err
 		}
 	}
 	j, ok := a.jobs.Holding(game.ID, jobs.KindMove, jobs.KindVerify, jobs.KindBackup, jobs.KindRestore, jobs.KindRemove, jobs.KindWorkshop)

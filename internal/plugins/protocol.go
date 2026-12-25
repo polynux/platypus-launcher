@@ -119,6 +119,9 @@ type LibraryDLC struct {
 
 type LibraryList struct {
 	Games []LibraryGame `json:"games"`
+	// RefreshedAt is when a run of the store's client last read this list, in
+	// Unix seconds (protocol 1.27). Absent: the list needs no such run.
+	RefreshedAt *int64 `json:"refreshedAt,omitempty"`
 }
 
 // GameSaveContext supplies store-owned save roots and Wine identity (1.17).
@@ -424,7 +427,8 @@ type InstallSize struct {
 // game.uninstall may answer (protocol 1.23, issue #212): the core runs it
 // under the runner in the pinned client prefix as part of the plugin's job,
 // validated like a client.setup exe. The plugin still owns the job and ends
-// it with job.done / job.failed from its own watch.
+// it with job.done / job.failed from its own watch. client.refreshSpec
+// answers one too (protocol 1.27).
 type ClientRunSpec struct {
 	Exe       string            `json:"exe"`
 	Args      []string          `json:"args,omitempty"`
@@ -562,6 +566,9 @@ type JobUpdate struct {
 	Speed   float64  `json:"speed,omitempty"` // bytes per second
 	Percent *float64 `json:"percent,omitempty"`
 	Error   string   `json:"error,omitempty"`
+	// Code, on job.failed of a library refresh (protocol 1.27), is
+	// CodeAuthRequired when the user has to sign in to the client again.
+	Code int `json:"code,omitempty"`
 	// Installed, on job.done of an install or update, says which version the
 	// plugin put on disk. Platypus appends it to the game's install ledger.
 	Installed *types.Installed `json:"installed,omitempty"`

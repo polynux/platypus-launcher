@@ -1,4 +1,4 @@
-# Store plugin protocol (1.26, draft)
+# Store plugin protocol (1.27, draft)
 
 A store plugin is a folder in `~/.local/share/platypus/plugins/<id>/` with a
 `plugin.json` and an executable. Platypus starts the executable on demand and talks
@@ -123,7 +123,7 @@ other errors can contain.
 | `auth.begin` | | `{ url?, instructions?, qr?, fields: [{ id, label, secret?, placeholder? }] }` |
 | `auth.complete` | `{ fields: { <id>: value } }` | `{ loggedIn, user? }` |
 | `auth.logout` | | `{ loggedIn }` |
-| `library.list` | | `{ games: [LibraryGame] }` |
+| `library.list` | | `{ games: [LibraryGame], refreshedAt? }` (`refreshedAt` 1.27, [Library refreshes](#library-refreshes-127)) |
 | `game.details` | `{ id, terms? }` | `GameDetails` (with `terms` from 1.11, media from 1.12, news from 1.19) |
 | `game.saveContext` | `{ id }` | `{ roots?, storeUserId?, prefix?, windows?, proton?, winUser? }` |
 | `game.installSize` | `{ id, target?, options? }` | `{ downloadBytes, diskBytes }` |
@@ -427,7 +427,7 @@ Report progress with notifications:
 |---|---|
 | `job.progress` | `{ jobId, phase?, bytes?, total?, speed?, percent? }` (`speed` in bytes/s; send it whenever the tool reports one) |
 | `job.done` | `{ jobId, installed?, verify? }` (`installed` only with the `versions` capability, see [Versions](#versions); `verify` only for a `game.verify` job, see [Verify and move](#verify-and-move-14)) |
-| `job.failed` | `{ jobId, error }` |
+| `job.failed` | `{ jobId, error, code? }` (`code` only for a library refresh, see [Library refreshes](#library-refreshes-127)) |
 | `job.terms` | `{ jobId, terms: [{ id, title, version, text }] }` (1.26: a licence the job waits on, see [Job terms](#job-terms-126)) |
 | `log` | `{ level, message }` (goes to the plugin's log file) |
 
@@ -747,7 +747,7 @@ that doesn't know it.
   given, it is the manifest's `version`.
 - **Negotiation.** The manifest declares the versions the plugin speaks
   (`protocol.versions`). `initialize` carries the versions Platypus speaks
-  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26"]`, and the legacy `api: 1`); the plugin answers with
+  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27"]`, and the legacy `api: 1`); the plugin answers with
   `protocol`, the highest it shares with Platypus. Platypus checks that the pick is one
   it offered and the manifest declares. A plugin that predates negotiation leaves
   `protocol` out and is taken to speak the highest version the manifest and Platypus
@@ -775,6 +775,7 @@ that doesn't know it.
   1.21: [Download limit](#download-limit-121). 1.22: [Workshop](#workshop-122).
   1.23: [Client-run commands](#client-run-commands-123). 1.24: [Game invites](#game-invites-124). 1.25: `client.openSpec`.
   1.26: [Isolated clients](#isolated-clients-126), [Job terms](#job-terms-126).
+  1.27: [Library refreshes](#library-refreshes-127).
   A capability newer than the negotiated version is off for that plugin: Platypus never calls its methods.
 - **Transport.** Today the only transport is `jsonrpc-stdio` (this document). It
   is an interface in `internal/plugins`: a future transport is a new
@@ -790,7 +791,7 @@ plugin read the same table. Names are lowercase words joined by `-`.
 
 | Capability | Since | Methods | Optional methods |
 |---|---|---|---|
-| `library` | 1.0 | `library.list` | `game.details` |
+| `library` | 1.0 | `library.list` | `game.details`, `client.refreshSpec` (1.27) |
 | `install` | 1.0 | `game.installSize`, `game.install`, `game.update`, `game.uninstall`, `job.cancel` | |
 | `launch` | 1.0 | `game.launchSpec` | `client.setup` (1.20), `client.openSpec` (1.25) |
 | `auth` | 1.0 | `auth.status`, `auth.begin`, `auth.complete`, `auth.logout` | |
@@ -1943,6 +1944,56 @@ job.termsAccepted { jobId }                                          core -> plu
   accepted for the game is answered at once, without asking again.
 - **Waiting.** The plugin bounds its own wait and fails the job readably when
   nobody answers. `job.terms` from a plugin below 1.26 is ignored.
+
+## Library refreshes (1.27)
+
+Some stores' libraries can only be read by their own client (Ubisoft Connect
+encrypts its caches on disk). The plugin keeps what the client last answered
+and lists that; the core runs the client once, hidden, when a new answer is
+needed.
+
+```
+initialize          -> { ..., features: { "library": { "clientRefresh": true } } }
+library.list        -> { games, refreshedAt? }
+client.refreshSpec  { prefix, jobId } -> { exe, args?, env?, redact?, isolation? }
+job.done            { jobId }                  plugin -> core
+job.failed          { jobId, error, code? }    plugin -> core
+```
+
+- **Opting in.** The `clientRefresh` feature of `library`, from a plugin that
+  negotiated 1.27 or later. Platypus never sends `client.refreshSpec` to any
+  other.
+- **`refreshedAt`.** When a run of the client last read the list, in Unix
+  seconds (0 when that isn't known). Leave it out when the list needs no run
+  to be current.
+- **When.** Platypus asks for a run by itself when `library.list` answers
+  `-32002` (there is no list to show) or a `refreshedAt` more than 7 days old,
+  and when the user presses "Refresh library" on the plugin card. By itself it
+  stops at the first run that fails or leaves the list as old as it was: until
+  Platypus restarts, only the user starts another. It also waits, for the next
+  time the library is listed, while the machine is offline or any game runs.
+- **Holds.** No run starts while the plugin has a queued or running job, a
+  game session, a client command or its client open; the user's request is
+  refused with the reason. During the run, launches, client commands and
+  opening the client are refused like during a
+  [client-run command](#client-run-commands-123).
+- **`client.refreshSpec`.** Answers the client command, in the shape of a
+  `clientRun`: Platypus validates it the same way and runs it in the client's
+  `prefix`, isolated when it says so. Its bridge states carry the `jobId` (see
+  [Isolated clients](#isolated-clients-126)). The command must show no window,
+  and exit once the library is read. `-32002` means "not now" (the client isn't
+  set up, nobody signed in to it yet, a run of it isn't over): nothing failed,
+  and Platypus may ask again at the next listing. Any other error is a failed
+  refresh.
+- **`jobId`.** It names this run only and is in no queue: there is no
+  `job.cancel` and `job.progress` is ignored. End it with `job.done` once
+  `library.list` answers the new list and the client is gone, or with
+  `job.failed`; `code: -32001` says that the user has to sign in to the client
+  again, which Platypus says in its own words, with where to do it. A command
+  that exited without either fails after 2 minutes. Platypus stops a run after
+  15 minutes, when the plugin exits or is turned off, and when it quits.
+- **After.** Platypus lists the library again. Until then the store shows that
+  its library is being read, in place of its `-32002` message.
 
 ## Game invites (1.24)
 

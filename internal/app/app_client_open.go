@@ -142,6 +142,8 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 		st.SetupJob = &j
 	}
 	st.ClientRunBusy = a.clientRunHolding(source)
+	st.CanRefresh = a.refreshesLibrary(source)
+	st.Refresh, st.Refreshing = a.refreshNotice(source), a.refreshes.of(source).job != ""
 	return st, nil
 }
 
@@ -180,10 +182,7 @@ func (a *App) OpenClient(source string) (string, error) {
 			map[string]string{"client": name, "action": "setting up", "actionFr": "configuration"})
 	}
 	if kind := a.clientRunKind(source); kind != "" {
-		enVerb, frVerb := clientRunVerb(kind)
-		return "", apperr.New("client.busy",
-			fmt.Sprintf("%s is %s; try again once it finishes", name, enVerb),
-			map[string]string{"client": name, "action": enVerb, "actionFr": frVerb})
+		return "", a.clientBusy(source, kind)
 	}
 	if a.wineClientRunning(source) {
 		return "", apperr.New("client.running",
@@ -249,11 +248,18 @@ func (a *App) OpenClient(source string) (string, error) {
 	// Note the wine session before the process can exit: an instant exit
 	// still clears it in the waiter, never leaving Running stuck.
 	a.noteWineSession(game.ID, source)
-	started, _, err := a.startClientCommand(cmd, open.Isolation, source, name, "")
-	if err != nil {
+	failed := func(err error) (string, error) {
 		a.clearWineSession(game.ID)
 		_ = lw.Close()
-		return "", fmt.Errorf("%s client: %w", name, err)
+		return "", err
+	}
+	// Again now that the client is noted: a library refresh starts by itself.
+	if kind := a.clientRunKind(source); kind != "" {
+		return failed(a.clientBusy(source, kind))
+	}
+	started, _, err := a.startClientCommand(cmd, open.Isolation, source, name, "")
+	if err != nil {
+		return failed(fmt.Errorf("%s client: %w", name, err))
 	}
 	runCtx, cancel := context.WithCancel(a.ctx)
 	run := &openRun{cancel: cancel, done: make(chan struct{})}
@@ -281,12 +287,11 @@ func (a *App) waitOpenClient(ctx context.Context, run *openRun, source, gameID s
 	}
 	_ = lw.Close()
 	a.clientOpens.remove(source, run)
-	// The opened client is no session, so nothing else tells the plugin
-	// card it ended (closed, or exited to restart into an update): the
-	// "client" event (the plugin id) makes it read the client state again.
-	if a.host != nil {
-		a.host.Emit("client", source)
-	}
+	// The opened client is no session, so nothing else tells the UI it ended
+	// (closed, or exited to restart into an update). The user may have signed
+	// in or bought a game in it: the library is listed again.
+	a.invalidateLibrary(source)
+	a.clientChanged(source)
 }
 
 // stopOpenClient stops the standalone client opened from the card, if one
