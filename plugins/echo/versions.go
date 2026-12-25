@@ -8,13 +8,11 @@ package main
 // Channels: latest (build b300), beta (b310, password "platypus-beta"), legacy
 // (b100). Builds: b310, b300, b290, b200, b100, plus every build Platypus's ledger
 // says was installed here ("archive"), plus any build typed as `manual`
-// (b followed by digits). Knob ECHO_VERSIONS_OFF takes a comma list of
-// channels, builds, manual, links and leaves those parts out of versions.list.
+// (b followed by digits).
 
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -91,25 +89,12 @@ func findBuild(id string) (buildDef, bool) {
 	return buildDef{}, false
 }
 
-// versionsOff says whether the ECHO_VERSIONS_OFF knob leaves a part out.
-func versionsOff(part string) bool {
-	knobMu.Lock()
-	defer knobMu.Unlock()
-	return slices.Contains(kn.VersionsOff, part)
-}
-
 func unlockKey(game, channel string) string { return game + "/" + channel }
 
 // versionsFeatures is what initialize reports for the capability unless
-// ECHO_FEATURES says otherwise. Callers hold knobMu.
+// ECHO_FEATURES says otherwise.
 func versionsFeatures() map[string]bool {
-	off := func(part string) bool { return slices.Contains(kn.VersionsOff, part) }
-	return map[string]bool{
-		"channels": !off("channels"),
-		"builds":   !off("builds"),
-		"password": true,
-		"manual":   !off("manual"),
-	}
+	return map[string]bool{"channels": true, "builds": true, "password": true, "manual": true}
 }
 
 // resolveTarget turns a target into the version to install. No target means
@@ -214,61 +199,53 @@ func versionsList(p params) (any, error) {
 	}
 	stMu.Unlock()
 
-	if !versionsOff("channels") {
-		var channels []map[string]any
-		for _, c := range channelDefs {
-			e := map[string]any{
-				"id": c.id, "name": c.name, "description": c.description, "updatedAt": c.updated,
-				"buildId": c.build, "requires": "none", "unlocked": unlocked[c.id],
-				"current": installed && rec.Channel == c.id,
-			}
-			if c.password {
-				e["requires"] = "password"
-			}
-			channels = append(channels, e)
+	var channels []map[string]any
+	for _, c := range channelDefs {
+		e := map[string]any{
+			"id": c.id, "name": c.name, "description": c.description, "updatedAt": c.updated,
+			"buildId": c.build, "requires": "none", "unlocked": unlocked[c.id],
+			"current": installed && rec.Channel == c.id,
 		}
-		res["channels"] = channels
-	}
-	if !versionsOff("builds") {
-		var builds []map[string]any
-		known := map[string]bool{}
-		for _, b := range buildDefs {
-			known[b.id] = true
-			e := map[string]any{
-				"id": b.id, "name": b.name, "publishedAt": b.published, "source": "store",
-				"available": unlocked[b.channel] || b.channel == "", "current": installed && rec.Build == b.id,
-			}
-			if b.channel != "" {
-				e["channel"] = b.channel
-			}
-			builds = append(builds, e)
+		if c.password {
+			e["requires"] = "password"
 		}
-		for _, l := range p.Ledger {
-			if l.Build == "" || known[l.Build] {
-				continue
-			}
-			known[l.Build] = true
-			name := l.VersionName
-			if name == "" {
-				name = "build " + l.Build
-			}
-			published, _, _ := strings.Cut(l.Date, "T")
-			builds = append(builds, map[string]any{
-				"id": l.Build, "name": name, "publishedAt": published, "source": "archive",
-				"available": true, "current": installed && rec.Build == l.Build,
-			})
+		channels = append(channels, e)
+	}
+	res["channels"] = channels
+	var builds []map[string]any
+	known := map[string]bool{}
+	for _, b := range buildDefs {
+		known[b.id] = true
+		e := map[string]any{
+			"id": b.id, "name": b.name, "publishedAt": b.published, "source": "store",
+			"available": unlocked[b.channel] || b.channel == "", "current": installed && rec.Build == b.id,
 		}
-		res["builds"] = builds
-	}
-	if !versionsOff("manual") {
-		res["manual"] = map[string]any{
-			"label": "Build id",
-			"hint":  "b and digits, like b200. The depots page lists the ids.",
+		if b.channel != "" {
+			e["channel"] = b.channel
 		}
+		builds = append(builds, e)
 	}
-	if !versionsOff("links") {
-		res["links"] = []map[string]string{{"label": "Echo depots (example.com)", "url": "https://example.com/echo/depots/" + p.ID}}
+	for _, l := range p.Ledger {
+		if l.Build == "" || known[l.Build] {
+			continue
+		}
+		known[l.Build] = true
+		name := l.VersionName
+		if name == "" {
+			name = "build " + l.Build
+		}
+		published, _, _ := strings.Cut(l.Date, "T")
+		builds = append(builds, map[string]any{
+			"id": l.Build, "name": name, "publishedAt": published, "source": "archive",
+			"available": true, "current": installed && rec.Build == l.Build,
+		})
 	}
+	res["builds"] = builds
+	res["manual"] = map[string]any{
+		"label": "Build id",
+		"hint":  "b and digits, like b200. The depots page lists the ids.",
+	}
+	res["links"] = []map[string]string{{"label": "Echo depots (example.com)", "url": "https://example.com/echo/depots/" + p.ID}}
 	if installed {
 		// An unpinned game follows the channel it was installed from, so
 		// "update" means that channel moved; latest is only the fallback
