@@ -420,9 +420,7 @@ func (a *App) CheckRemove(gameID string, opts types.RemoveOptions) (types.Remove
 			fmt.Sprintf("%s is running", game.Title), map[string]string{"title": game.Title})
 	}
 	if j, ok := a.jobs.Holding(game.ID, jobs.KindMove, jobs.KindVerify, jobs.KindRemove); ok {
-		return check, apperr.New("remove.busy",
-			fmt.Sprintf("%s already has %s queued", game.Title, jobs.KindNoun(j.Kind)),
-			map[string]string{"title": game.Title, "kind": j.Kind})
+		return check, jobs.Busy(game.Title, j.Kind)
 	}
 	targets, err := a.removeTargets(game, opts)
 	if err != nil {
@@ -474,9 +472,7 @@ func (a *App) RemoveGame(gameID string, opts types.RemoveOptions) (types.Job, er
 			fmt.Sprintf("%s is running", game.Title), map[string]string{"title": game.Title})
 	}
 	if j, ok := a.jobs.Holding(game.ID, jobs.KindMove, jobs.KindVerify, jobs.KindRemove); ok {
-		return types.Job{}, apperr.New("remove.busy",
-			fmt.Sprintf("%s already has %s queued", game.Title, jobs.KindNoun(j.Kind)),
-			map[string]string{"title": game.Title, "kind": j.Kind})
+		return types.Job{}, jobs.Busy(game.Title, j.Kind)
 	}
 	targets, err := a.removeTargets(game, opts)
 	if err != nil {
@@ -512,6 +508,11 @@ func (a *App) startCoreRemove(start context.Context, j types.Job) error {
 		a.runCoreRemove(ctx, j)
 	}()
 	return nil
+}
+
+func leftOnDisk(paths []string) types.Notice {
+	list := strings.Join(paths, ", ")
+	return types.NewNotice("remove.leftover", "still on disk: "+list, map[string]string{"paths": list})
 }
 
 // runCoreRemove deletes the prefix, then the files, then forgets the library
@@ -551,7 +552,7 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 		return left
 	}
 	if ctx.Err() != nil {
-		a.jobs.SetLeftover(j.ID, fmt.Sprintf("still on disk: %s", strings.Join(remaining(nil), ", ")))
+		a.jobs.SetLeftover(j.ID, leftOnDisk(remaining(nil)))
 		return
 	}
 	// The gate runs before any deletion: a failed backup deletes nothing.
@@ -560,7 +561,7 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 		return
 	}
 	if ctx.Err() != nil {
-		a.jobs.SetLeftover(j.ID, fmt.Sprintf("still on disk: %s", strings.Join(remaining(nil), ", ")))
+		a.jobs.SetLeftover(j.ID, leftOnDisk(remaining(nil)))
 		return
 	}
 	done := map[string]bool{}
@@ -569,7 +570,7 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 			continue // a retry counts missing targets as done
 		}
 		if ctx.Err() != nil {
-			a.jobs.SetLeftover(j.ID, fmt.Sprintf("still on disk: %s", strings.Join(remaining(done), ", ")))
+			a.jobs.SetLeftover(j.ID, leftOnDisk(remaining(done)))
 			return
 		}
 		// os.RemoveAll removes nested symlinks themselves without following
@@ -577,8 +578,8 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 		if err := os.RemoveAll(t.path); err != nil {
 			done[t.path] = false
 			left := remaining(done)
-			a.jobs.SetLeftover(j.ID, fmt.Sprintf("still on disk: %s", strings.Join(left, ", ")))
-			fail("deleting %s: %w", t.path, err)
+			a.jobs.SetLeftover(j.ID, leftOnDisk(left))
+			a.jobs.Fail(j.Source, j.ID, apperr.Wrap("remove.deleteFailed", fmt.Errorf("deleting %s: %w", t.path, err), map[string]string{"path": t.path, "error": err.Error()}))
 			return
 		}
 		done[t.path] = true
@@ -586,8 +587,8 @@ func (a *App) runCoreRemove(ctx context.Context, j types.Job) {
 	// Last and only on full success: forget the library entry (with its
 	// per-game rows, see settings.RemoveCustomGame).
 	if err := a.settings.RemoveCustomGame(game.ID); err != nil {
-		a.jobs.SetLeftover(j.ID, fmt.Sprintf("%s is still in the library: %v", j.Title, err))
-		fail("forgetting %s: %w", j.Title, err)
+		a.jobs.SetLeftover(j.ID, types.NewNotice("remove.stillListed", fmt.Sprintf("%s is still in the library: %v", j.Title, err), map[string]string{"title": j.Title, "error": err.Error()}))
+		a.jobs.Fail(j.Source, j.ID, apperr.Wrap("remove.stillListed", fmt.Errorf("forgetting %s: %w", j.Title, err), map[string]string{"title": j.Title, "error": err.Error()}))
 		return
 	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})

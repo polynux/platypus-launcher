@@ -8,6 +8,7 @@ import type { Game, Job } from '../types';
 import { ATLAS_PAGE, Cover, EmptyState, cx, relTime } from './ui';
 import { Button } from './ds/button';
 import { formatBytes, heroImages } from '../lib/games';
+import { leavesDownload } from '../lib/jobs';
 import { plainError, saveSkippedNote } from '../lib/plainError';
 import { useThemeLayout } from '../lib/theme';
 import { BUILTIN_LAYOUTS } from '../gen/builtinLayouts';
@@ -237,7 +238,7 @@ export function AtlasDownloads({ jobs, games, onAction, onPauseAll, onResumeAll,
                         <RotateCcw className="h-3 w-3" /> {t('common:retry')}
                       </Button>
                     )}
-                    {j.state === 'canceled' && j.cleaned_at == null && j.kind !== 'verify' && j.kind !== 'move' && j.kind !== 'remove' && j.kind !== 'client-setup' && (
+                    {j.state === 'canceled' && j.cleaned_at == null && leavesDownload(j.kind) && (
                       <Button variant="neutral" size="sm" onClick={() => onAction('discard', j.id)} aria-label={t('downloads:aria.discardJob', { title: j.title })}>
                         <Trash2 className="h-3 w-3" /> {t('downloads:job.discard')}
                       </Button>

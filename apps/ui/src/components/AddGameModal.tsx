@@ -8,6 +8,7 @@ import { Button } from '@/components/ds/button';
 import { Input } from '@/components/ds/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ds/select';
 import { MonoLabel, cx } from './ui';
+import { coreErrMsg, coreErrorDataOf } from '../lib/coreError';
 import { useVariant } from '../lib/theme';
 import { LauncherApi } from '../effect/runtime';
 
@@ -158,14 +159,15 @@ export function AddGameModal({ onClose, onAdd }: { onClose: () => void; onAdd: (
   };
 
   const fail = (e: unknown) => {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (/working dir/i.test(msg)) {
+    const msg = coreErrMsg(e);
+    const code = coreErrorDataOf(e)?.code ?? '';
+    if (code.startsWith('settings.workdir.')) {
       setWorkError(msg);
       setAdvancedOpen(true); // a field error must be visible, not folded shut
-    } else if (/wine prefix/i.test(msg)) {
+    } else if (code === 'settings.prefix.invalid') {
       setPrefixError(msg);
       setAdvancedOpen(true);
-    } else if (/release year/i.test(msg)) {
+    } else if (code === 'settings.year.invalid') {
       setYearError(msg);
       setAdvancedOpen(true);
     } else {

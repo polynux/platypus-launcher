@@ -834,6 +834,9 @@ type Job struct {
 	// Leftover says what may remain on disk after a cleanup the plugin
 	// couldn't perform, or why the last cleanup attempt failed.
 	Leftover string `json:"leftover,omitempty"`
+	// LeftoverCode and LeftoverParams translate Leftover, like ErrorCode.
+	LeftoverCode   string            `json:"leftover_code,omitempty"`
+	LeftoverParams map[string]string `json:"leftover_params,omitempty"`
 	// Target is the version the install or update asked for (the `versions`
 	// capability). It names a channel or build and never carries a password.
 	Target *VersionTarget `json:"target,omitempty"`

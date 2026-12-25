@@ -434,11 +434,11 @@ func TestRemoveRefusesARunningGameAndAHeldOne(t *testing.T) {
 	if _, err := e.a.jobs.AddVerify("custom", game.ID, game.StoreAppID, game.Title, filepath.Dir(game.Executable), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.a.CheckRemove(game.ID, both()); apperr.CodeOf(err) != "remove.busy" {
-		t.Fatalf("check err = %v, want remove.busy", err)
+	if _, err := e.a.CheckRemove(game.ID, both()); apperr.CodeOf(err) != "jobs.busy" {
+		t.Fatalf("check err = %v, want jobs.busy", err)
 	}
-	if _, err := e.a.RemoveGame(game.ID, both()); apperr.CodeOf(err) != "remove.busy" {
-		t.Fatalf("remove err = %v, want remove.busy", err)
+	if _, err := e.a.RemoveGame(game.ID, both()); apperr.CodeOf(err) != "jobs.busy" {
+		t.Fatalf("remove err = %v, want jobs.busy", err)
 	}
 	if _, err := os.Stat(game.Executable); err != nil {
 		t.Fatalf("a refused removal touched the game: %v", err)

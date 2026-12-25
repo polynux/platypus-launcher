@@ -167,19 +167,20 @@ describe('AddGameModal all-or-nothing add (review fix 3)', () => {
   });
 
   it('keeps the dialog open with the error under the working directory field', async () => {
-    const onAdd = vi.fn(async () => { throw new Error('working directory: no such file or directory'); });
+    const refused = Object.assign(new Error('working directory: no such file or directory'), { data: { code: 'settings.workdir.invalid', params: { path: '/nope' } } });
+    const onAdd = vi.fn(async () => { throw refused; });
     const { onClose } = open(onAdd);
     fillValid();
     fireEvent.click(screen.getByRole('button', { name: 'Add to library' }));
     // The dialog stays open and the error shows where it belongs.
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/no such file/);
+    expect(alert).toHaveTextContent('The working folder /nope must be a folder that exists');
     expect(screen.getByLabelText('working directory').closest('div')!.parentElement!).toContainElement(alert);
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Add to library' })).toBeInTheDocument();
     // Fixing the field clears it and retrying works.
     fireEvent.change(screen.getByLabelText('working directory'), { target: { value: '/home/you/Games/doom' } });
-    expect(screen.queryByText(/no such file/)).toBeNull();
+    expect(screen.queryByText(/must be a folder that exists/)).toBeNull();
   });
 
   it('shows a backend refusal of the executable as a dialog-level alert', async () => {

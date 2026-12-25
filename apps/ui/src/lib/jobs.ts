@@ -28,10 +28,17 @@ export function optimisticGamesAfterJob(games: Game[], job: Job): Game[] {
   return games;
 }
 
-/** A job whose core error reads in the UI's language (plugins send their own
- *  text, which stays as it is). */
+/** A job whose core error and leftover note read in the UI's language (plugins
+ *  send their own text, which stays as it is). */
 export function localizedJob(job: Job): Job {
-  return job.error && job.error_code ? { ...job, error: codedText(job.error, job.error_code, job.error_params) } : job;
+  const error = job.error && codedText(job.error, job.error_code, job.error_params);
+  const leftover = job.leftover && codedText(job.leftover, job.leftover_code, job.leftover_params);
+  return error === job.error && leftover === job.leftover ? job : { ...job, error, leftover };
+}
+
+/** Whether a canceled job left a partial download to delete (the core's jobs.Downloads). */
+export function leavesDownload(kind: Job['kind']): boolean {
+  return kind === 'install' || kind === 'update';
 }
 
 /** The job a game shows: the active one, else its last failure, until a later

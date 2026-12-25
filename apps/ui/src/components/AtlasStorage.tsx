@@ -9,6 +9,7 @@ import { ATLAS_PAGE, Cover, EmptyState } from './ui';
 import { Button } from './ds/button';
 import { parentFolder } from './MaintenanceTab';
 import { MoveDialog } from './MoveDialog';
+import { localizedJob } from '../lib/jobs';
 import { saveSkippedNote } from '../lib/plainError';
 import { heroImages, isPluginGame, lastPlayedAgo } from '../lib/games';
 import { figure, deviceFacts, isWithinFolder, PrefixBackups, RemoveFlow } from './StorageView';
@@ -279,7 +280,7 @@ export function StoragePanels({ outside, leftovers, otherLeftovers, defaultFolde
         const game = data.library.find((g) => g.id === j.game_id);
         return (
           <div key={j.id} className="mt-2 flex items-center gap-2 text-[12px] text-text-faint">
-            <span className="min-w-0 flex-1 truncate">{j.title}: {j.leftover}</span>
+            <span className="min-w-0 flex-1 truncate">{j.title}: {localizedJob(j).leftover}</span>
             {game && <Button variant="ghost" size="sm" onClick={() => data.openFolder(game)}>{t('storage:action.open', { title: j.title })}</Button>}
           </div>
         );

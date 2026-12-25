@@ -413,10 +413,10 @@ func (m *Manager) Approve(id string) error {
 	p = m.inspect(p.Dir)
 	switch p.Status {
 	case StatusInvalid:
-		return fmt.Errorf("plugin %s is invalid: %s", id, p.Problem)
+		return apperr.New("plugin.invalid", fmt.Sprintf("plugin %s is invalid: %s", id, p.Problem), map[string]string{"id": id, "error": p.Problem})
 	case StatusNeedsNewer, StatusTooOld:
 		if p.Hash == "" { // incompatible with this Platypus: there is nothing it could run
-			return fmt.Errorf("plugin %s can't run on this Platypus: %s", id, p.Problem)
+			return apperr.New("plugin.incompatible", fmt.Sprintf("plugin %s can't run on this Platypus: %s", id, p.Problem), map[string]string{"id": id, "error": p.Problem})
 		}
 	}
 	if p.Manifest.IsData() && p.Hash == "" {
@@ -449,7 +449,7 @@ func (m *Manager) SetEnabled(id string, enabled bool) error {
 	p, known := m.plugins[id]
 	m.mu.Unlock()
 	if enabled && known && p.Hash != trust.Hash {
-		return fmt.Errorf("plugin %s changed since approval; approve it again", id)
+		return apperr.New("plugin.changed", fmt.Sprintf("plugin %s changed since approval; approve it again", id), map[string]string{"id": id})
 	}
 	trust.Enabled = enabled
 	if err := m.trust.SetPluginState(id, trust); err != nil {
@@ -655,7 +655,7 @@ func (m *Manager) process(id string) (*process, error) {
 				return err
 			}
 			if h != pinned {
-				return fmt.Errorf("plugin %s: the plugin changed since you approved it; approve it again", id)
+				return apperr.New("plugin.changed", fmt.Sprintf("plugin %s changed since approval; approve it again", id), map[string]string{"id": id})
 			}
 			return nil
 		},

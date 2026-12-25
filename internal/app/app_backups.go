@@ -226,7 +226,7 @@ func (a *App) backupGate(ctx context.Context, game types.Game, trigger string, a
 	if skipped > 0 && a.jobs != nil {
 		// The uninstall or removal goes on: its job says what the backup lacks.
 		if j, ok := a.jobs.Holding(game.ID, jobs.KindUninstall, jobs.KindRemove); ok {
-			a.jobs.SetLeftover(j.ID, backupSkippedNote(skipped))
+			a.jobs.SetLeftover(j.ID, types.Notice{Message: backupSkippedNote(skipped)})
 		}
 	}
 	if errors.Is(err, savebackup.ErrNothingFound) {
@@ -673,7 +673,7 @@ func (a *App) runCoreBackup(ctx context.Context, j types.Job) {
 		return
 	}
 	if skipped > 0 {
-		a.jobs.SetLeftover(j.ID, backupSkippedNote(skipped))
+		a.jobs.SetLeftover(j.ID, types.Notice{Message: backupSkippedNote(skipped)})
 	}
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
 }
@@ -776,7 +776,7 @@ func (a *App) runCoreRestore(ctx context.Context, j types.Job) {
 		return
 	}
 	if skipped > 0 {
-		a.jobs.SetLeftover(j.ID, restoreSkippedNote(skipped))
+		a.jobs.SetLeftover(j.ID, types.Notice{Message: restoreSkippedNote(skipped)})
 	}
 	a.jobs.FinishPlaced(j.ID)
 }

@@ -106,7 +106,7 @@ func TestSetLeftoverKeepsTheDoneJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitState(t, q, j.ID, StateRunning)
-	q.SetLeftover(j.ID, "/tmp/a")
+	q.SetLeftover(j.ID, types.Notice{Message: "/tmp/a"})
 	q.Notify("echo", "job.done", plugins.JobUpdate{JobID: j.ID})
 	got := waitState(t, q, j.ID, StateDone)
 	if got.Leftover != "/tmp/a" {

@@ -7,6 +7,7 @@ import { EmptyState, ListRow, MonoLabel, Section, ViewHeader, cx } from './ui';
 import { Button } from './ds/button';
 import { saveSkippedNote } from '../lib/plainError';
 import { formatBytes } from '../lib/games';
+import { leavesDownload } from '../lib/jobs';
 import { currentLocale } from '../lib/format';
 import { useVariant } from '../lib/theme';
 import { AtlasDownloads } from './AtlasDownloads';
@@ -143,9 +144,7 @@ function JobRow({ job, onAction, onOpenGame }: { job: Job } & Pick<DownloadsView
               <Button variant="neutral" size="sm" onClick={() => onAction('resume', job.id)} aria-label={t('downloads:aria.resumeJob', { title: job.title })}>
                 <Play className="h-3 w-3" /> {t('downloads:job.resume')}
               </Button>
-              {/* A check, a move, a removal, a runner install or a client setup works on the
-                  installed game (or the core-owned client prefix) or needs no cleanup: there is no download to discard. */}
-              {job.kind !== 'verify' && job.kind !== 'move' && job.kind !== 'remove' && job.kind !== 'runner-install' && job.kind !== 'client-setup' && (
+              {leavesDownload(job.kind) && (
                 <Button variant="neutral" size="sm" onClick={() => onAction('discard', job.id)} aria-label={t('downloads:aria.discardJob', { title: job.title })}>
                   <Trash2 className="h-3 w-3" /> {t('downloads:job.discard')}
                 </Button>

@@ -140,13 +140,13 @@ func (a *App) currentFolder(game types.Game) (string, error) {
 func moveSpace(from, to string) (need, free int64, err error) {
 	size, err := relocate.TreeSize(from)
 	if err != nil {
-		return 0, 0, fmt.Errorf("measuring the game: %w", err)
+		return 0, 0, apperr.Wrap("move.measureFailed", fmt.Errorf("measuring the game: %w", err), map[string]string{"error": err.Error()})
 	}
 	need = int64(float64(size) * moveSpaceMargin)
 	dir := filepath.Dir(to)
 	f, err := platform.FreeSpace(dir)
 	if err != nil {
-		return need, 0, fmt.Errorf("free space in %s: %w", dir, err)
+		return need, 0, apperr.Wrap("jobs.freeSpaceCheck", fmt.Errorf("free space in %s: %w", dir, err), map[string]string{"error": err.Error()})
 	}
 	return need, int64(f), nil
 }
@@ -300,7 +300,7 @@ func (a *App) runCoreMove(ctx context.Context, j types.Job) {
 		return
 	}
 	if res.Leftover != "" {
-		a.jobs.SetLeftover(j.ID, fmt.Sprintf("the game moved, but the old folder %s could not be removed", res.Leftover))
+		a.jobs.SetLeftover(j.ID, types.NewNotice("move.leftover", fmt.Sprintf("the game moved, but the old folder %s could not be removed", res.Leftover), map[string]string{"path": res.Leftover}))
 	}
 	a.tellPluginRelocated(j)
 	// The game is at its destination: the job is done whatever the queue
@@ -317,7 +317,7 @@ func (a *App) recordMove(j types.Job, from, to string) error {
 		rel.From = prev.From
 	}
 	if err := a.settings.SetRelocation(j.GameID, rel); err != nil {
-		return fmt.Errorf("the game is in %s but Platypus could not record it: %w", to, err)
+		return apperr.Wrap("move.notRecorded", fmt.Errorf("the game is in %s but Platypus could not record it: %w", to, err), map[string]string{"path": to, "error": err.Error()})
 	}
 	// The game's folder changed: the cached listing still names the old one.
 	a.invalidateLibrary(j.Source)

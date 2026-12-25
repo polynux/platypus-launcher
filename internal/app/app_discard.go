@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"platypus/internal/apperr"
 	"platypus/internal/jobs"
 	"platypus/internal/platform"
 	"platypus/internal/plugins"
@@ -26,7 +27,7 @@ func (b jobBackend) Discard(ctx context.Context, j types.Job) error {
 	}
 	err = b.a.plugins.Call(ctx, j.Source, "job.discard", params, nil)
 	if errors.Is(err, plugins.ErrExited) {
-		return fmt.Errorf("%s stopped while deleting the data", p.Manifest.Name)
+		return apperr.New("jobs.discardStopped", fmt.Sprintf("%s stopped while deleting the data", p.Manifest.Name), map[string]string{"name": p.Manifest.Name})
 	}
 	return err
 }
@@ -34,13 +35,10 @@ func (b jobBackend) Discard(ctx context.Context, j types.Job) error {
 // discardParamsFor builds job.discard's params: the job to forget, what it was
 // (a canceled update must never take the installed game with it) and the
 // plugin install folder it ran in. The plugin finds the game's own subfolder
-// itself. Verify and move jobs have no downloaded data, so they have none.
+// itself. Only installs and updates have downloaded data.
 func discardParamsFor(j types.Job, gamesRoot, home string) (map[string]any, error) {
-	if j.Kind == jobs.KindUninstall {
-		return nil, fmt.Errorf("an uninstall has no downloaded data")
-	}
-	if j.Kind == jobs.KindVerify || j.Kind == jobs.KindMove || j.Kind == jobs.KindBackup || j.Kind == jobs.KindRestore || j.Kind == jobs.KindRemove || j.Kind == jobs.KindClientSetup {
-		// These work on the installed game (or the core-owned client
+	if !jobs.Downloads(j.Kind) {
+		// The others work on the installed game (or the core-owned client
 		// prefix): discarding would delete it.
 		return nil, jobs.ErrNoData
 	}
@@ -58,19 +56,19 @@ func discardParamsFor(j types.Job, gamesRoot, home string) (map[string]any, erro
 // the messages.
 func checkFolderFor(dir, gamesRoot, action, home string) error {
 	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
-		return fmt.Errorf("refusing to %s %q: not a clean absolute path", action, dir)
+		return apperr.New("folder.notClean", fmt.Sprintf("refusing to %s %q: not a clean absolute path", action, dir), map[string]string{"path": dir})
 	}
 	if platform.IsRoot(dir) {
-		return fmt.Errorf("refusing to %s the filesystem root", action)
+		return apperr.New("folder.root", fmt.Sprintf("refusing to %s the filesystem root", action), nil)
 	}
 	if platform.IsProtected(dir) {
-		return fmt.Errorf("refusing to %s system folder %s", action, dir)
+		return apperr.New("folder.system", fmt.Sprintf("refusing to %s system folder %s", action, dir), map[string]string{"path": dir})
 	}
 	if home != "" && isHomeOrAbove(dir, home) {
-		return fmt.Errorf("refusing to %s your home folder or one above it (%s)", action, dir)
+		return apperr.New("folder.home", fmt.Sprintf("refusing to %s your home folder or one above it (%s)", action, dir), map[string]string{"path": dir})
 	}
 	if root := filepath.Clean(gamesRoot); gamesRoot != "" && dir == root {
-		return fmt.Errorf("refusing to %s the Games folder itself (%s)", action, dir)
+		return apperr.New("folder.games", fmt.Sprintf("refusing to %s the Games folder itself (%s)", action, dir), map[string]string{"path": dir})
 	}
 	return nil
 }

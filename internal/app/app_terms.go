@@ -117,7 +117,7 @@ func (a *App) AcceptGameTerms(game types.Game, refs []types.TermRef) error {
 	ctx, cancel := context.WithTimeout(ctx, termsTimeout)
 	defer cancel()
 	if err := sp.AcceptTerms(ctx, game.StoreAppID, refs); err != nil && !stores.IsNotOffered(err) {
-		return fmt.Errorf("%s didn't take the acceptance: %w", game.Title, err)
+		return apperr.Wrap("terms.refused", fmt.Errorf("%s didn't take the acceptance: %w", game.Title, err), map[string]string{"title": game.Title, "error": err.Error()})
 	}
 	now := time.Now().Unix()
 	for i := range accepted {

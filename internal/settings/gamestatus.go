@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"platypus/internal/apperr"
 	"platypus/internal/types"
 )
 
@@ -75,11 +76,11 @@ func (s *Store) SetGameNotes(gameID, notes string) error {
 	notes = strings.TrimSpace(notes)
 	if notes != "" {
 		if len(notes) > types.MaxGameNotes {
-			return fmt.Errorf("notes are longer than %d bytes", types.MaxGameNotes)
+			return apperr.New("settings.notes.tooLong", fmt.Sprintf("notes are longer than %d bytes", types.MaxGameNotes), nil)
 		}
 		for _, r := range notes {
 			if unicode.IsControl(r) && r != '\n' && r != '\t' {
-				return errors.New("notes have a control character")
+				return apperr.New("settings.notes.badCharacter", "notes have a control character", nil)
 			}
 		}
 	}

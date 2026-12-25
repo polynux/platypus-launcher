@@ -119,7 +119,15 @@
     "freeSpaceCheck": "L'espace libre n'a pas pu être vérifié : {{error}}",
     "pluginCrashed": "Le plugin de la boutique a planté {{count}} fois.",
     "pluginStopped": "Le plugin de la boutique a été arrêté avant la fin. Vérifiez-le dans Extensions, puis réessayez.",
-    "unsaved": "La file d'attente des téléchargements n'a pas pu être enregistrée et risque d'être perdue à la fermeture de Platypus : {{error}}"
+    "unsaved": "La file d'attente des téléchargements n'a pas pu être enregistrée et risque d'être perdue à la fermeture de Platypus : {{error}}",
+    "busy": "« {{title}} » a déjà une tâche dans les téléchargements ; attendez qu'elle finisse ou annulez-la.",
+    "unknown": "Cette tâche n'est plus dans les téléchargements.",
+    "cleaning": "« {{title}} » est en cours de nettoyage ; réessayez dans un instant.",
+    "noData": "« {{title}} » : aucune donnée téléchargée à supprimer.",
+    "notCanceled": "Annulez le téléchargement de « {{title}} » avant de supprimer ses données.",
+    "discardStopped": "{{name}} s'est arrêté pendant la suppression des données.",
+    "leftover": "Le plugin {{plugin}} ne peut pas supprimer un téléchargement partiel. Des fichiers peuvent rester dans {{path}}.",
+    "discardFailed": "Les données téléchargées n'ont pas pu être supprimées : {{error}}"
   },
   "lutris": {
     "slug": {
@@ -134,7 +142,10 @@
     "notFolder": "« {{path}} » n'est pas un dossier.",
     "notInLibrary": "« {{title}} » n'est pas dans la bibliothèque de {{plugin}}.",
     "stopping": "Le déplacement précédent de ce jeu est encore en train de s'arrêter ; réessayez dans un instant.",
-    "unknownLocation": "« {{title}} » est installé, mais Platypus ne sait pas quel dossier contient ses fichiers."
+    "unknownLocation": "« {{title}} » est installé, mais Platypus ne sait pas quel dossier contient ses fichiers.",
+    "measureFailed": "La taille du jeu n'a pas pu être mesurée : {{error}}",
+    "notRecorded": "Le jeu est maintenant dans {{path}}, mais Platypus n'a pas pu l'enregistrer : {{error}}",
+    "leftover": "Le jeu a été déplacé, mais l'ancien dossier {{path}} n'a pas pu être supprimé."
   },
   "plugin": {
     "approvalDeclined": "L'approbation de {{name}} a été refusée.",
@@ -148,7 +159,15 @@
     "unknown": "Plugin inconnu : « {{id}} ».",
     "allowRoot": "Platypus ne peut pas autoriser tout le système de fichiers.",
     "allowHome": "Platypus ne peut pas autoriser tout votre dossier personnel ; choisissez le dossier du jeu.",
-    "allowSystemFolder": "Platypus ne peut pas lancer de jeux depuis les dossiers système comme {{path}}."
+    "allowSystemFolder": "Platypus ne peut pas lancer de jeux depuis les dossiers système comme {{path}}.",
+    "zip": {
+      "refused": "Ce zip ne peut pas être installé comme plugin : {{error}}",
+      "bundled": "Le plugin {{id}} est fourni avec Platypus et ne peut pas être remplacé par un zip."
+    },
+    "invalid": "Le plugin {{id}} n'est pas valide : {{error}}",
+    "incompatible": "Le plugin {{id}} ne peut pas fonctionner avec cette version de Platypus : {{error}}",
+    "changed": "Le plugin {{id}} a changé depuis votre approbation ; approuvez-le à nouveau.",
+    "bundled": "Le plugin {{id}} est fourni avec Platypus : il peut être désactivé, pas désinstallé."
   },
   "prefix": {
     "reset": {
@@ -173,7 +192,6 @@
     "unsupported": "« {{name}} » n'échange pas de codes."
   },
   "remove": {
-    "busy": "{{title}} a déjà un {{kind}} en attente.",
     "escaped": "Refus de supprimer {{path}} : il se résout en dehors de lui-même.",
     "gamesFolder": "Refus de supprimer {{path}} : il contient {{folder}} de Platypus.",
     "home": "Refus de supprimer votre dossier personnel ou un dossier au-dessus ({{path}}).",
@@ -189,7 +207,10 @@
     "symlink": "Refus de supprimer {{path}} : c'est un lien symbolique.",
     "system": "Refus de supprimer le dossier système {{path}}.",
     "unreadable": "Refus de supprimer {{path}} : il ne peut pas être lu.",
-    "userDir": "Refus de supprimer {{path}} : il chevauche votre dossier {{folder}}."
+    "userDir": "Refus de supprimer {{path}} : il chevauche votre dossier {{folder}}.",
+    "deleteFailed": "{{path}} n'a pas pu être supprimé : {{error}}",
+    "stillListed": "Les fichiers de « {{title}} » sont supprimés, mais le jeu n'a pas pu être retiré de la bibliothèque : {{error}}",
+    "leftover": "Encore sur le disque : {{paths}}"
   },
   "settings": {
     "clock": {
@@ -220,7 +241,8 @@
       "invalid": "La langue doit être vide (Système) ou un code BCP 47 comme fr, pas « {{lang}} »."
     },
     "workdir": {
-      "notFolder": "« {{path}} » est un fichier, pas un dossier."
+      "notFolder": "« {{path}} » est un fichier, pas un dossier.",
+      "invalid": "Le dossier de travail {{path}} doit être un dossier existant, écrit en entier."
     },
     "gameTone": {
       "invalid": "La couleur du jeu doit être off, accent, whole ou vide, pas « {{tone}} »."
@@ -260,6 +282,13 @@
     },
     "colorScheme": {
       "invalid": "Le schéma de couleurs doit être dark, light, black ou vide, pas « {{scheme}} »."
+    },
+    "notes": {
+      "tooLong": "Les notes sont trop longues pour être enregistrées ; raccourcissez-les.",
+      "badCharacter": "Les notes contiennent un caractère impossible à enregistrer."
+    },
+    "prefix": {
+      "invalid": "Le préfixe Wine {{path}} doit être un chemin de dossier écrit en entier."
     }
   },
   "sideload": {
@@ -305,7 +334,8 @@
     "needsLogin": "Connectez-vous d'abord à la boutique : elle ne peut pas lister les conditions de « {{title}} » avant.",
     "noJobTerms": "Ce téléchargement n'attend plus de licence.",
     "unshowable": "La boutique a envoyé une licence que Platypus ne peut pas afficher.",
-    "unreadable": "Impossible de lire les conditions de « {{title}} » auprès de la boutique ; réessayez."
+    "unreadable": "Impossible de lire les conditions de « {{title}} » auprès de la boutique ; réessayez.",
+    "refused": "La boutique n'a pas enregistré votre acceptation des conditions de « {{title}} » : {{error}}"
   },
   "verify": {
     "gameUnsupported": "« {{name}} » ne peut pas vérifier « {{title}} ».",
@@ -331,7 +361,8 @@
       "invalid": "Cet identifiant de version n'est pas valable.",
       "missing": "Choisissez un canal, une version, ou tapez ce que la boutique demande."
     },
-    "unsupported": "« {{name}} » n'offre pas le choix de version."
+    "unsupported": "« {{name}} » n'offre pas le choix de version.",
+    "libraryFailed": "La bibliothèque contenant « {{title}} » n'a pas pu être lue : {{error}}"
   },
   "savebackup": {
     "listFailed": "La mise à jour de la liste des sauvegardes a échoué : {{error}}",
@@ -380,5 +411,38 @@
     "cloudOffline": "sauvegardes cloud non vérifiées : hors ligne",
     "cloudSkipped": "sauvegardes cloud non synchronisées",
     "cloudChoice": "En attente de votre choix pour les sauvegardes cloud de {{title}}"
+  },
+  "customize": {
+    "title": {
+      "tooLong": "Un titre fait au plus {{max}} caractères.",
+      "badCharacter": "Le titre contient un caractère impossible à afficher."
+    },
+    "image": {
+      "unreadable": "L'image n'a pas pu être lue : {{error}}",
+      "notFile": "Choisissez un fichier image.",
+      "empty": "Le fichier image est vide.",
+      "badType": "Ce n'est pas une image PNG, JPEG, GIF ou WebP.",
+      "damaged": "L'image est endommagée.",
+      "tooBig": "L'image dépasse {{max}} Mo.",
+      "tooLarge": "L'image fait {{width}} × {{height}} ; la limite est de {{max}} pixels par côté."
+    }
+  },
+  "collections": {
+    "full": "Une bibliothèque contient au plus {{max}} collections.",
+    "inUse": "La collection intelligente « {{smart}} » utilise « {{name}} » ; changez d'abord son filtre.",
+    "unknown": "Cette collection n'existe plus.",
+    "name": {
+      "missing": "La collection doit avoir un nom.",
+      "tooLong": "Un nom de collection fait au plus {{max}} caractères.",
+      "badCharacter": "Le nom contient un caractère impossible à afficher."
+    },
+    "years": "La première année doit précéder la dernière."
+  },
+  "folder": {
+    "notClean": "{{path}} n'est pas un chemin de dossier valide.",
+    "root": "Platypus ne peut pas utiliser la racine du système de fichiers.",
+    "system": "Platypus ne peut pas utiliser {{path}} : c'est un dossier système.",
+    "home": "Platypus ne peut pas utiliser {{path}} : c'est votre dossier personnel ou un dossier parent.",
+    "games": "Platypus ne peut pas utiliser {{path}} directement : choisissez un dossier à l'intérieur."
   }
 }

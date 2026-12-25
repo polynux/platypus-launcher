@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"platypus/internal/apperr"
 	"platypus/internal/types"
 )
 
@@ -61,7 +63,7 @@ func (s *Store) CreateCollection(name string, smart types.SmartFilter) ([]types.
 	}
 	return s.changeCollections(func(list []types.Collection) ([]types.Collection, error) {
 		if len(list) >= types.MaxCollections {
-			return nil, fmt.Errorf("a library keeps at most %d collections", types.MaxCollections)
+			return nil, apperr.New("collections.full", fmt.Sprintf("a library keeps at most %d collections", types.MaxCollections), map[string]string{"max": strconv.Itoa(types.MaxCollections)})
 		}
 		c := types.Collection{ID: fmt.Sprintf("collection-%d", time.Now().UnixNano()), Name: name, Pinned: true}
 		if smart != (types.SmartFilter{}) {
@@ -150,7 +152,7 @@ func (s *Store) DeleteCollection(id string) ([]types.Collection, error) {
 		}
 		for _, c := range list {
 			if c.Smart != nil && c.Smart.Collection == id {
-				return nil, fmt.Errorf("the smart collection %q filters on %q", c.Name, list[i].Name)
+				return nil, apperr.New("collections.inUse", fmt.Sprintf("the smart collection %q filters on %q", c.Name, list[i].Name), map[string]string{"smart": c.Name, "name": list[i].Name})
 			}
 		}
 		return slices.Delete(list, i, i+1), nil
@@ -249,20 +251,20 @@ func manualCollection(list []types.Collection, id string) (int, error) {
 }
 
 func unknownCollection(id string) error {
-	return fmt.Errorf("unknown collection %q", id)
+	return apperr.New("collections.unknown", fmt.Sprintf("unknown collection %q", id), nil)
 }
 
 func cleanCollectionName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", errors.New("a collection needs a name")
+		return "", apperr.New("collections.name.missing", "a collection needs a name", nil)
 	}
 	if utf8.RuneCountInString(name) > types.MaxCollectionName {
-		return "", fmt.Errorf("a collection name is at most %d characters", types.MaxCollectionName)
+		return "", apperr.New("collections.name.tooLong", fmt.Sprintf("a collection name is at most %d characters", types.MaxCollectionName), map[string]string{"max": strconv.Itoa(types.MaxCollectionName)})
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) {
-			return "", errors.New("a collection name has a control character")
+			return "", apperr.New("collections.name.badCharacter", "a collection name has a control character", nil)
 		}
 	}
 	return name, nil
@@ -301,7 +303,7 @@ func validateSmart(list []types.Collection, f types.SmartFilter) error {
 		return errors.New("a smart filter's numbers can't be negative")
 	}
 	if f.YearFrom > 0 && f.YearTo > 0 && f.YearFrom > f.YearTo {
-		return errors.New("a smart filter's years run from the earlier to the later")
+		return apperr.New("collections.years", "a smart filter's years run from the earlier to the later", nil)
 	}
 	if f.Collection != "" {
 		i := collectionIndex(list, f.Collection)
