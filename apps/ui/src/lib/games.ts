@@ -83,6 +83,13 @@ export function storeLabel(s: string): string {
   return { steam: 'Steam', gog: 'GOG', epic: 'Epic', ubisoft: 'Ubisoft', custom: 'Sideloaded' }[s] ?? s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** How many of the games each store holds. */
+export function countByStore(games: Game[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const g of games) counts[g.store] = (counts[g.store] ?? 0) + 1;
+  return counts;
+}
+
 /** 1.4 GB, 820 MB: decimal units, like file managers on Linux. The number
  *  follows the UI locale (see lib/format); English output is unchanged. */
 export function formatBytes(n?: number): string {

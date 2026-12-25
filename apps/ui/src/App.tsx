@@ -44,7 +44,7 @@ import { friendInvite, joinDecision } from './lib/invites';
 import { isLiveState } from './lib/sessions';
 import { usePauseWhileGameRuns } from './lib/pauseWhileHidden';
 import { gameJob, localizedJob, optimisticGamesAfterJob, withoutFinishedJobs } from './lib/jobs';
-import { attentionIssues, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
+import { attentionIssues, countByStore, heroImages, mergeAttentionSignals, mergeCloudEvent, needsAttention, mergeCopies, mergeCustomization, mergePlaytime, mergeRescannedGames, mergeSavedSettings } from './lib/games';
 import type { ActivityEvent, Collection, Game, GameSettings, Job, Notice, ProtonVersion, RemoveOptions, SessionEvent, SocialFriend, SocialStatus, SocialView, SourceWarning, StorePlugin, Tweak, View } from './types';
 import { useTranslation } from 'react-i18next';
 import { applyLanguage, loadSessionInfo } from './lib/i18n';
@@ -917,10 +917,10 @@ export function AppContent() {
   };
 
   const installedGames = useMemo(() => games.filter((g) => g.is_installed), [games]);
-  const storeCounts = useMemo(
-    () => installedGames.reduce<Record<string, number>>((acc, g) => ((acc[g.store] = (acc[g.store] ?? 0) + 1), acc), {}),
-    [installedGames]
-  );
+  // Installed games by store: the sidebar's and topbar's Sources rows, next to
+  // their installed Library count. The library bar also takes every game's.
+  const storeCounts = useMemo(() => countByStore(installedGames), [installedGames]);
+  const ownedStoreCounts = useMemo(() => countByStore(games), [games]);
   const activeJobs = useMemo(
     () => jobs.filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused'),
     [jobs],
@@ -1447,6 +1447,8 @@ export function AppContent() {
         search={search}
         onSearch={setSearch}
         storeCounts={storeCounts}
+        ownedStoreCounts={ownedStoreCounts}
+        plugins={plugins}
         onPickSource={(s) => { setSource(s); setSelectedStores(s === 'all' ? [] : [s]); setView({ name: 'library' }); }}
         sourceLogos={sourceLogos}
         gameCount={installedGames.length}

@@ -17,7 +17,7 @@ import { Shell } from '../Shell';
 import { App } from '../../App';
 import { TooltipProvider } from '../ds/tooltip';
 import i18n from '../../lib/i18n';
-import type { Game } from '../../types';
+import type { Game, StorePlugin } from '../../types';
 
 const shellState = vi.hoisted(() => ({ navigation: 'sourcebar' }));
 const toneSpy = vi.hoisted(() => vi.fn());
@@ -60,6 +60,7 @@ expect.extend(matchers);
 afterEach(() => { cleanup(); shellState.navigation = 'sourcebar'; toneSpy.mockClear(); window.localStorage.setItem('platypus.atlas.view', 'list'); });
 
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TooltipProvider });
+const storePlugin = (id: string, status = 'ready') => ({ id, name: id, store: id, status, declared: ['library'] }) as StorePlugin;
 
 const baseProps = {
   onNavigate: () => {},
@@ -140,10 +141,59 @@ describe('/22 library bar controls (issue #135)', () => {
         {...baseProps}
         view={{ name: 'library' }}
         storeCounts={{ steam: 4 }}
-        stores={[{ id: 'steam', name: 'Steam', store: 'steam', status: 'changed' } as never]}
+        plugins={[storePlugin('steam', 'changed'), storePlugin('gog')]}
       />
     );
     expect(screen.getByRole('button', { name: /Steam/ }).querySelector('[aria-label="needs attention"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /GOG/ }).querySelector('[aria-label="needs attention"]')).toBeNull();
+  });
+
+  // The names and counts of the store tabs, in order.
+  const storeTabs = () => {
+    const strip = screen.getByRole('button', { name: 'Every store' }).parentElement!;
+    return [...strip.querySelectorAll('button[title]')].map((b) => [...b.childNodes].slice(1).map((n) => n.textContent).join('')); // past the logo
+  };
+
+  it('lists every enabled store, known storefronts first, then stores with games, then sideloaded', () => {
+    render(
+      <Shell
+        {...baseProps}
+        view={{ name: 'library' }}
+        storeCounts={{ custom: 2, itch: 1, steam: 4 }}
+        plugins={[
+          storePlugin('ubisoft'),
+          storePlugin('epic'),
+          { ...storePlugin('steam'), id: 'steam-standalone' },
+          storePlugin('steam'),
+          storePlugin('gog', 'disabled'), // turned off
+          storePlugin('amazon', 'unapproved'), // never turned on
+          { ...storePlugin('compat'), store: '', declared: ['compat-facts'] }, // not a store
+        ]}
+      />
+    );
+    expect(storeTabs()).toEqual(['Steam4', 'Epic0', 'Ubisoft0', 'Itch1', 'Sideloaded2']);
+  });
+
+  it('counts what the ownership switch shows', () => {
+    const props = {
+      ...baseProps,
+      view: { name: 'library' as const },
+      storeCounts: { steam: 24 },
+      ownedStoreCounts: { steam: 1037, gog: 3 },
+      plugins: [storePlugin('steam')],
+    };
+    const { rerender } = render(<Shell {...props} ownership="owned" />);
+    expect(storeTabs()).toEqual(['Steam1037', 'GOG3']);
+    rerender(<Shell {...props} ownership="installed" />);
+    expect(storeTabs()).toEqual(['Steam24', 'GOG0']);
+  });
+
+  it('scrolls the store tabs sideways only, with room for the active underline', () => {
+    render(<Shell {...baseProps} view={{ name: 'library' }} plugins={[storePlugin('steam')]} />);
+    const strip = screen.getByRole('button', { name: 'Every store' }).parentElement!;
+    // jsdom has no layout: the row takes the bar's whole height (borders
+    // included, which the underline covers) and clips what is past it.
+    expect(strip).toHaveClass('overflow-x-auto', 'overflow-y-hidden', 'self-stretch', '-my-px');
   });
 
   it('toggles Sideloaded when custom games exist', async () => {

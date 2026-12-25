@@ -27,7 +27,7 @@ import { useVariant } from '../lib/theme';
 import { openCommandPalette } from './CommandPalette';
 import { STATUS_FILTERS, tierOptionLabel, statusOptionLabel, type StatusFilter } from './LibraryView';
 import type { TierFilter } from '../lib/compat';
-import type { Collection, Game, Job, SessionEvent, StoreType, View } from '../types';
+import type { Collection, Game, Job, SessionEvent, StorePlugin, StoreType, View } from '../types';
 import type { Ownership } from './LibraryView';
 
 type NavKey = 'dashboard' | 'library' | 'downloads' | 'activity' | 'fixes' | 'runners' | 'plugins' | 'storage' | 'settings';
@@ -40,6 +40,11 @@ interface ShellProps extends SidebarProps {
   onOwnership?: (o: Ownership) => void;
   /** Every game the library holds (for the All count). Defaults to gameCount. */
   ownedCount?: number;
+  /** Every game the library holds, by store (storeCounts holds the installed
+   *  ones). Defaults to storeCounts. */
+  ownedStoreCounts?: Record<string, number>;
+  /** Every plugin: the library bar lists the enabled stores among them. */
+  plugins?: StorePlugin[];
   /** Selected stores for the library bar (empty = all). Single-select writes through to onPickSource. */
   storeSelection?: StoreType[];
   onSelectStores?: (s: StoreType[]) => void;
@@ -589,9 +594,10 @@ function MorePlacesMenu({ p }: { p: ShellProps }) {
 }
 
 // The /22 library bar (D22 `nav.sources`): the All/Installed own switch with
-// counts, Every store plus one tab per store (warning dots for plugins that
-// need attention, the lab's Sideloaded toggle), and the Collections menu,
-// Filters button and list/grid/table view switch on the right.
+// counts, Every store plus one tab per store (its count follows that switch;
+// warning dots for plugins that need attention, the lab's Sideloaded toggle),
+// and the Collections menu, Filters button and list/grid/table view switch on
+// the right.
 function LibraryBar({ p }: { p: ShellProps }) {
   const { t } = useTranslation(['nav', 'common', 'library']);
   const ownership = p.ownership ?? 'installed';
@@ -617,19 +623,23 @@ function LibraryBar({ p }: { p: ShellProps }) {
   const collection = p.view.name === 'library' ? p.view.collection : undefined;
   const allOn = ownership === 'owned' && selection.length === 0 && !collection;
   const installedOn = ownership === 'installed' && selection.length === 0 && !collection;
-  // Stores with games, like the sidebar's Sources rows: the known storefronts
-  // first, then anything a plugin reported, then sideloaded games.
+  // Every enabled store, even with no games, and any other store with games:
+  // the known storefronts first, then what plugins report, then sideloaded
+  // games. The tabs are the same under All and Installed; only the counts
+  // follow the switch.
+  const owned = p.ownedStoreCounts ?? p.storeCounts;
+  const counts = ownership === 'owned' ? owned : p.storeCounts;
+  const enabled = (p.plugins ?? []).filter((x) => x.store && x.declared.includes('library') && x.status !== 'disabled' && x.status !== 'unapproved');
+  const listed = new Set([...enabled.map((x) => x.store), ...Object.keys(owned).filter((k) => owned[k] > 0)]);
   const storeTabs = [
-    ...SOURCES.filter((s) => (p.storeCounts[s.key] ?? 0) > 0),
-    ...Object.keys(p.storeCounts)
-      .filter((k) => k !== 'custom' && !SOURCES.some((s) => s.key === k) && (p.storeCounts[k] ?? 0) > 0)
+    ...SOURCES.filter((s) => listed.has(s.key)),
+    ...[...listed]
+      .filter((k) => k !== 'custom' && !SOURCES.some((s) => s.key === k))
       .map((k) => ({ key: k, label: storeLabel(k) })),
-    ...((p.storeCounts.custom ?? 0) > 0 ? [{ key: 'custom', label: t('nav:sideloaded') }] : []),
+    ...(listed.has('custom') ? [{ key: 'custom', label: t('nav:sideloaded') }] : []),
   ];
   // Warning dots for stores whose plugin needs attention (not ready).
-  const warn = new Set(
-    (p.stores ?? []).filter((s) => (s as { status?: string }).status !== 'ready').map((s) => (s as { store?: string }).store ?? s.id),
-  );
+  const warn = new Set(enabled.filter((x) => x.status !== 'ready').map((x) => x.store));
   return (
     <nav aria-label={t('nav:library')} className="flex h-[50px] items-center gap-1.5 border-y border-hairline bg-raised px-3">
       {/* // #134: ground-2 when the token lands. */}
@@ -654,8 +664,11 @@ function LibraryBar({ p }: { p: ShellProps }) {
         ))}
       </div>
       <span aria-hidden className="mx-1 h-[22px] w-px flex-none bg-hairline" />
+      {/* Sideways only: overflow-x alone makes the row scroll vertically too,
+          the active underline being past it. The row takes the bar's height,
+          borders included, so the underline shows whole on the border. */}
       <div
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="-my-px flex min-w-0 flex-1 items-center gap-1 self-stretch overflow-x-auto overflow-y-hidden pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         style={{ maskImage: 'linear-gradient(to right, black calc(100% - 24px), transparent)' }}
       >
         <button
@@ -691,7 +704,7 @@ function LibraryBar({ p }: { p: ShellProps }) {
                 <PluginLogo src={p.sourceLogos?.[s.key]} name={s.label} size="xs" />
               </span>
               {s.label}
-              <span className="font-medium tabular-nums text-[12px] text-text-faint">{p.storeCounts[s.key] ?? 0}</span>
+              <span className="font-medium tabular-nums text-[12px] text-text-faint">{counts[s.key] ?? 0}</span>
               {warn.has(s.key) && <span className="size-1.5 rounded-full bg-attention" aria-label={t('nav:needsAttention')} />}
               {on && <span aria-hidden className="absolute inset-x-3 -bottom-[9px] h-0.5 rounded-full bg-accent" />}
             </button>
