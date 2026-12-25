@@ -248,7 +248,7 @@ func TestThePackageShipsTheBundledPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id := range plugins.BundledPluginIDs {
-		built := regexp.MustCompile("(?m)^\\s*[^/\\s].*\\[\\s*['\"]" + id + "['\"]")
+		built := regexp.MustCompile(`(?m)^(?:[^/\n]|/[^/\n])*\[\s*['"]` + id + `['"]`)
 		if !built.Match(script) {
 			t.Errorf("bundled-plugins.mjs doesn't build %s", id)
 		}

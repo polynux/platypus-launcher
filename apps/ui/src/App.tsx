@@ -533,12 +533,12 @@ export function AppContent() {
       .then((n) => tellNotice.current(n))
       .catch(() => {});
   }, []);
-  const failureTold = useRef('');
+  const failureTold = useRef(0);
   const tellNotice = useRef((_: Notice) => {});
   tellNotice.current = (n) => {
-    const failure = n?.params?.failure;
-    if (!n?.message || (failure && failure === failureTold.current)) return;
-    if (failure) failureTold.current = failure;
+    const failure = Number(n?.params?.failure ?? 0);
+    if (!n?.message || (failure > 0 && failure <= failureTold.current)) return;
+    failureTold.current = Math.max(failure, failureTold.current);
     notify(noticeText(n), 'err');
   };
   useEffect(() => onNotice((n) => tellNotice.current(n)), []);

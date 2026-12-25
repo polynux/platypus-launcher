@@ -45,7 +45,12 @@ vi.mock('../../lib/theme', async (importOriginal) => {
 import { App } from '../../App';
 import i18n from '../../lib/i18n';
 
-afterEach(() => { cleanup(); window.location.hash = ''; });
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+  h.queueNotice = { message: '' };
+  h.settings = null;
+});
 
 it('shows a launch as pending until the core answers, and ignores a second press', async () => {
   window.location.hash = '#/game/alpha';
