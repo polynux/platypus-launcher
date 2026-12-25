@@ -89,12 +89,12 @@ own keys (the library list, the command palette) and menus keep their own behavi
 
 Done:
 
-- [x] Plugin system: discovery, approval with the manifest shown first, versioned protocol (1.17), and a
+- [x] Plugin system: discovery, approval with the manifest shown first, versioned protocol, and a
       conformance suite every plugin runs through.
 - [x] Store plugins end to end: library, login, install, update, uninstall, launch and session
       tracking, with a download queue (progress, pause, resume, free-space checks).
 - [x] Core blocks for verify, move, install options (language, DLC), achievements, playtime and code
-      redeem, checked with the test store; the real store plugins don't use them yet.
+      redeem.
 - [x] Data plugins: community fixes and tweaks in a shared format. A data plugin can also carry a
       theme; see [docs/themes/authoring.md](docs/themes/authoring.md).
 - [x] Epic, GOG and Amazon plugins; a plugin scaffold (`plugins/new.sh`).
@@ -107,12 +107,8 @@ Done:
 
 Next:
 
-- [ ] Real store plugins on the new core blocks: verify, move, install options, achievements, redeem.
-- [ ] Version selection: install an older build or a beta branch (Steam, GOG, Epic).
-- [ ] Steam cloud saves, friends and chat, and Steam Families.
 - [ ] Ubisoft Connect in a managed Wine prefix.
 - [ ] Sandboxing store plugins with bubblewrap, enforcing the permissions they declare.
-- [ ] Controller navigation.
 - [ ] Packaged releases (AppImage first).
 
 Work is tracked in [GitHub issues](https://github.com/polynux/platypus-launcher/issues); the plans live
