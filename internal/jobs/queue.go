@@ -772,6 +772,7 @@ func (q *Queue) FinishPlaced(id string) {
 		}
 	}
 	j.State, j.Error, j.Speed, j.Phase = StateDone, "", 0, ""
+	j.ErrorCode, j.ErrorParams = "", nil
 	j.CanceledAt, j.CleanedAt = 0, 0
 	j.Percent = 100
 	if j.Total > 0 {
@@ -961,6 +962,8 @@ func (q *Queue) ClearFinished() {
 	for _, j := range q.jobs {
 		if holdsGame(j) || q.holdsData(j) {
 			kept = append(kept, j)
+		} else {
+			delete(q.created, j.ID)
 		}
 	}
 	q.jobs = kept
@@ -1188,8 +1191,10 @@ func (q *Queue) finishCoded(id, state, msg, code string, params map[string]strin
 		// A failed install leaves no empty folder behind.
 		top, dir = q.created[id], j.InstallDir
 	}
-	if j == nil || j.State == StateRunning || !holdsGame(j) {
-		delete(q.created, id) // a paused job keeps its folder for its resume
+	if j == nil || j.State == StateRunning || (!holdsGame(j) && j.State != StateCanceled) {
+		// A paused or canceled job keeps its folder for its resume; trim
+		// forgets it once the job leaves the list.
+		delete(q.created, id)
 	}
 	var ended *types.Job
 	if j != nil && j.State == StateRunning {
@@ -1237,6 +1242,7 @@ func (q *Queue) trim() {
 	for _, j := range q.jobs {
 		if drop > 0 && !holdsGame(j) && !q.holdsData(j) {
 			drop--
+			delete(q.created, j.ID)
 			continue
 		}
 		kept = append(kept, j)
