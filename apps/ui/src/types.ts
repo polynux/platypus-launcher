@@ -218,6 +218,10 @@ export interface ActivityEvent {
   game?: string;
   detail: string;
   meta?: string;
+  /** What a `session` row says about the run; the text above is only for people.
+   *  Absent when the game never ran (a launch that failed). `ended` says nothing
+   *  about how: the core only reports a crash in a run's first seconds. */
+  session?: { phase: 'started' | 'ended' | 'failed'; minutes: number };
 }
 
 export type View =

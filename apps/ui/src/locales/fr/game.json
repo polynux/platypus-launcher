@@ -421,7 +421,6 @@
     "starting": "Démarrage",
     "saveConflict": "Conflit de sauvegardes, résoudre",
     "saveSynced": "Sauvegardes synchronisées",
-    "saveSyncing": "Envoi de la sauvegarde",
     "saveUnchecked": "Sauvegardes non vérifiées",
     "saveOff": "Sauvegardes cloud désactivées",
     "launchFrom": "Lancer depuis",
@@ -477,12 +476,13 @@
   "sessions": {
     "emptyTitle": "Aucune session pour l'instant",
     "emptyBody": "Jouez à {{title}} une fois pour commencer un historique.",
-    "lead": "{{count}} sessions ces deux dernières semaines, {{total}} en tout.",
-    "quitNormally": "Quitté normalement",
+    "lead_one": "{{count}} session ces deux dernières semaines, {{total}} en tout.",
+    "lead_other": "{{count}} sessions ces deux dernières semaines, {{total}} en tout.",
+    "ended": "Terminée",
     "crashed": "Planté"
   },
   "compatTab": {
-    "crashBanner": "{{count}} des derniers lancements ont planté.",
+    "crashBanner": "Le dernier lancement a planté.",
     "seeFixes": "Voir les correctifs",
     "suggestedTitle": "Ajustements suggérés",
     "suggestedMeta": "{{count}} suggérés",

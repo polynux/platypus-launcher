@@ -86,19 +86,20 @@ export function formatClock(ms: number, locale: string = currentLocale()): strin
   return new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-/**
- * Relative ages ("just now", "5m ago", "3h ago", "2d ago" in English).
- * Stays in the compact launcher style across locales for now; the shape is
- * covered by tests so phase-2 threads can localize it deliberately.
- */
+/** How long ago (epoch ms): "just now", "5 min ago", "yesterday", "2 mo ago" in English. */
 export function formatRelativeAge(ts: number, now: number = Date.now()): string {
-  const s = Math.max(0, Math.round((now - ts) / 1000));
-  if (s < 60) return 'just now';
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
+  const ms = Math.max(0, now - ts);
+  if (ms < 60e3) return i18n.t('game:timeAgo.justNow');
+  // Rounded before the limits: 59 min 40 s is "1 h", not "60 min".
+  const m = Math.round(ms / 60e3);
+  if (m < 60) return i18n.t('game:timeAgo.minutes', { count: m });
+  const h = Math.round(ms / 3600e3);
+  if (h < 24) return i18n.t('game:timeAgo.hours', { count: h });
+  const d = ms / 86400e3;
+  if (d < 2) return i18n.t('game:timeAgo.yesterday');
+  if (d < 30) return i18n.t('game:timeAgo.days', { count: Math.round(d) });
+  if (d < 365) return i18n.t('game:timeAgo.months', { count: Math.round(d / 30) });
+  return i18n.t('game:timeAgo.years', { count: Math.round(d / 365) });
 }
 
 /** Join list parts the locale's way ("a, b and c" in English). */

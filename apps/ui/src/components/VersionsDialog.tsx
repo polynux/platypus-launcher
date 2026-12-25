@@ -52,28 +52,30 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
   const [error, setError] = useState<string | null>(null);
   const [choice, setChoice] = useState<VersionChoice | null>(null);
   const [typed, setTyped] = useState('');
-  const [pinIt, setPinIt] = useState(false);
+  // The "keep this version" box: what the user set, else what is saved.
+  const [pinChoice, setPinChoice] = useState<boolean | null>(null);
+  const pinIt = pinChoice ?? info?.pinned != null;
   const [step, setStep] = useState<'pick' | 'confirm'>('pick');
   const [busy, setBusy] = useState(false);
   const installed = game.is_installed;
   const passwordFeature = plugin.offers?.find((o) => o.name === 'versions')?.features?.password === true;
-  // resetPin: take the checkbox from the saved pin. A reload after an unlock
-  // keeps what the user already ticked.
-  const load = useCallback((resetPin = true) => {
+  const load = useCallback(() => {
     setError(null);
     return Effect.runPromise(LauncherApi.getGameVersions(game)).then(
-      (v) => { setInfo(v); if (resetPin) setPinIt(v.pinned != null); },
+      (v) => setInfo(v),
       (e) => setError(coreErrMsg(e)),
     );
   }, [game.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // The version changes under an open page when a queued switch finishes.
   useEffect(() => { void load(); }, [load, game.version]);
+  useEffect(() => setPinChoice(null), [game.id]);
 
   // Closing an embedded page would close the settings around it, with whatever
   // else is unsaved there: it shows the new state instead.
   const finished = async () => {
     if (!embedded) return onClose();
     setStep('pick');
+    setPinChoice(null);
     await load();
   };
 
@@ -138,6 +140,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
     try {
       await Effect.runPromise(LauncherApi.unpinGameVersion(game.id));
       onNotify(t('gameOps:versions.followsLatest', { title: game.title }));
+      setPinChoice(null);
       onChanged();
       await load();
     } catch (e) {
@@ -228,7 +231,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
                     selected={choice?.kind === 'channel' && choice.id === c.id}
                     onSelect={() => select({ kind: 'channel', id: c.id })}
                     game={game}
-                    onUnlocked={() => load(false)}
+                    onUnlocked={() => load()}
                     onNotify={onNotify}
                   />
                 ))}
@@ -253,7 +256,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
           {passwordFeature && (
             <section className="mt-5">
               <MonoLabel className="mb-1.5">{t('gameOps:versions.unlockBranchKicker')}</MonoLabel>
-              <UnlockBranchForm game={game} onUnlocked={() => load(false)} onNotify={onNotify} />
+              <UnlockBranchForm game={game} onUnlocked={() => load()} onNotify={onNotify} />
             </section>
           )}
 
@@ -305,7 +308,7 @@ export function VersionsDialog({ game, plugin, onClose, onChanged, onNotify, emb
                   type="checkbox"
                   checked={pinIt && pin != null}
                   disabled={pin == null}
-                  onChange={(e) => setPinIt(e.target.checked)}
+                  onChange={(e) => setPinChoice(e.target.checked)}
                   className="mt-0.5 h-3.5 w-3.5 accent-attention"
                 />
                 <span>

@@ -1,3 +1,4 @@
+import i18n from './i18n';
 import { describe, it, expect } from 'vitest';
 import {
   formatBytes,
@@ -79,12 +80,23 @@ describe('dates and times', () => {
     );
   });
 
-  it('keeps the compact relative ages', () => {
+  it('writes relative ages in the UI language', async () => {
     const now = 1_000_000_000_000;
     expect(formatRelativeAge(now - 10_000, now)).toBe('just now');
-    expect(formatRelativeAge(now - 5 * 60_000, now)).toBe('5m ago');
-    expect(formatRelativeAge(now - 3 * 3_600_000, now)).toBe('3h ago');
-    expect(formatRelativeAge(now - 2 * 86_400_000, now)).toBe('2d ago');
+    expect(formatRelativeAge(now - 5 * 60_000, now)).toBe('5 min ago');
+    expect(formatRelativeAge(now - 3 * 3_600_000, now)).toBe('3 h ago');
+    expect(formatRelativeAge(now - 2 * 86_400_000, now)).toBe('2 days ago');
+    expect(formatRelativeAge(now - (59 * 60 + 40) * 1000, now)).toBe('1 h ago');
+    expect(formatRelativeAge(now - (23 * 60 + 40) * 60_000, now)).toBe('yesterday');
+    await i18n.changeLanguage('fr');
+    try {
+      expect(formatRelativeAge(now - 10_000, now)).toBe('à l’instant');
+      expect(formatRelativeAge(now - 5 * 60_000, now)).toBe('il y a 5 min');
+      expect(i18n.t('game:sessions.lead', { count: 1, total: '5 min' })).toMatch(/^1 session ces/);
+      expect(i18n.t('game:sessions.lead', { count: 2, total: '5 min' })).toMatch(/^2 sessions ces/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });
 

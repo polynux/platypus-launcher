@@ -22,6 +22,12 @@
     "choose": "Choisir les sauvegardes à garder…",
     "runningConflict": "{{title}} est en cours d'exécution. Choisissez ses sauvegardes après sa fermeture."
   },
+  "sync": {
+    "download": "Téléchargement des sauvegardes",
+    "upload": "Envoi des sauvegardes",
+    "check": "Vérification des sauvegardes",
+    "other": "Synchronisation des sauvegardes"
+  },
   "mode": {
     "off": "Désactivé",
     "ask": "Demander",

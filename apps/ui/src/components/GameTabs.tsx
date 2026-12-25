@@ -22,6 +22,7 @@ import { ClientSetupAction } from './ClientSetupAction';
 import { CapabilitySurface, offers } from '../lib/capabilities';
 import { agoLabel, asCloudMode, modeHelp, modeName, stateChip } from '../lib/cloud';
 import { CloudConflictDialog } from './CloudSavesConflict';
+import { CloudSyncProgress, useCloudProgress } from './CloudSyncProgress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ds/select';
 import { jobKindKey } from './DownloadsView';
 import { useCrashHints } from '../lib/useCrashHints';
@@ -252,7 +253,7 @@ export function StripJob({ job, onJobAction }: { job: Job; onJobAction: (action:
         aria-valuemax={100}
         className="relative inline-flex h-[42px] items-center gap-[9px] overflow-hidden rounded-[9px] bg-[color-mix(in_srgb,var(--color-accent)_25%,var(--color-surface-strong))] pl-5 pr-[26px] text-[15px] font-extrabold text-text"
       >
-        <span aria-hidden className={cx('absolute inset-y-0 left-0 transition-[width] duration-700 ease-linear', paused ? 'bg-text-faint/35' : 'bg-accent/45', pct == null && running && 'w-full animate-pulse opacity-50')} style={pct != null ? { width: `${pct}%` } : running ? undefined : { width: '0%' }} />
+        <span aria-hidden className={cx('absolute inset-0 origin-left transition-transform duration-700 ease-linear', paused ? 'bg-text-faint/35' : 'bg-accent/45', pct == null && running && 'animate-pulse opacity-50')} style={{ transform: `scaleX(${pct != null ? pct / 100 : running ? 1 : 0})` }} />
         <span className="relative">{icon}</span>
         <span className="relative">{label}</span>
         {pct != null && <span className="relative font-mono text-[12px] font-medium tabular-nums">{pct}%</span>}
@@ -463,9 +464,17 @@ function StoreSwitch({ d }: { d: GameTabsData }) {
 function SaveState({ d }: { d: GameTabsData }) {
   const { t } = useTranslation('game');
   const { info, refresh } = useStripCloud(d.game);
+  const progress = useCloudProgress(d.game.id);
   const [resolving, setResolving] = useState(false);
   const st = info?.status ?? null;
-  if (st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0) {
+  const conflicted = st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0;
+  const syncing = !!info?.busy || !!progress;
+  // A launch downloads what it can even with a conflict, so a running sync
+  // comes first; an open conflict dialog stays while it settles its files.
+  if (syncing && !(conflicted && resolving)) {
+    return <CloudSyncProgress gameId={d.game.id} progress={progress} onRefresh={refresh} onError={(m) => d.onNotify?.(m, 'err')} className="h-10 px-2.5" />;
+  }
+  if (conflicted) {
     return (
       <span className="inline-flex items-center">
         <button
@@ -487,15 +496,8 @@ function SaveState({ d }: { d: GameTabsData }) {
       </span>
     );
   }
-  // Only a real sync spins. No status yet is either still loading (nothing)
-  // or not checked (a static cloud): a spinner here showed "Uploading save"
-  // on every game, including ones that never sync.
-  const syncing = !!info?.busy;
-  if (st?.state === 'synced' && !syncing) {
+  if (st?.state === 'synced') {
     return <span className="inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-text-muted"><Cloud className="h-3.5 w-3.5" aria-hidden />{t('game:strip.saveSynced')}</span>;
-  }
-  if (syncing) {
-    return <span className="inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-text-muted"><RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden />{t('game:strip.saveSyncing')}</span>;
   }
   if (!info) return null;
   if (info.mode === 'off') return <span className="inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-text-muted"><CloudOff className="h-3.5 w-3.5" aria-hidden />{t('game:strip.saveOff')}</span>;
@@ -1089,10 +1091,7 @@ function TblEmpty({ text }: { text: string }) {
   return <p className="px-6 py-4 text-[13px] text-text-muted">{text}</p>;
 }
 
-/** A finished play session read off an activity event (issue #138): the app
- *  logs `session` events with the length in the meta ("12 min session", from
- *  `activity:log.sessionMinutes`), a pid while it starts, and a message when
- *  it fails. Anything else counts as a crash. */
+/** The game's finished runs of the last two weeks, newest first (issue #138). */
 interface PlaySession {
   key: number;
   ts: number;
@@ -1100,15 +1099,13 @@ interface PlaySession {
   crashed: boolean;
 }
 
-function playSessions(events: ActivityEvent[]): PlaySession[] {
-  return events
-    .filter((e) => e.type === 'session')
-    .map((e) => {
-      const m = e.meta?.match(/(\d+)\s*min/);
-      const minutes = m ? Number.parseInt(m[1], 10) : 0;
-      const starting = /pid/i.test(e.meta ?? '');
-      return { key: e.id, ts: e.ts, minutes, crashed: minutes <= 0 && !starting };
-    });
+const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
+
+function playSessions(events: ActivityEvent[], now = Date.now()): PlaySession[] {
+  return events.flatMap((e) =>
+    e.session && e.session.phase !== 'started' && now - e.ts < TWO_WEEKS_MS
+      ? [{ key: e.id, ts: e.ts, minutes: e.session.minutes, crashed: e.session.phase === 'failed' }]
+      : []);
 }
 
 /** Minutes as "45 min" or "3 h 12 min" (the lab's dur()). */
@@ -1119,10 +1116,9 @@ function durLabel(totalMin: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-function ActivityTab({ game, events }: { game: Game; events: ActivityEvent[] }) {
+function ActivityTab({ game, sessions }: { game: Game; sessions: PlaySession[] }) {
   const { t } = useTranslation('game');
   const locale = currentLocale();
-  const sessions = playSessions(events);
   if (sessions.length === 0) {
     return (
       <div className="grid max-w-[900px] gap-3.5 px-6 py-6">
@@ -1153,7 +1149,7 @@ function ActivityTab({ game, events }: { game: Game; events: ActivityEvent[] }) 
               </span>
               <span className="truncate text-right text-[12.5px] tabular-nums text-text-muted">{s.minutes > 0 ? durLabel(s.minutes) : '—'}</span>
               <span className={`truncate text-right text-[12.5px] ${s.crashed ? 'text-danger' : 'text-text-faint'}`}>
-                {s.crashed ? t('game:sessions.crashed') : t('game:sessions.quitNormally')}
+                {s.crashed ? t('game:sessions.crashed') : t('game:sessions.ended')}
               </span>
             </li>
           );
@@ -1320,7 +1316,8 @@ export function CloudSlimRow({ game, plain, action, syncControl = 'select' }: { 
 
   const st = info?.status ?? null;
   const chip = st ? stateChip(st.state) : null;
-  const busy = checking || !!info?.busy;
+  const progress = useCloudProgress(game.id);
+  const syncing = !!info?.busy || !!progress;
   const when = st?.checkedAt ? agoLabel(st.checkedAt) : '';
   const conflicted = st?.state === 'conflict' && (st.conflicts?.length ?? 0) > 0;
   const mode: CloudMode | 'default' = info ? (info.game_mode ? asCloudMode(info.game_mode) : 'default') : 'default';
@@ -1332,13 +1329,15 @@ export function CloudSlimRow({ game, plain, action, syncControl = 'select' }: { 
     <div className="flex items-center gap-[18px] border-t border-hairline px-6 py-3.5">
       <div className="grid min-w-0 flex-1 gap-0.5 text-[13px]">
         {syncControl === 'segmented' && <span className="font-semibold text-text">{t('cloud:panel.syncLabel')}</span>}
-        {conflicted ? (
+        {syncing && !(conflicted && resolving) ? (
+          <CloudSyncProgress gameId={game.id} progress={progress} onRefresh={refresh} onError={setError} />
+        ) : conflicted ? (
           <span>
             <button type="button" onClick={() => setResolving(true)} className="font-sans font-semibold text-accent hover:underline">
               {t('cloud:panel.choose')}
             </button>
           </span>
-        ) : busy ? (
+        ) : checking ? (
           <span className="text-text-muted">{t('cloud:state.checking')}…</span>
         ) : st && chip ? (
           <span className="truncate text-text-muted">
@@ -1570,7 +1569,7 @@ function CompatTab({ d, info, crash }: { d: GameTabsData; info: Compat | null; c
       {(crash?.hints?.length ?? 0) > 0 && (
         <div className="flex items-center gap-2.5 rounded-[10px] bg-attention/[0.12] px-3 py-2.5 text-[13px] text-attention">
           <AlertTriangle className="h-[14px] w-[14px] flex-none" aria-hidden />
-          <span className="min-w-0 flex-1">{t('game:compatTab.crashBanner', { count: crash!.hints!.length })}</span>
+          <span className="min-w-0 flex-1">{t('game:compatTab.crashBanner')}</span>
           {d.onOpenFixes && (
             <button type="button" onClick={d.onOpenFixes} className="flex-none rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-attention ring-1 ring-attention/40 transition hover:bg-attention/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
               {t('game:compatTab.seeFixes')}
@@ -1648,10 +1647,12 @@ export function GameTabsView(d: GameTabsData) {
   const achCount = hasAch ? `${d.progress?.unlocked ?? d.ach?.unlocked ?? 0}/${d.progress?.total ?? d.ach?.total ?? 0}` : undefined;
   const compatCount = compatTabCount(d.game, info?.notes?.length ?? 0, crash?.hints?.length ?? 0);
 
+  const sessions = playSessions(d.events);
+
   const tabs: { id: TabId; label: string; count?: string | number }[] = [
     { id: 'store', label: t('game:tabs.store') },
     ...(hasAch ? [{ id: 'achievements' as TabId, label: t('game:tabs.achievements'), count: achCount }] : []),
-    { id: 'activity', label: t('game:tabs.activity'), count: d.events.length },
+    { id: 'activity', label: t('game:tabs.activity'), count: sessions.length },
     { id: 'saves', label: t('game:tabs.saves'), count: savesCount },
     { id: 'compat', label: t('game:tabs.compat'), count: compatCount },
   ];
@@ -1732,7 +1733,7 @@ export function GameTabsView(d: GameTabsData) {
           </div>
         )}
         {cur === 'achievements' && <AchRows d={d} />}
-        {cur === 'activity' && <ActivityTab game={d.game} events={d.events} />}
+        {cur === 'activity' && <ActivityTab game={d.game} sessions={sessions} />}
         {cur === 'saves' && <SavesTab d={d} onCount={setSavesCount} />}
         {cur === 'compat' && (
           <div>
