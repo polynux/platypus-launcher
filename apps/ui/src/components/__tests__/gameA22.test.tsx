@@ -12,6 +12,7 @@ const cloudState = vi.hoisted(() => ({
   status: null as null | { state: string; conflicts: unknown[]; checkedAt: number },
   handlers: new Set<(e: unknown) => void>(),
   cancel: vi.fn(),
+  busy: '',
 }));
 
 vi.mock('../../lib/theme', async (importOriginal) => {
@@ -64,7 +65,7 @@ vi.mock('../../effect/runtime', () => ({
     getGameOptions: () => Effect.succeed({ groups: [], chosen: {} } as never),
     getRunnerOptions: () => Effect.succeed([] as never),
     getGameAchievements: () => Effect.fail(new Error('no achievements')),
-    getCloudInfo: () => Effect.succeed({ mode: 'auto', plugin_mode: 'auto', game_mode: '', status: cloudState.status, running: false } as never),
+    getCloudInfo: () => Effect.succeed({ mode: 'auto', plugin_mode: 'auto', game_mode: '', status: cloudState.status, running: false, busy: cloudState.busy } as never),
     checkCloudSaves: () => Effect.succeed({ mode: 'auto', plugin_mode: 'auto', game_mode: '', status: cloudState.status, running: false } as never),
     cancelCloudSync: (id: string) => { cloudState.cancel(id); return Effect.succeed(true as never); },
     listSaveBackups: () => Effect.succeed([] as never),
@@ -92,7 +93,7 @@ import { atlasCategoryForTab, atlasGroups } from '../AtlasSettings';
 import { TooltipProvider } from '../ds/tooltip';
 import type { Game, StorePlugin } from '../../types';
 
-afterEach(() => { cleanup(); cloudState.status = null; });
+afterEach(() => { cleanup(); cloudState.status = null; cloudState.busy = ''; });
 beforeEach(() => invalidateGameDetailsCache());
 
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TooltipProvider });
@@ -119,7 +120,7 @@ function game(o: Record<string, unknown> = {}): Game {
 
 const base = {
   runners: [{ id: 'proton', name: 'Proton 9', path: '/proton', is_system: true, is_custom: false, is_default: true }],
-  backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {},
+  backLabel: 'Library', onBack() {}, onLaunch: async () => '', onStop() {}, onForceStop() {},
   launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings() { return Promise.resolve(); }, onJob() {}, onJobAction() {},
   onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
 };
@@ -311,6 +312,20 @@ describe('/22 hero, tabs and side (issue #137)', () => {
     expect(cloudState.cancel).toHaveBeenCalledWith(g.id);
     emit({ kind: 'canceled' });
     expect(await screen.findByText('Saves not checked')).toBeInTheDocument();
+  });
+
+  it('drops the sync line when the core frees the game after its last event', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      cloudState.busy = 'push';
+      page(game());
+      expect(await screen.findByText('Syncing saves')).toBeInTheDocument();
+      cloudState.busy = '';
+      await act(() => vi.advanceTimersByTimeAsync(2100));
+      expect(screen.queryByText('Syncing saves')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists finished runs only, and calls a short one normal', async () => {

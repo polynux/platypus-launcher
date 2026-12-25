@@ -497,7 +497,7 @@ function SaveState({ d }: { d: GameTabsData }) {
     return <span className="inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-text-muted"><Cloud className="h-3.5 w-3.5" aria-hidden />{t('game:strip.saveSynced')}</span>;
   }
   if (syncing) {
-    return <CloudSyncProgress gameId={d.game.id} progress={progress} onError={(m) => d.onNotify(m, 'err')} className="h-10 px-2.5" />;
+    return <CloudSyncProgress gameId={d.game.id} progress={progress} onRefresh={refresh} onError={(m) => d.onNotify(m, 'err')} className="h-10 px-2.5" />;
   }
   if (!info) return null;
   if (info.mode === 'off') return <span className="inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-text-muted"><CloudOff className="h-3.5 w-3.5" aria-hidden />{t('game:strip.saveOff')}</span>;
@@ -1336,7 +1336,7 @@ export function CloudSlimRow({ game, plain, action, syncControl = 'select' }: { 
             </button>
           </span>
         ) : syncing ? (
-          <CloudSyncProgress gameId={game.id} progress={progress} onError={setError} />
+          <CloudSyncProgress gameId={game.id} progress={progress} onRefresh={refresh} onError={setError} />
         ) : checking ? (
           <span className="text-text-muted">{t('cloud:state.checking')}…</span>
         ) : st && chip ? (

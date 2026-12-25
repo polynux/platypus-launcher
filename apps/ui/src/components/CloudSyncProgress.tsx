@@ -26,9 +26,12 @@ export function useCloudProgress(gameId: string): CloudProgress | null {
 
 /** One line for a running sync: what it does, how far it is, and Cancel. The
  *  launch waits for a download, so it must never look stuck. */
-export function CloudSyncProgress({ gameId, progress, onError, className }: {
+export function CloudSyncProgress({ gameId, progress, onRefresh, onError, className }: {
   gameId: string;
   progress: CloudProgress | null;
+  /** Reads the game's cloud state again. The core announces a sync's end just
+   *  before it frees the game, so a read on that event can still say busy. */
+  onRefresh: () => void;
   onError: (message: string) => void;
   className?: string;
 }) {
@@ -36,6 +39,12 @@ export function CloudSyncProgress({ gameId, progress, onError, className }: {
   const label = progress?.phase === 'download' ? t('cloud:sync.download')
     : progress?.phase === 'upload' ? t('cloud:sync.upload')
       : progress?.phase === 'check' ? t('cloud:sync.check') : t('cloud:sync.other');
+  const waiting = progress == null;
+  useEffect(() => {
+    if (!waiting) return;
+    const id = setInterval(onRefresh, 2000);
+    return () => clearInterval(id);
+  }, [waiting, onRefresh]);
   const cancel = () => {
     Effect.runPromise(LauncherApi.cancelCloudSync(gameId)).catch((e) => onError(coreErrMsg(e)));
   };

@@ -62,6 +62,8 @@ interface GamePageProps {
   onStop: () => void;
   onForceStop: () => void;
   launching: boolean;
+  /** Starts the game; the app shows it as launching until this settles. */
+  onLaunch(): Promise<string>;
   session?: SessionEvent;
   refreshing?: boolean;
   tweaks: Tweak[];
@@ -270,12 +272,12 @@ export function GamePage(p: GamePageProps) {
       setSetupNeeded(null);
     }
   }, [p.jobs, setupNeeded, clientId]);
-  // The page owns the launch (like the other core calls here), so a
-  // notSetUp failure can offer the setup instead of only toasting.
+  // The page handles the launch's answer, so a notSetUp failure can offer the
+  // setup instead of only toasting.
   const handlePlay = () => {
     if (p.launching || sessionActive) return;
     setSetupNeeded(null);
-    Effect.runPromise(LauncherApi.launchGame(game))
+    p.onLaunch()
       .then((res) => p.onNotify?.(res || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => {
         const data = coreErrorDataOf(err);

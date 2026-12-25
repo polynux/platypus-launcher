@@ -127,7 +127,7 @@ describe('persisted rows on the pages (A4)', () => {
     };
     const row = toActivityRow(coreSession, byId([g1, mk('g2', { title: 'Other' })]), t);
     const base = {
-      runners: [], backLabel: 'Library', onBack() {}, onStop() {}, onForceStop() {},
+      runners: [], backLabel: 'Library', onBack() {}, onLaunch: async () => '', onStop() {}, onForceStop() {},
       launching: false, tweaks: [], onChangeSettings() {}, onSaveSettings: () => Promise.resolve(),
       onJob() {}, onJobAction() {}, onAllowFolder() {}, onNavigate() {}, jobs: [], onNotify() {},
       collections: [], onManageCollections: () => {},

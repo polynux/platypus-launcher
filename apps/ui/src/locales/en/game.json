@@ -476,7 +476,8 @@
   "sessions": {
     "emptyTitle": "No sessions yet",
     "emptyBody": "Play {{title}} once to start a history.",
-    "lead": "{{count}} sessions in the last two weeks, {{total}} in all.",
+    "lead_one": "{{count}} session in the last two weeks, {{total}} in all.",
+    "lead_other": "{{count}} sessions in the last two weeks, {{total}} in all.",
     "quitNormally": "Quit normally",
     "crashed": "Crashed"
   },

@@ -476,7 +476,8 @@
   "sessions": {
     "emptyTitle": "Aucune session pour l'instant",
     "emptyBody": "Jouez à {{title}} une fois pour commencer un historique.",
-    "lead": "{{count}} sessions ces deux dernières semaines, {{total}} en tout.",
+    "lead_one": "{{count}} session ces deux dernières semaines, {{total}} en tout.",
+    "lead_other": "{{count}} sessions ces deux dernières semaines, {{total}} en tout.",
     "quitNormally": "Quitté normalement",
     "crashed": "Planté"
   },

@@ -258,7 +258,8 @@ export function AppContent() {
   const [libraryMode, setLibraryMode] = useState<LibraryMode>('cards');
 
   const [addOpen, setAddOpen] = useState(false);
-  const [launchingId, setLaunchingId] = useState<string | null>(null);
+  // Games whose launch the core has not answered yet: it can download saves first.
+  const [launchingIds, setLaunchingIds] = useState<ReadonlySet<string>>(new Set());
   // Games Platypus launched that are starting or running, keyed by game id.
   const [sessions, setSessions] = useState<Record<string, SessionEvent>>({});
   const [sessionFailures, setSessionFailures] = useState<Record<string, SessionEvent>>({});
@@ -544,26 +545,27 @@ export function AppContent() {
   }, [loadData]);
 
 
-  const launch = (game: Game) => {
-    if (launchingId || sessions[game.id]) return;
-    setLaunchingId(game.id);
-    Effect.runPromise(LauncherApi.launchGame(game))
+  /** Runs a launch and marks the game as launching until the core answers. */
+  const trackLaunch = (game: Game, op = LauncherApi.launchGame(game)): Promise<string> => {
+    setLaunchingIds((prev) => new Set(prev).add(game.id));
+    return Effect.runPromise(op).finally(() => setLaunchingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(game.id);
+      return next;
+    }));
+  };
+  const launch = (game: Game, op?: Parameters<typeof trackLaunch>[1]) => {
+    if (launchingIds.has(game.id) || sessions[game.id]) return;
+    trackLaunch(game, op)
       .then((res) => notify(res || t('game:launching', { title: game.title }), 'busy'))
-      .catch((err) => notify(coreErrMsg(err), 'err'))
-      .finally(() => setLaunchingId(null));
+      .catch((err) => notify(coreErrMsg(err), 'err'));
   };
 
   // A game invite's Join: the same launch with the join fragment appended.
   // The core parses the raw fragment against the allowlist before anything
   // runs; the UI mirror (lib/invites) only decides the disabled Join.
-  const launchWithArgs = (game: Game, kind: string, connect: string, lobbyId: string) => {
-    if (launchingId || sessions[game.id]) return;
-    setLaunchingId(game.id);
-    Effect.runPromise(LauncherApi.launchWithArgs(game, kind, connect, lobbyId))
-      .then((res) => notify(res || t('game:launching', { title: game.title }), 'busy'))
-      .catch((err) => notify(coreErrMsg(err), 'err'))
-      .finally(() => setLaunchingId(null));
-  };
+  const launchWithArgs = (game: Game, kind: string, connect: string, lobbyId: string) =>
+    launch(game, LauncherApi.launchWithArgs(game, kind, connect, lobbyId));
 
   // Join a friend's game from its row: launch with the join args, or open
   // the game page when it isn't installed. Disabled rows explain why.
@@ -888,7 +890,7 @@ export function AppContent() {
   // longer be stopped from the launcher. Leaving the page only happens when
   // the user is still on this game's page: a navigation meanwhile wins.
   const removeGame = (game: Game, opts: RemoveOptions) => {
-    if (sessions[game.id] || launchingId === game.id) {
+    if (sessions[game.id] || launchingIds.has(game.id)) {
       notify(t('game:stopBeforeRemove', { title: game.title }), 'err');
       return;
     }
@@ -1056,7 +1058,8 @@ export function AppContent() {
       }}
       onStop={() => stop(game.id, false)}
       onForceStop={() => stop(game.id, true)}
-      launching={launchingId === game.id}
+      launching={launchingIds.has(game.id)}
+      onLaunch={() => trackLaunch(game)}
       session={sessions[game.id] ?? sessionFailures[game.id]}
       sessionStartedAt={sessionStartedAt[game.id]}
       refreshing={scanning}

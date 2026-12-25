@@ -100,7 +100,7 @@ const ggame = (o: Partial<Game> = {}): Game => ({
 function page(g: Game, sourceLogos?: Record<string, string>) {
   return rtlRender(
     <GamePage
-      game={g} plugin={plugin()} runners={[]} activity={[]} backLabel="Library" onBack={() => {}} onStop={() => {}} onForceStop={() => {}}
+      game={g} plugin={plugin()} runners={[]} activity={[]} backLabel="Library" onBack={() => {}} onLaunch={async () => ''} onStop={() => {}} onForceStop={() => {}}
       launching={false} tweaks={[]} onChangeSettings={() => {}} onSaveSettings={async () => {}} onJob={vi.fn()} onJobAction={() => {}} onAllowFolder={() => {}}
       onNavigate={() => {}} jobs={[]} onNotify={() => {}} sourceLogos={sourceLogos}
     />,
