@@ -351,7 +351,8 @@ export function AppContent() {
   // The startup scan shows the library of the sources that answered first (Steam
   // reads local files; a store plugin may wait on its store) instead of a
   // skeleton until the slowest one does. Later rescans keep what is shown.
-  const startupScan = useRef(false);
+  // It holds that scan's read while it is under way, else 0.
+  const startupScan = useRef(0);
   // The library reads so far, and the newest one shown: a slow older read
   // never lands on a newer one.
   const libraryReads = useRef({ asked: 0, shown: 0 });
@@ -362,6 +363,7 @@ export function AppContent() {
     libraryReads.current.shown = read;
     setWarnings(lib.warnings);
     setGames((prev) => mergeRescannedGames(prev, lib.games, saved));
+    setLoaded(true);
   }, []);
   // The settings writes so far. Saved settings win over the copy on screen, so
   // a read must not miss a write: it waits for the ones that are out, and
@@ -380,18 +382,21 @@ export function AppContent() {
   const refreshSettings = useCallback(() => {
     void readSettings().then((saved) => setGames((prev) => mergeSavedSettings(prev, saved)), () => {});
   }, [readSettings]);
-  // One after the other: a partial listing never lands on a later one.
+  // One after the other: a partial listing never lands on a later one, nor on
+  // a full read shown since the startup scan began (a store's client event).
   const partials = useRef<Promise<void>>(Promise.resolve());
   useEffect(
-    () =>
-      onLibraryPartial((lib) => {
-        if (!startupScan.current) return;
+    () => {
+      const wanted = () => libraryReads.current.shown < startupScan.current;
+      return onLibraryPartial((lib) => {
+        if (!wanted()) return;
         partials.current = partials.current.then(() => readSettings().catch(() => ({}))).then((saved) => {
-          if (!startupScan.current) return;
+          if (!wanted()) return;
           setGames((prev) => mergeRescannedGames(prev, lib.games, saved));
           setLoaded(true);
         });
-      }),
+      });
+    },
     [readSettings],
   );
 
@@ -415,8 +420,8 @@ export function AppContent() {
           (error): Settled<A> => ({ ok: false, error: error instanceof Error ? error : new Error(String(error)) }),
         );
       const settle = <A,>(eff: Effect.Effect<A, Error>): Promise<Settled<A>> => settleCall(Effect.runPromise(eff));
-      startupScan.current = reason === 'startup';
       const read = ++libraryReads.current.asked;
+      startupScan.current = reason === 'startup' ? read : 0;
       const libraryCall = settle(reason === 'rescan' ? LauncherApi.rescanLibrary() : LauncherApi.getLibrary());
       return Promise.all([
         libraryCall,
@@ -508,7 +513,7 @@ export function AppContent() {
           notify(msg, 'err');
         })
         .finally(() => {
-          startupScan.current = false;
+          startupScan.current = 0;
           setLoaded(true);
           setScanning(false);
         });

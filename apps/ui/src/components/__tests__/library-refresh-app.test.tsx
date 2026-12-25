@@ -9,6 +9,8 @@ const core = vi.hoisted(() => ({
   library: { games: [], warnings: [] } as { games: unknown[]; warnings: unknown[] },
   /** When set, getLibrary waits for it, then answers what it was at the call. */
   slow: null as null | Promise<void>,
+  /** The same for getGameSettings. */
+  slowSettings: null as null | Promise<void>,
   runnersRead: 0,
   partial: null as null | ((lib: unknown) => void),
 }));
@@ -28,7 +30,7 @@ vi.mock('../../effect/runtime', () => {
     getLibrary: async () => { const lib = core.library; await core.slow; return lib; },
     getProtonVersions: () => { core.runnersRead++; return []; },
     listPlugins: () => [], getSessions: () => [], getTweaks: () => [], listCollections: () => [],
-    socialViews: () => [], chatUnread: () => [], listJobs: () => [], getGameSettings: () => ({}), getLauncherSettings: () => ({}),
+    socialViews: () => [], chatUnread: () => [], listJobs: () => [], getGameSettings: async () => { await core.slowSettings; return {}; }, getLauncherSettings: () => ({}),
   };
   return {
     LauncherApi: new Proxy({}, {
@@ -60,7 +62,7 @@ const game = {
 
 const clientEvent = () => act(async () => { for (const cb of events.get('client') ?? []) cb('ubisoft-connect'); });
 
-afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; core.runnersRead = 0; window.localStorage.clear(); window.location.hash = ''; });
+afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; core.slowSettings = null; core.runnersRead = 0; window.localStorage.clear(); window.location.hash = ''; });
 
 describe('a library read by its client', () => {
   it('shows it being read, then its games', async () => {
@@ -110,6 +112,28 @@ describe('a library read by its client', () => {
     await act(async () => { release(); });
     await clientEvent();
     expect(core.runnersRead).toBe(1);
+  }, 20_000);
+
+  it('never puts a partial startup listing over a newer full read', async () => {
+    window.localStorage.setItem('platypus.ownership', 'owned');
+    window.location.hash = '#/library';
+    core.slow = new Promise(() => {}); // the startup scan hangs
+    render(<App />);
+    await waitFor(() => expect(core.runnersRead).toBe(1));
+    let release = () => {};
+    core.slowSettings = new Promise((r) => { release = r; });
+    const older = { games: [{ ...game, id: 'p.gog.1', source: 'gog', store: 'gog' }], warnings: [] };
+    const tab = (name: RegExp) => screen.queryByRole('button', { name });
+    await act(async () => { core.partial?.(older); }); // waits for the settings
+    core.slow = core.slowSettings = null;
+    core.library = { games: [game], warnings: [] };
+    await clientEvent();
+    await screen.findByRole('button', { name: /^(U )?Ubisoft/ });
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 50)); });
+    expect(tab(/GOG/)).toBeNull();
+    await act(async () => { core.partial?.(older); await new Promise((r) => setTimeout(r, 50)); });
+    expect(tab(/GOG/)).toBeNull();
+    expect(tab(/^(U )?Ubisoft/)).toBeInTheDocument();
   }, 20_000);
 
   it("logs a store's warning in the user's language", async () => {
