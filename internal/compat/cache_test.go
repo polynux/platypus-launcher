@@ -18,9 +18,6 @@ func TestCachePersistsAcrossOpens(t *testing.T) {
 	if err := c.SetProtonDB("620", ProtonEntry{Found: true, FetchedAt: at, Tier: "platinum", Total: 343}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetLocal("/games/x", LocalEntry{FetchedAt: at, Hits: []LocalHit{{Kind: "eos", Label: "Epic Online Services", Name: "EOSBootstrapper.exe"}}}); err != nil {
-		t.Fatal(err)
-	}
 	again, err := OpenCache(path)
 	if err != nil {
 		t.Fatal(err)
@@ -28,10 +25,6 @@ func TestCachePersistsAcrossOpens(t *testing.T) {
 	e, ok := again.ProtonDB("620")
 	if !ok || e.Tier != "platinum" || !e.FetchedAt.Equal(at) {
 		t.Fatalf("reopened entry %+v ok %v", e, ok)
-	}
-	l, ok := again.Local("/games/x")
-	if !ok || len(l.Hits) != 1 || l.Hits[0].Name != "EOSBootstrapper.exe" {
-		t.Fatalf("reopened scan %+v ok %v", l, ok)
 	}
 }
 

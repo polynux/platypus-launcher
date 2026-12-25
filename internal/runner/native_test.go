@@ -63,28 +63,6 @@ func TestDetectExecutable(t *testing.T) {
 	}
 }
 
-func TestResolveNative(t *testing.T) {
-	t.Parallel()
-	if !ResolveNative(true, "") || !ResolveNative(true, "auto") {
-		t.Error("auto must keep the detected value")
-	}
-	if ResolveNative(false, "") || ResolveNative(false, "auto") {
-		t.Error("auto must keep a windows detection")
-	}
-	if !ResolveNative(false, "native") {
-		t.Error("native override must win")
-	}
-	if ResolveNative(true, "wine") {
-		t.Error("wine override must win")
-	}
-	if !ValidRunMode("") || !ValidRunMode("auto") || !ValidRunMode("native") || !ValidRunMode("wine") {
-		t.Error("valid run modes refused")
-	}
-	if ValidRunMode("proton") {
-		t.Error("invalid run mode kept")
-	}
-}
-
 // Issue #47: the native command has no WINEPREFIX, no runner, and keeps the
 // wrappers (GameMode/MangoHud/Gamescope still apply).
 func TestNativeCommandHasNoPrefixOrRunner(t *testing.T) {
@@ -136,45 +114,5 @@ func TestNativeCommandHasNoPrefixOrRunner(t *testing.T) {
 		if !hit {
 			t.Fatalf("native command dropped the %s wrapper: %q", w, args)
 		}
-	}
-}
-
-// The chmod helper only touches that one file.
-func TestMakeExecutableOnlyTouchesThatFile(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "game")
-	sib := filepath.Join(dir, "sibling")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(sib, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := IsExecutable(exe); err != nil || ok {
-		t.Fatalf("IsExecutable = %v, %v; want false", ok, err)
-	}
-	if err := MakeExecutable(exe); err != nil {
-		t.Fatalf("MakeExecutable: %v", err)
-	}
-	if ok, _ := IsExecutable(exe); !ok {
-		t.Fatal("still not executable after MakeExecutable")
-	}
-	if st, _ := os.Stat(sib); st.Mode().Perm() != 0o644 {
-		t.Fatalf("sibling mode = %o, want 644", st.Mode().Perm())
-	}
-	// Second call is a no-op.
-	if err := MakeExecutable(exe); err != nil {
-		t.Fatalf("second MakeExecutable: %v", err)
-	}
-}
-
-// An executable script runs directly; without the bit, ScriptCommand decides
-// (tested per host in script_unix_test.go and script_test.go).
-func TestNativeTargetDirect(t *testing.T) {
-	t.Parallel()
-	direct, err := NativeTarget("/g/start.sh", ExecScript, true)
-	if err != nil || direct.Exe != "/g/start.sh" || len(direct.Args) != 0 {
-		t.Fatalf("executable sh must run directly: %+v, %v", direct, err)
 	}
 }

@@ -57,7 +57,7 @@ func DataDirFor(home string) string {
 }
 
 // ConfigDirFor resolves the config folder (settings.json stays in the data
-// dir in this pass; exposed for later).
+// dir). Removing a game uses it to protect the folder.
 func ConfigDirFor(home string) string {
 	if v := absEnv("PLATYPUS_CONFIG_DIR"); v != "" {
 		return v
@@ -87,7 +87,6 @@ func PluginsDirFor(dataDir string) string {
 type Config struct {
 	Home       string // defaults to os.UserHomeDir()
 	DataDir    string
-	ConfigDir  string
 	CacheDir   string
 	PluginsDir string
 }
@@ -111,7 +110,6 @@ func ResolveFor(home string) Config {
 	return Config{
 		Home:       home,
 		DataDir:    data,
-		ConfigDir:  ConfigDirFor(home),
 		CacheDir:   CacheDirFor(home),
 		PluginsDir: PluginsDirFor(data),
 	}

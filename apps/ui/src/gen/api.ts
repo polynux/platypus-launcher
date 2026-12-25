@@ -77,7 +77,6 @@ export interface CoreApi {
   GetRunnerOptions(game: types.Game): Promise<types.SettingsSchema>;
   GetSavePaths(game: types.Game): Promise<types.SavePath[]>;
   GetTheme(id: string): Promise<types.ThemeTokens>;
-  GetThemeCatalog(): Promise<types.ThemeCatalogEntry[]>;
   GetThemeLayout(view: string): Promise<types.ThemeLayout | null>;
   GetTweaks(): Promise<types.Tweak[]>;
   InstallGame(game: types.Game): Promise<types.Job>;
@@ -132,7 +131,6 @@ export interface CoreApi {
   RedeemCode(source: string, code: string): Promise<types.RedeemResult>;
   RefreshDiskUsage(): Promise<types.DiskUsage>;
   RefreshSaveManifest(): Promise<void>;
-  RefreshSavePaths(game: types.Game): Promise<types.SavePath[]>;
   RememberCollectionTitles(titles: Record<string, string>): Promise<types.Collection[]>;
   RemoveCollectionGame(id: string, gameID: string): Promise<types.Collection[]>;
   RemoveCustomGame(id: string): Promise<void>;
@@ -287,7 +285,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'GetRunnerOptions',
   'GetSavePaths',
   'GetTheme',
-  'GetThemeCatalog',
   'GetThemeLayout',
   'GetTweaks',
   'InstallGame',
@@ -342,7 +339,6 @@ export const coreMethods: (keyof CoreApi)[] = [
   'RedeemCode',
   'RefreshDiskUsage',
   'RefreshSaveManifest',
-  'RefreshSavePaths',
   'RememberCollectionTitles',
   'RemoveCollectionGame',
   'RemoveCustomGame',

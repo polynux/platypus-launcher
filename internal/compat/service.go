@@ -18,7 +18,6 @@ import (
 const (
 	ProtonHitTTL  = 7 * 24 * time.Hour
 	ProtonMissTTL = 24 * time.Hour
-	LocalTTL      = 7 * 24 * time.Hour
 	// failBackoff is how long a source that failed is left alone.
 	failBackoff = 10 * time.Minute
 	// firstWait bounds the wait for an answer when nothing is cached yet.
@@ -39,10 +38,7 @@ type Service struct {
 	AntiCheat *AntiCheatStore
 	// Wiki is the PCGamingWiki source (see pcgw_service.go).
 	Wiki WikiSource
-	// Online says whether network fetches are allowed (the setting). Read on
-	// every call, so switching it off takes effect at once.
-	Online func() bool
-	Now    func() time.Time
+	Now  func() time.Time
 	// Scan looks for markers in an install folder (ScanInstall unless a test
 	// replaces it).
 	Scan func(root string) ([]LocalHit, bool)
@@ -63,8 +59,7 @@ type Rating struct {
 	Found     bool
 	Summary   Summary
 	FetchedAt time.Time
-	// Stale is set when the answer is past its TTL: a refresh is running or
-	// the network is off.
+	// Stale is set when the answer is past its TTL.
 	Stale bool
 }
 
@@ -80,7 +75,7 @@ func (s *Service) ProtonDB(ctx context.Context, appID string) (Rating, bool) {
 	if r, ok := s.cachedProton(appID); ok {
 		return r, true
 	}
-	if !s.online() || s.cooling(key) {
+	if s.cooling(key) {
 		return Rating{}, false
 	}
 	// Nothing cached: the fetch runs in the background (it may queue behind
@@ -98,24 +93,6 @@ func (s *Service) ProtonDB(ctx context.Context, appID string) (Rating, bool) {
 	return Rating{}, false
 }
 
-// ProtonDBCached is ProtonDB without the wait: the cached rating when there is
-// one (a stale one is refreshed in the background), otherwise nothing, with a
-// background fetch started for the next look. The library lists every game
-// with it, so it never blocks.
-func (s *Service) ProtonDBCached(appID string) (Rating, bool) {
-	if !validAppID(appID) {
-		return Rating{}, false
-	}
-	if r, ok := s.cachedProton(appID); ok {
-		return r, true
-	}
-	key := "protondb:" + appID
-	if s.online() && !s.cooling(key) {
-		s.start(key, func(ctx context.Context) error { return s.refreshProton(ctx, appID) })
-	}
-	return Rating{}, false
-}
-
 // ProtonDBCacheOnly returns a saved answer without starting or refreshing a fetch.
 func (s *Service) ProtonDBCacheOnly(appID string) (Rating, bool) {
 	if s == nil || s.Cache == nil || !validAppID(appID) {
@@ -125,11 +102,11 @@ func (s *Service) ProtonDBCacheOnly(appID string) (Rating, bool) {
 	if !ok {
 		return Rating{}, false
 	}
-	return e.rating(s.now().Sub(e.FetchedAt) >= protonTTL(e) || !s.online()), true
+	return e.rating(s.now().Sub(e.FetchedAt) >= protonTTL(e)), true
 }
 
 // cachedProton is the saved rating of an AppID. A stale one is served at once
-// and refreshed in the background when the network is on.
+// and refreshed in the background.
 func (s *Service) cachedProton(appID string) (Rating, bool) {
 	key := "protondb:" + appID
 	e, have := s.Cache.ProtonDB(appID)
@@ -137,10 +114,10 @@ func (s *Service) cachedProton(appID string) (Rating, bool) {
 		return Rating{}, false
 	}
 	stale := s.now().Sub(e.FetchedAt) >= protonTTL(e)
-	if stale && s.online() && !s.cooling(key) {
+	if stale && !s.cooling(key) {
 		s.start(key, func(ctx context.Context) error { return s.refreshProton(ctx, appID) })
 	}
-	return e.rating(stale || !s.online()), true
+	return e.rating(stale), true
 }
 
 // refreshProton asks ProtonDB and saves the answer. "No reports" is an
@@ -164,31 +141,12 @@ func (s *Service) refreshProton(ctx context.Context, appID string) error {
 	})
 }
 
-// Local returns the marker scan of an install folder, from the cache when it
-// is recent. The scan is local: it never needs the network.
-func (s *Service) Local(root string) LocalEntry {
-	if root == "" {
-		return LocalEntry{}
-	}
-	if e, ok := s.Cache.Local(root); ok && s.now().Sub(e.FetchedAt) < LocalTTL {
-		return e
-	}
-	scan := s.Scan
-	if scan == nil {
-		scan = ScanInstall
-	}
-	hits, truncated := scan(root)
-	e := LocalEntry{FetchedAt: s.now(), Hits: hits, Truncated: truncated}
-	_ = s.Cache.SetLocal(root, e) // a cache that can't be written is only slower
-	return e
-}
-
 // AntiCheatCatalogue returns the AreWeAntiCheatYet catalogue, or nil when none
 // was ever fetched. A catalogue older than AWACYTTL is refreshed: the first
 // time within firstWait, later ones in the background.
 func (s *Service) AntiCheatCatalogue(ctx context.Context) *AntiCheatData {
 	d := s.AntiCheat.Load()
-	if !s.AntiCheat.Stale(d) || !s.online() || s.cooling("awacy") {
+	if !s.AntiCheat.Stale(d) || s.cooling("awacy") {
 		return d
 	}
 	done := s.start("awacy", func(ctx context.Context) error { return s.refreshAntiCheat(ctx) })
@@ -233,8 +191,6 @@ func (s *Service) warn(format string, args ...any) {
 		s.Warn(format, args...)
 	}
 }
-
-func (s *Service) online() bool { return s.Online == nil || s.Online() }
 
 // start runs a refresh of key in the background, unless one is already
 // running. The returned channel is closed when the refresh ends.
@@ -296,8 +252,7 @@ type DeckResult struct {
 	Found     bool
 	Report    DeckReport
 	FetchedAt time.Time
-	// Stale is set when the answer is past its TTL: a refresh is running or
-	// the network is off.
+	// Stale is set when the answer is past its TTL.
 	Stale bool
 }
 
@@ -313,7 +268,7 @@ func (s *Service) DeckRating(ctx context.Context, appID string) (DeckResult, boo
 		return r, true
 	}
 	key := deckKey(appID)
-	if !s.online() || s.cooling(key) {
+	if s.cooling(key) {
 		return DeckResult{}, false
 	}
 	done := s.start(key, func(ctx context.Context) error { return s.refreshDeck(ctx, appID) })
@@ -328,23 +283,6 @@ func (s *Service) DeckRating(ctx context.Context, appID string) (DeckResult, boo
 	return DeckResult{}, false
 }
 
-// DeckRatingCached is DeckRating without the wait: the cached verdict when
-// there is one (a stale one is refreshed in the background), otherwise
-// nothing, with a background fetch started for the next look.
-func (s *Service) DeckRatingCached(appID string) (DeckResult, bool) {
-	if !validAppID(appID) || s.Deck == nil {
-		return DeckResult{}, false
-	}
-	if r, ok := s.cachedDeck(appID); ok {
-		return r, true
-	}
-	key := deckKey(appID)
-	if s.online() && !s.cooling(key) {
-		s.start(key, func(ctx context.Context) error { return s.refreshDeck(ctx, appID) })
-	}
-	return DeckResult{}, false
-}
-
 // DeckRatingCacheOnly returns a saved verdict without starting or refreshing a fetch.
 func (s *Service) DeckRatingCacheOnly(appID string) (DeckResult, bool) {
 	if s == nil || s.Cache == nil || !validAppID(appID) {
@@ -354,13 +292,13 @@ func (s *Service) DeckRatingCacheOnly(appID string) (DeckResult, bool) {
 	if !ok {
 		return DeckResult{}, false
 	}
-	return e.result(s.now().Sub(e.FetchedAt) >= deckTTL(e) || !s.online()), true
+	return e.result(s.now().Sub(e.FetchedAt) >= deckTTL(e)), true
 }
 
 func deckKey(appID string) string { return "deck:" + appID }
 
 // cachedDeck is the saved Deck verdict of an AppID. A stale one is served at
-// once and refreshed in the background when the network is on.
+// once and refreshed in the background.
 func (s *Service) cachedDeck(appID string) (DeckResult, bool) {
 	if s.Cache == nil {
 		return DeckResult{}, false
@@ -371,10 +309,10 @@ func (s *Service) cachedDeck(appID string) (DeckResult, bool) {
 	}
 	key := deckKey(appID)
 	stale := s.now().Sub(e.FetchedAt) >= deckTTL(e)
-	if stale && s.online() && !s.cooling(key) {
+	if stale && !s.cooling(key) {
 		s.start(key, func(ctx context.Context) error { return s.refreshDeck(ctx, appID) })
 	}
-	return e.result(stale || !s.online()), true
+	return e.result(stale), true
 }
 
 // refreshDeck asks Steam and saves the answer. "No verdict" is an answer;
@@ -403,29 +341,6 @@ func deckTTL(e DeckEntry) time.Duration {
 		return ProtonHitTTL
 	}
 	return ProtonMissTTL
-}
-
-// Fetchers returns the HTTP fetchers behind the service's sources, so the
-// launcher can wrap their clients (offline tracking, issue #44). Sources a
-// test replaced with fakes contribute nothing.
-func (s *Service) Fetchers() []*Fetcher {
-	if s == nil {
-		return nil
-	}
-	var out []*Fetcher
-	if p, ok := s.Ratings.(*ProtonDB); ok && p != nil && p.Fetch != nil {
-		out = append(out, p.Fetch)
-	}
-	if d, ok := s.Deck.(*SteamDeck); ok && d != nil && d.Fetch != nil {
-		out = append(out, d.Fetch)
-	}
-	if s.AntiCheat != nil && s.AntiCheat.Fetch != nil {
-		out = append(out, s.AntiCheat.Fetch)
-	}
-	if w, ok := s.Wiki.(*PCGW); ok && w != nil && w.Fetch != nil {
-		out = append(out, w.Fetch)
-	}
-	return out
 }
 
 // result is the DeckResult of a saved entry.

@@ -20,8 +20,7 @@ type WikiAnswer struct {
 	Found     bool
 	Record    WikiRecord
 	FetchedAt time.Time
-	// Stale is set when the answer is past its TTL: a refresh is running or
-	// the network is off.
+	// Stale is set when the answer is past its TTL.
 	Stale bool
 }
 
@@ -36,7 +35,7 @@ func (s *Service) WikiPage(ctx context.Context, appID string) (WikiAnswer, bool)
 	if a, ok := s.cachedWiki(appID); ok {
 		return a, true
 	}
-	if !s.online() || s.cooling(wikiKey(appID)) {
+	if s.cooling(wikiKey(appID)) {
 		return WikiAnswer{}, false
 	}
 	done := s.start(wikiKey(appID), func(ctx context.Context) error { return s.refreshWiki(ctx, appID) })
@@ -57,14 +56,14 @@ func (s *Service) WikiPageCacheOnly(appID string) (WikiAnswer, bool) {
 	if !ok {
 		return WikiAnswer{}, false
 	}
-	stale := s.now().Sub(e.FetchedAt) >= wikiTTL(e) || !s.online()
+	stale := s.now().Sub(e.FetchedAt) >= wikiTTL(e)
 	return WikiAnswer{Found: e.Found, Record: e.Record, FetchedAt: e.FetchedAt, Stale: stale}, true
 }
 
 func wikiKey(appID string) string { return "pcgw:" + appID }
 
 // cachedWiki is the saved answer of an AppID. A stale one is served at once
-// and refreshed in the background when the network is on.
+// and refreshed in the background.
 func (s *Service) cachedWiki(appID string) (WikiAnswer, bool) {
 	if s.Cache == nil {
 		return WikiAnswer{}, false
@@ -74,10 +73,10 @@ func (s *Service) cachedWiki(appID string) (WikiAnswer, bool) {
 		return WikiAnswer{}, false
 	}
 	stale := s.now().Sub(e.FetchedAt) >= wikiTTL(e)
-	if stale && s.online() && !s.cooling(wikiKey(appID)) {
+	if stale && !s.cooling(wikiKey(appID)) {
 		s.start(wikiKey(appID), func(ctx context.Context) error { return s.refreshWiki(ctx, appID) })
 	}
-	return WikiAnswer{Found: e.Found, Record: e.Record, FetchedAt: e.FetchedAt, Stale: stale || !s.online()}, true
+	return WikiAnswer{Found: e.Found, Record: e.Record, FetchedAt: e.FetchedAt, Stale: stale}, true
 }
 
 // refreshWiki asks PCGamingWiki and saves the answer. "No page" is an answer;

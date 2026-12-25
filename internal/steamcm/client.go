@@ -62,9 +62,6 @@ type ClientConfig struct {
 	// Backoff base and cap for reconnect waits; defaults 500ms/16s.
 	// Tests shrink these.
 	BackoffBase, BackoffMax time.Duration
-	// CallTimeout is Call's default when timeout == 0 (30s, like
-	// Session.Call).
-	CallTimeout time.Duration
 	// OnPush registers handlers before the first logon, so pushes that
 	// arrive with the logon response (the friends list is server-pushed
 	// once per logon) are never missed.
@@ -75,7 +72,6 @@ type ClientConfig struct {
 // safe for concurrent use.
 type Client struct {
 	cfg     ClientConfig
-	role    LoginRole
 	loginID uint32
 	steamID uint64
 
@@ -100,10 +96,9 @@ type Client struct {
 	// Only run() closes done — Close waits on it instead of closing
 	// it itself, which used to make the wait below return early and
 	// let run()'s tail race with the caller (review bug 1).
-	stop     chan struct{}
-	doneOnce sync.Once
-	done     chan struct{}
-	lastErr  error
+	stop    chan struct{}
+	done    chan struct{}
+	lastErr error
 }
 
 type callResult struct {
@@ -160,12 +155,8 @@ func Connect(ctx context.Context, cfg ClientConfig) (*Client, error) {
 	if cfg.BackoffMax <= 0 {
 		cfg.BackoffMax = 16 * time.Second
 	}
-	if cfg.CallTimeout <= 0 {
-		cfg.CallTimeout = 30 * time.Second
-	}
 	c := &Client{
 		cfg:      cfg,
-		role:     cfg.Role,
 		loginID:  LoginIDFor(cfg.Role),
 		steamID:  steamID,
 		handlers: map[uint32][]func(depot.Msg, []byte){},
@@ -179,10 +170,6 @@ func Connect(ctx context.Context, cfg ClientConfig) (*Client, error) {
 	c.logonCtx, c.logonCancel = context.WithCancel(context.Background())
 	conn, sessionID, hbSeconds, err := c.dialAndLogon(c.logonCtx)
 	if err != nil {
-		c.mu.Lock()
-		c.state = StateOffline
-		c.lastErr = err
-		c.mu.Unlock()
 		return nil, err
 	}
 	c.mu.Lock()
@@ -215,7 +202,7 @@ func (c *Client) dialAndLogon(ctx context.Context) (*websocket.Conn, int32, uint
 			errs = append(errs, endpoint+": "+err.Error())
 			continue
 		}
-		sessionID, hb, rest, lerr := c.logonOn(conn, cfgToken(c.cfg))
+		sessionID, hb, rest, lerr := c.logonOn(conn, c.cfg.RefreshToken)
 		if lerr != nil {
 			conn.Close()
 			if ce, ok := lerr.(*CMError); ok && ce.EResult != 0 {
@@ -251,8 +238,6 @@ func (c *Client) dialAndLogon(ctx context.Context) (*websocket.Conn, int32, uint
 	}
 	return nil, 0, 0, &CMError{Msg: "couldn't reach any Steam CM server (" + msg + ")"}
 }
-
-func cfgToken(cfg ClientConfig) string { return cfg.RefreshToken }
 
 // logonMsg is one message that arrived with the logon response batch.
 type logonMsg struct {
@@ -374,7 +359,7 @@ func parseLogonResponse(hdr depot.Msg, body []byte) (int32, uint64, error) {
 // ticker, reconnects. It exits when Stop is called or the session is
 // replaced.
 func (c *Client) run() {
-	defer c.doneOnce.Do(func() { close(c.done) })
+	defer close(c.done)
 	backoff := c.cfg.BackoffBase
 	for {
 		c.readLoop()
@@ -615,7 +600,7 @@ func (c *Client) heartbeatLoop() {
 // handlers, never swallowed.
 func (c *Client) Call(service string, body []byte, timeout time.Duration) ([]byte, error) {
 	if timeout == 0 {
-		timeout = c.cfg.CallTimeout
+		timeout = 30 * time.Second // like Session.Call
 	}
 	c.mu.Lock()
 	if c.state != StateOnline || c.conn == nil {

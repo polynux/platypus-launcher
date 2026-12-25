@@ -392,14 +392,6 @@ def auth_logout(_params):
 
 # --- library ------------------------------------------------------------
 
-def game_details_meta(app_id, token):
-    """The store's product data: art and description for the game page."""
-    try:
-        return api_get(f"https://www.gog.com/games/ajax/filtered?search={app_id}", token)
-    except Exception:
-        return {}
-
-
 def account_products(token):
     """The owned games from GOG's account API (paged). userData.json no longer
     lists owned games (it dropped ownedGames); this endpoint does, with title
@@ -843,23 +835,18 @@ def game_options(params):
 # Builds come from `gogdl info` (its builds[] lists what this user can fetch).
 # The content-system builds endpoint only names the total: when it reports more
 # builds than gogdl lists, or private branches, the rest sit on branches this
-# user can't see, and versions.list offers a build-id box instead of pretending
-# the list is complete. No password branches are known (available_branches is
+# user can't see. No password branches are known (available_branches is
 # [null]), so there is no versions.unlock: the first -32601 tells Platypus.
 
 def resolve_target(target):
-    """(build, branch) for gogdl from a Versions target. ("", "") by default;
-    manual.input (or manual.build) is a build id the store doesn't list."""
+    """(build, branch) for gogdl from a Versions target. ("", "") by default."""
     if not target:
         return "", ""
     build = str(target.get("build") or "")
     branch = str(target.get("channel") or "")
-    manual = target.get("manual") or {}
-    if not build:
-        build = str(manual.get("input") or manual.get("build") or "").strip()
     if build and not BUILD_ID_RE.fullmatch(build):
         raise RPCError(f"GOG build ids are digits (got {build!r}); pick a build "
-                       f"from the list or type its numeric id", -32000)
+                       f"from the list", -32000)
     return build, branch
 
 

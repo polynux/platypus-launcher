@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -309,9 +310,8 @@ func (f *fakeCM) answerService(c *websocket.Conn, target string, job, steamID ui
 			for _, sv := range cfg.Servers {
 				se := &depot.Enc{}
 				se.Str(1, sv.Type)
-				se.Varint(3, uint64(uint32(sv.CellID)))
 				se.Varint(4, 10)
-				se.Fixed32(5, bitsOf(sv.WeightedLoad))
+				se.Fixed32(5, math.Float32bits(sv.WeightedLoad))
 				se.Varint(6, 1)
 				se.Str(8, sv.Host)
 				if sv.VHost != "" {

@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"platypus/internal/depot"
 )
@@ -103,16 +102,6 @@ func header(steamid uint64, sessionid int32, jobSource uint64, targetJobName str
 		e.Str(12, targetJobName)
 	}
 	return e.Bytes()
-}
-
-// headerWithTarget appends jobid_target (field 11) for matching replies.
-func headerWithTarget(base []byte, jobTarget uint64) []byte {
-	// The base is already a header; appending a field keeps it a valid
-	// protobuf (fields may repeat; the CM reads the last one).
-	out := append([]byte{}, base...)
-	extra := &depot.Enc{}
-	extra.Fixed64(11, jobTarget)
-	return append(out, extra.Bytes()...)
 }
 
 // multiWrap packs messages into a CMsgMulti gzip envelope, like the real
@@ -271,27 +260,6 @@ func SteamIDFromToken(refreshToken string) (uint64, error) {
 		return 0, &CMError{Msg: "the stored login key isn't a usable Steam token (no sub)", Auth: true}
 	}
 	return id, nil
-}
-
-// TokenExpiry returns the JWT's "exp" as a time, or the zero time.
-func TokenExpiry(token string) time.Time {
-	m, err := jwtPayload(token)
-	if err != nil {
-		return time.Time{}
-	}
-	var exp int64
-	switch v := m["exp"].(type) {
-	case float64:
-		exp = int64(v)
-	case json.Number:
-		exp, _ = v.Int64()
-	default:
-		return time.Time{}
-	}
-	if exp == 0 {
-		return time.Time{}
-	}
-	return time.Unix(exp, 0)
 }
 
 // logonBody builds CMsgClientLogon (steammessages_clientserver_login.proto):

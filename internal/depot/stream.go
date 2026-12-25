@@ -28,7 +28,6 @@ type openFile struct {
 // apply exec bits and symlinks (symlinks last, files first).
 type InstallWriter struct {
 	dir   string
-	man   *Manifest
 	files []openFile
 	index map[string][]chunkLoc
 	syms  []File
@@ -59,7 +58,7 @@ func Preallocate(m *Manifest, dir string) (*InstallWriter, error) {
 			}
 		}
 	}
-	w := &InstallWriter{dir: dir, man: m, index: map[string][]chunkLoc{}}
+	w := &InstallWriter{dir: dir, index: map[string][]chunkLoc{}}
 	for _, f := range files {
 		rel := filepath.FromSlash(f.Name)
 		if rel == "" || rel == "." || strings.Contains(rel, "..") {

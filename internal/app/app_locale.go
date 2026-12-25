@@ -51,9 +51,6 @@ func (a *App) applyLocaleChange(loc string) {
 	if a.plugins != nil {
 		a.plugins.SetLocale(loc)
 	}
-	if a.stores != nil {
-		a.stores.SetLocale(loc)
-	}
 	// Plugin game.details facts may be localized: drop the per-game hint
 	// cache so the next look asks again in the new language.
 	a.compatHints.mu.Lock()

@@ -397,18 +397,17 @@ func (c *Orchestrator) postExit(jctx context.Context, j *job, g Game, cc types.C
 	// A push that may have started is resent with the same job id (the plugin
 	// answers a repeated id with the first run's result); one that finished
 	// without success gets a fresh id next time.
-	c.markStarted(g.ID, j.id, true)
 	res, err := c.call(jctx, j, g, cc, "cloud.push", nil)
 	if err != nil {
 		if !errors.Is(err, ErrCanceled) {
-			c.markStarted(g.ID, j.id, false) // it failed outright: a retry is a new job
+			c.renewJobID(g.ID, j.id) // it failed outright: a retry is a new job
 		}
 		fail(err)
 		return
 	}
 	switch res.State {
 	case types.CloudStateOffline, types.CloudStateError:
-		c.markStarted(g.ID, j.id, false)
+		c.renewJobID(g.ID, j.id)
 		msg := res.Message
 		if msg == "" {
 			msg = "the store couldn't be reached"
@@ -445,16 +444,13 @@ func (c *Orchestrator) jobCanceled(j *job) bool {
 	return j.canceled
 }
 
-// markStarted records whether the push under the pending job id was sent. When
-// it finished without success the job id is replaced.
-func (c *Orchestrator) markStarted(gameID, jobID string, started bool) {
+// renewJobID replaces the pending job id, for a push that finished without
+// success.
+func (c *Orchestrator) renewJobID(gameID, jobID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if p := c.pendingJob(gameID, jobID); p != nil {
-		p.Started = started
-		if !started {
-			p.JobID = c.o.NewJobID()
-		}
+		p.JobID = c.o.NewJobID()
 		c.persist()
 	}
 }

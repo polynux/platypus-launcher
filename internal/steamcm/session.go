@@ -141,11 +141,6 @@ func dialWebsocket(ctx context.Context, rawURL string) (*websocket.Conn, error) 
 	return conn, nil
 }
 
-// machineIDForDial picks the machine id for a one-shot dial: stable
-// under PLATYPUS_PLUGIN_DATA when the plugin data dir is known, otherwise
-// a random one (the old behaviour).
-func machineIDForDial() []byte { return StableMachineID(os.Getenv("PLATYPUS_PLUGIN_DATA")) }
-
 func randInt() (uint64, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(1<<30))
 	if err != nil {
@@ -212,8 +207,9 @@ func (s *Session) logon(ctx context.Context, refreshToken string) error {
 		return &CMError{Msg: fmt.Sprintf("Steam CM connection dropped: %v", err)}
 	}
 	s.jobID++
+	// The machine id is stable when the plugin data dir is known, else random.
 	if err := s.write(EMsgClientLogon, header(s.steamID, 0, 0, ""),
-		logonBody(refreshToken, s.loginID, machineIDForDial())); err != nil {
+		logonBody(refreshToken, s.loginID, StableMachineID(os.Getenv("PLATYPUS_PLUGIN_DATA")))); err != nil {
 		return &CMError{Msg: fmt.Sprintf("Steam CM connection dropped: %v", err)}
 	}
 	deadline := time.Now().Add(30 * time.Second)

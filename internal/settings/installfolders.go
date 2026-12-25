@@ -17,18 +17,9 @@ const MaxRecentInstall = 5
 // MaxGameFolders caps the library folders, not counting the default one.
 const MaxGameFolders = 32
 
-// CleanFolder expands "~/", requires an absolute path and cleans it. It does
-// not touch the disk beyond refusing a path that is a file. Errors are coded
-// (issue #39, phase 3): the UI translates them, the message stays English.
-func CleanFolder(path string) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", apperr.Wrap("settings.home.unknown", fmt.Errorf("cannot determine home directory: %w", err), nil)
-	}
-	return CleanFolderFor(path, home)
-}
-
-// CleanFolderFor is CleanFolder with an explicit home (issue #41).
+// CleanFolderFor expands "~/" to home, requires an absolute path and cleans it.
+// It does not touch the disk beyond refusing a path that is a file. Errors are
+// coded (issue #39, phase 3): the UI translates them, the message stays English.
 func CleanFolderFor(path, home string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "~" || strings.HasPrefix(path, "~/") {
@@ -212,24 +203,6 @@ func (s *Store) AddRecentInstallFolder(path string) error {
 		next = next[:MaxRecentInstall]
 	}
 	if slices.Equal(prev, next) {
-		return nil
-	}
-	s.data.RecentInstall = next
-	if err := s.save(); err != nil {
-		s.data.RecentInstall = prev
-		return err
-	}
-	return nil
-}
-
-// ForgetRecentInstallFolder drops a folder from the recent list (it is gone, or
-// the user doesn't want it offered).
-func (s *Store) ForgetRecentInstallFolder(path string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.data.RecentInstall
-	next := slices.DeleteFunc(slices.Clone(prev), func(p string) bool { return p == path })
-	if len(next) == len(prev) {
 		return nil
 	}
 	s.data.RecentInstall = next

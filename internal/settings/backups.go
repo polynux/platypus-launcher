@@ -2,7 +2,6 @@ package settings
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -18,9 +17,6 @@ const (
 	DefaultKeepBackups = 10
 	// MaxKeepBackups bounds the per-game history.
 	MaxKeepBackups = 100
-	// BackupWarnBytes warns above 1 GiB of saves; BackupRefuseBytes refuses above 10 GiB.
-	BackupWarnBytes   = int64(1) << 30
-	BackupRefuseBytes = int64(10) << 30
 )
 
 // Backups modes: "destructive" (default, before destructive actions only),
@@ -155,14 +151,6 @@ func (s *Store) BackupAfterSession() bool {
 	return *s.data.BackupAfterSession
 }
 
-// BackupAfterSessionSet reports whether the user explicitly chose the
-// after-session switch (unset means the default on).
-func (s *Store) BackupAfterSessionSet() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.data.BackupAfterSession != nil
-}
-
 // SetBackupAfterSession saves the after-session switch.
 func (s *Store) SetBackupAfterSession(on bool) error {
 	s.mu.Lock()
@@ -270,8 +258,8 @@ func (s *Store) SetGameSavePaths(gameID string, paths []string) error {
 	return nil
 }
 
-// resolvedBackupsDir is the backups folder in use: the user's choice or the default.
-func (s *Store) resolvedBackupsDir(dataDir string) string {
+// ResolvedBackupsDir is the backups folder in use: the user's choice or the default.
+func (s *Store) ResolvedBackupsDir(dataDir string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.data.BackupsFolder != "" {
@@ -279,10 +267,3 @@ func (s *Store) resolvedBackupsDir(dataDir string) string {
 	}
 	return DefaultBackupsFolderFor(dataDir)
 }
-
-// ResolvedBackupsDir is the backups folder in use (exported for app/tests).
-func (s *Store) ResolvedBackupsDir(dataDir string) string {
-	return s.resolvedBackupsDir(dataDir)
-}
-
-var _ = os.Getenv // keep os import if unused in future edits

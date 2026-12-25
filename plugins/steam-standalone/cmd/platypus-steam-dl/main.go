@@ -79,8 +79,8 @@ func main() {
 		return
 	}
 	// STEAM-12: SIGINT (job.cancel) cancels the context instead of killing
-	// immediately, so DownloadStream aborts and the deferred flusher saves
-	// JobState + staging before exit; the next run fetches only missing.
+	// immediately, so DownloadStream aborts and the staged chunks stay
+	// whole; the next run fetches only the missing ones.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var runErr error

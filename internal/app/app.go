@@ -231,12 +231,8 @@ type Options struct {
 	Home       string
 }
 
-// NewApp creates a new App application struct
-func NewApp() *App {
-	return NewAppWithOptions(Options{})
-}
-
-// NewAppWithOptions is NewApp with explicit folders (issue #41).
+// NewAppWithOptions creates the App; folders left empty in o take their
+// defaults (issue #41).
 func NewAppWithOptions(o Options) *App {
 	a := &App{data: dataplug.NewRegistry(), host: stderrHost{}}
 	a.optHome = o.Home
@@ -353,7 +349,6 @@ func (a *App) startup(ctx context.Context) {
 		if a.optCacheDir == "" {
 			resolved.CacheDir = fresh.CacheDir
 		}
-		resolved.ConfigDir = fresh.ConfigDir
 	}
 	if a.optDataDir != "" {
 		resolved.DataDir = a.optDataDir
@@ -478,9 +473,6 @@ func (a *App) startup(ctx context.Context) {
 	// SetSystemLanguages); until then the setting alone decides the locale
 	// plugins start with.
 	a.plugins.SetLocale(a.Locale())
-	if a.stores != nil {
-		a.stores.SetLocale(a.Locale())
-	}
 	a.migrateRunnerSettings(ctx)
 	a.startCloud(ctx, dataDir)
 	a.startSavebackups(ctx)

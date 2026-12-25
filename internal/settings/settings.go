@@ -219,15 +219,6 @@ type Store struct {
 	home string
 }
 
-// DataDir is Platypus's data folder, ~/.local/share/platypus.
-func DataDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("cannot determine home directory: %w", err)
-	}
-	return DataDirFor(home), nil
-}
-
 // DataDirFor is the data folder for the user whose home is home (issue #41:
 // tests pass temp dirs instead of setting HOME).
 func DataDirFor(home string) string {
@@ -261,15 +252,6 @@ func OpenWithHome(path, home string) (*Store, error) {
 	}
 	s.migrate()
 	return s, nil
-}
-
-// DefaultGamesFolder is ~/Games.
-func DefaultGamesFolder() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return DefaultGamesFolderFor(home)
 }
 
 // DefaultGamesFolderFor is ~/Games for the user whose home is home (issue

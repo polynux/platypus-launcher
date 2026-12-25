@@ -315,8 +315,8 @@ func TestWineClientSetupAndLaunch(t *testing.T) {
 	if st, err := os.Stat(clientExe(t, e)); err != nil || st.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("client executable %s: %v", clientExe(t, e), err)
 	}
-	if _, ok := e.a.ClientSetupJob("echo"); ok {
-		t.Fatal("ClientSetupJob still held after the setup finished")
+	if _, ok := e.a.jobs.Holding(stores.ClientGameID("echo"), jobs.KindClientSetup); ok {
+		t.Fatal("client setup job still held after the setup finished")
 	}
 
 	// The installer ran under the runner in the pinned client prefix, with
@@ -410,8 +410,8 @@ func TestWineClientLaunchRefusedDuringSetup(t *testing.T) {
 		t.Fatalf("SetupClient: %v", err)
 	}
 	waitJobState(t, e, j.ID, jobs.StateRunning)
-	if _, ok := e.a.ClientSetupJob("echo"); !ok {
-		t.Fatal("ClientSetupJob not held while the setup runs")
+	if _, ok := e.a.jobs.Holding(stores.ClientGameID("echo"), jobs.KindClientSetup); !ok {
+		t.Fatal("client setup job not held while the setup runs")
 	}
 	if _, err := e.a.LaunchGame(wineGame()); err == nil ||
 		!strings.Contains(err.Error(), "being set up") {
@@ -438,15 +438,15 @@ func TestWineClientSetupHoldsLaunches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetupClient: %v", err)
 	}
-	if _, ok := e.a.ClientSetupJob("echo"); !ok {
-		t.Fatal("ClientSetupJob not held while the setup runs")
+	if _, ok := e.a.jobs.Holding(stores.ClientGameID("echo"), jobs.KindClientSetup); !ok {
+		t.Fatal("client setup job not held while the setup runs")
 	}
 	if _, err := e.a.SetupClient("echo", false); err == nil {
 		t.Fatal("a second SetupClient queued while one runs")
 	}
 	e.waitJob(t, j.ID, jobs.StateDone)
-	if _, ok := e.a.ClientSetupJob("echo"); ok {
-		t.Fatal("ClientSetupJob still held after the setup finished")
+	if _, ok := e.a.jobs.Holding(stores.ClientGameID("echo"), jobs.KindClientSetup); ok {
+		t.Fatal("client setup job still held after the setup finished")
 	}
 }
 
@@ -543,9 +543,9 @@ func TestWineClientSetupRefusedWhileRunning(t *testing.T) {
 	}
 	// Setup runs under the fake runner: wait for the job so no installer
 	// process races t.TempDir cleanup (#215).
-	j2, ok := e.a.ClientSetupJob("echo")
+	j2, ok := e.a.jobs.Holding(stores.ClientGameID("echo"), jobs.KindClientSetup)
 	if !ok {
-		t.Fatal("ClientSetupJob not held after the setup was queued")
+		t.Fatal("client setup job not held after the setup was queued")
 	}
 	e.waitJob(t, j2.ID, jobs.StateDone)
 	_ = killProcess(client)

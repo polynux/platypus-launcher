@@ -31,23 +31,6 @@ func (a *App) netOnline() bool {
 	return a == nil || a.net == nil || a.net.Online()
 }
 
-// noteNetSuccess marks the state online: any successful core request clears
-// a previous offline marking.
-func (a *App) noteNetSuccess() {
-	if a != nil && a.net != nil {
-		a.net.ObserveSuccess()
-	}
-}
-
-// noteNetError marks the state offline when err is network-class (DNS,
-// operation or timeout errors). addr is the request's host, remembered for
-// the probe. Anything else changes nothing.
-func (a *App) noteNetError(err error, addr string) {
-	if a != nil && a.net != nil {
-		a.net.ObserveError(err, addr)
-	}
-}
-
 // netClient wraps an HTTP client so its requests feed the offline tracker.
 // A nil client means a default one with the given timeout.
 func (a *App) netClient(c *http.Client, timeout time.Duration) *http.Client {
@@ -58,12 +41,4 @@ func (a *App) netClient(c *http.Client, timeout time.Duration) *http.Client {
 		return &http.Client{Timeout: timeout}
 	}
 	return netstate.WrapClient(c, a.net, timeout)
-}
-
-// netConnectedForTests marks a UI client connected (tests): probes only run
-// while one is. Production sets it in startup and clears it in shutdown.
-func (a *App) netConnectedForTests(connected bool) {
-	if a != nil && a.net != nil {
-		a.net.SetClientConnected(connected)
-	}
 }

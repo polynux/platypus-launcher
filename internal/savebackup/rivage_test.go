@@ -63,7 +63,7 @@ func rivageGame(prefix string) types.Game {
 
 func rivageIndex(t *testing.T, cacheDir string) {
 	t.Helper()
-	if _, err := BuildIndex([]byte(rivageYAML), `"rivage"`, cacheDir); err != nil {
+	if _, err := BuildIndex([]byte(rivageYAML), cacheDir); err != nil {
 		t.Fatal(err)
 	}
 }

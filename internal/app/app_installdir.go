@@ -22,7 +22,7 @@ import (
 // folder per store, like the Games folder does), a folder they installed into
 // before, or any folder through a picker; the last is used as the install
 // folder as it is. Every choice passes the same guards as a move
-// (checkFolder), and a folder picked this way is allowed for the plugin's
+// (checkFolderFor), and a folder picked this way is allowed for the plugin's
 // launches, because the game would otherwise read as installed "outside" it.
 
 // folderState reads a folder's disk: whether it exists and the room there
@@ -61,7 +61,7 @@ func existingAncestor(dir string) (string, error) {
 // checkInstallFolder validates a folder to install into and returns it clean.
 // The folder doesn't have to exist (the plugin creates it), but its nearest
 // existing parent must be a folder the user can write to; the folder, as
-// symlinks resolve, must pass checkFolder; and it must not be inside Platypus's
+// symlinks resolve, must pass checkFolderFor; and it must not be inside Platypus's
 // own data folder.
 func (a *App) checkInstallFolder(folder string) (string, error) {
 	home := a.homeDir()

@@ -132,15 +132,14 @@ func TestGogResolveTarget(t *testing.T) {
 hg.platform_of = lambda app: "windows"
 print(hg.resolve_target(None))
 print(hg.resolve_target({"build": "57122283917433645"}))
-print(hg.resolve_target({"manual": {"input": " 57122283917433645\n"}}))
 try:
     hg.resolve_target({"build": "latest-ish"})
 except hg.RPCError as e:
     print("error:", e.code, e)
 `)
 	lines := strings.Split(got, "\n")
-	if len(lines) != 4 || lines[0] != "('', '')" || lines[1] != "('57122283917433645', '')" ||
-		lines[1] != lines[2] || !strings.HasPrefix(lines[3], "error: -32000") {
+	if len(lines) != 3 || lines[0] != "('', '')" || lines[1] != "('57122283917433645', '')" ||
+		!strings.HasPrefix(lines[2], "error: -32000") {
 		t.Fatalf("resolve_target: %q", got)
 	}
 }

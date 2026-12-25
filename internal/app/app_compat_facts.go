@@ -101,17 +101,6 @@ func openCompatFactsCache(path string) *compatFactsCache {
 	return c
 }
 
-// cachedCompatFact returns one provider's saved answer without starting a lookup.
-func (a *App) cachedCompatFact(pluginID, gameID string) (plugins.CompatFact, bool) {
-	if a.compatFacts == nil {
-		return plugins.CompatFact{}, false
-	}
-	a.compatFacts.mu.Lock()
-	defer a.compatFacts.mu.Unlock()
-	e, ok := a.compatFacts.facts[pluginID][gameID]
-	return e.Fact, ok && len(e.Fact.ID) != 0
-}
-
 // cachedProviderFact combines current-app-id answers across compatibility providers.
 func (a *App) cachedProviderFact(gameID, appID string) (plugins.CompatFact, bool) {
 	combined := plugins.CompatFact{ID: gameID, Badges: []plugins.CompatBadge{}}

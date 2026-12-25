@@ -154,41 +154,23 @@ func Verify(m *Manifest, dir string) ([]string, error) {
 	return bad, nil
 }
 
-// Diff compares old and new manifests for updates: which chunks can be
-// reused by copying from the old files, which files are gone, and the new
-// manifest itself. Reuse is by chunk id, like DepotDownloader.
-func Diff(oldM, newM *Manifest) (reuse map[string][]string, gone []string) {
-	oldChunks := map[string][]string{} // chunk id -> file names holding it
-	if oldM != nil {
-		for _, f := range oldM.Files {
-			for _, c := range f.Chunks {
-				oldChunks[string(c.ID)] = append(oldChunks[string(c.ID)], f.Name)
-			}
-		}
-	}
-	oldFiles := map[string]bool{}
-	if oldM != nil {
-		for _, f := range oldM.Files {
-			oldFiles[f.Name] = true
-		}
-	}
-	reuse = map[string][]string{}
-	for _, f := range newM.Files {
-		for _, c := range f.Chunks {
-			if holders, ok := oldChunks[string(c.ID)]; ok {
-				reuse[string(c.ID)] = holders
-			}
-		}
-	}
+// Diff compares old and new manifests for updates: the names in the old one
+// that the new one no longer has.
+func Diff(oldM, newM *Manifest) []string {
 	newFiles := map[string]bool{}
 	for _, f := range newM.Files {
 		newFiles[f.Name] = true
 	}
+	oldFiles := map[string]bool{}
+	for _, f := range oldM.Files {
+		oldFiles[f.Name] = true
+	}
+	var gone []string
 	for name := range oldFiles {
 		if !newFiles[name] {
 			gone = append(gone, name)
 		}
 	}
 	sort.Strings(gone)
-	return reuse, gone
+	return gone
 }
