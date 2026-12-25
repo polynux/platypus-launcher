@@ -481,6 +481,55 @@ func TestRefreshRefusedWhileBusy(t *testing.T) {
 	e.ran(t, 1)
 }
 
+// eventHost notes, at each "client" event, whether the client was held.
+type eventHost struct {
+	*diskHost
+	held func() bool
+	seen chan bool
+}
+
+func (h eventHost) Emit(event string, data ...any) {
+	h.diskHost.Emit(event, data...)
+	if event == "client" {
+		h.seen <- h.held()
+	}
+}
+
+// A refresh the plugin refuses as "not now" held the client while it asked:
+// the UI is told once it is free again, and what it reads then starts nothing.
+func TestRefreshNotNowFreesTheCard(t *testing.T) {
+	t.Parallel()
+	e := newRefreshEnv(t, wineClientRefreshManifest, nil)
+	client := filepath.Join(stores.ClientPrefixDir("echo", e.a.effectivePrefixesFolder()), "drive_c", "echo-client")
+	if err := os.RemoveAll(client); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan bool, 10)
+	e.a.host = eventHost{e.host, func() bool { return e.a.clientRunHolding("echo") }, seen}
+	told := func(what string) {
+		t.Helper()
+		select {
+		case held := <-seen:
+			if held {
+				t.Fatalf("%s: the UI was told while the client was still held", what)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the UI wasn't told that the client is free", what)
+		}
+	}
+	if err := e.a.RefreshClientLibrary("echo"); !plugins.IsUnavailable(err) {
+		t.Fatalf("RefreshClientLibrary: %v, want the plugin's not now", err)
+	}
+	told("asked for")
+	e.list(t) // no library: due, so by itself
+	told("by itself")
+	e.read(t) // what the UI does at the event
+	e.quiet(t, 2, "after a not now")
+	if len(seen) != 0 {
+		t.Fatalf("%d more client events after a not now", len(seen))
+	}
+}
+
 // While a refresh runs, Play and Open say why they can't, and jobs wait in
 // the queue: they start once it is over, and it is never cut short for them.
 func TestRefreshHoldsTheClient(t *testing.T) {

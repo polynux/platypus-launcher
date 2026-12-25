@@ -195,6 +195,9 @@ func (a *App) startRefresh(source string) error {
 	if err != nil {
 		if plugins.IsUnavailable(err) || apperr.CodeOf(err) == "client.notSetUp" || errors.Is(err, context.Canceled) {
 			release()
+			// The UI may have read the client as held meanwhile. What it reads
+			// now asks for no other run: the listing is cached, errors too.
+			a.clientChanged(source)
 			return err
 		}
 		err = refreshFailed(p.Manifest.Name, err)
