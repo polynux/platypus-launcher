@@ -140,12 +140,17 @@ describe('i18n:check', () => {
 
   it('refuses a notice code it cannot read', () => {
     const dir = notices({ launch: { asked: 'Demandé' } });
-    for (const line of ['types.NewNotice(code, "Asked", nil)', 'types.Notice{Message: "Asked", Code: "launch.typo"}', 'types.Notice{\n\tMessage: "Asked",\n\tCode:    "launch.asked",\n}']) {
+    for (const line of ['types.NewNotice(code, "Asked", nil)', 'types.Notice{Message: "Asked", Code: "launch.typo"}', 'types.Notice{\n\tMessage: "Asked",\n\tCode:    "launch.asked",\n}',
+      'types.Notice{Message: "Asked }", Params: map[string]string{"a": "b"}, Code: "launch.typo"}', 'types.Notice{Message: "Asked", Code: someConst}', 'types.SessionEvent{GameID: id, Code: "launch.typo"}',
+      '[]types.Notice{{Message: "Asked", Code: `launch.typo`}}', 'types.Notice{}\nfunc f() { n.Code = "launch.typo" }']) {
       const r = runGo(dir, `package x\nvar n = ${line}\n`);
       expect(r.exit, line).toBe(1);
       expect(r.stderr).toMatch(/needs types\.NewNotice/);
     }
-    // A code taken from an apperr error is checked where that error is made.
-    expect(runGo(dir, 'package x\nvar n = types.Notice{Message: m, Code: apperr.CodeOf(err)}\n').exit).toBe(0);
+    // A code taken from an apperr error or another notice is checked where
+    // that one is made; comments, strings and other types' codes don't count.
+    for (const line of ['types.Notice{Message: m, Code: apperr.CodeOf(err)}', 'types.SessionEvent{Message: n.Message, Code: n.Code, Params: n.Params}', 'types.Notice{Message: "Code: x"} // Code: "y"', '&jsonrpc.Error{Code: -32000, Message: "no"}']) {
+      expect(runGo(dir, `package x\nvar n = ${line}\nfunc NewNotice(code string) Notice {\n\treturn Notice{Code: code}\n}\n`).exit, line).toBe(0);
+    }
   });
 });
