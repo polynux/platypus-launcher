@@ -91,17 +91,16 @@ func loadSocial() {
 	}
 }
 
-// manifestID is the id in the plugin.json of the working directory (Platypus runs
-// a plugin from its folder). echo's own folder, or no manifest, is "echo".
-func manifestID() string {
-	var m struct {
-		ID string `json:"id"`
+// ownManifest reads the plugin.json of the working directory (Platypus runs a
+// plugin from its folder). Without one, only the id is known: "echo".
+func ownManifest() (m struct{ ID, Version string }) {
+	if data, err := os.ReadFile("plugin.json"); err != nil || json.Unmarshal(data, &m) != nil || m.ID == "" {
+		m.ID, m.Version = "echo", ""
 	}
-	if data, err := os.ReadFile("plugin.json"); err == nil && json.Unmarshal(data, &m) == nil && m.ID != "" {
-		return m.ID
-	}
-	return "echo"
+	return m
 }
+
+func manifestID() string { return ownManifest().ID }
 
 // configureSocial applies the social part of a `config` request.
 func configureSocial(raw json.RawMessage) {

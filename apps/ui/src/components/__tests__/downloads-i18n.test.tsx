@@ -33,7 +33,7 @@ const noop = () => {};
 
 describe('downloads live language switching', () => {
   it('re-renders French without a reload', async () => {
-    wrap(<DownloadsView jobs={[job(), job({ id: 'j2', state: 'paused' })]} onAction={noop} onClear={noop} onOpenGame={noop} />);
+    wrap(<DownloadsView jobs={[job(), job({ id: 'j2', state: 'paused' })]} onAction={noop} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />);
     expect(screen.getByLabelText('Pause Goose')).toBeTruthy();
     expect(screen.getByText('Resume all')).toBeTruthy();
     expect(screen.getByText('queue')).toBeTruthy();
@@ -50,13 +50,13 @@ describe('downloads live language switching', () => {
   });
 
   it('labels an update Platypus started as automatic', () => {
-    wrap(<DownloadsView jobs={[job({ id: 'a', kind: 'update', auto: true })]} onAction={noop} onClear={noop} onOpenGame={noop} />);
+    wrap(<DownloadsView jobs={[job({ id: 'a', kind: 'update', auto: true })]} onAction={noop} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />);
     expect(screen.getByText(/Automatic update/)).toBeTruthy();
   });
 
   it('renders a Workshop sync row', async () => {
     await i18n.changeLanguage('en');
-    wrap(<DownloadsView jobs={[job({ kind: 'workshop' })]} onAction={noop} onClear={noop} onOpenGame={noop} />);
+    wrap(<DownloadsView jobs={[job({ kind: 'workshop' })]} onAction={noop} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />);
     expect(screen.getByText('Workshop sync · Goose')).toBeTruthy();
   });
 

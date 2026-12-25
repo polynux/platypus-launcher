@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Play, Square } from 'lucide-react';
 import type { SessionEvent } from '../types';
@@ -9,6 +9,18 @@ import { cx } from './ui';
 
 /** A graceful stop that takes longer than this offers a forced one. */
 export const FORCE_STOP_AFTER_MS = 3000;
+
+/** True once a stop has hung long enough to offer a forced one. */
+export function useCanForceStop(stopping: boolean): boolean {
+  const [canForce, setCanForce] = useState(false);
+  useEffect(() => {
+    setCanForce(false);
+    if (!stopping) return;
+    const id = setTimeout(() => setCanForce(true), FORCE_STOP_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [stopping]);
+  return canForce;
+}
 
 /** What only the user can do about a running game: the plugin that followed it
  *  is gone, so only Stop ends it (protocol 1.26). */
@@ -47,13 +59,7 @@ export function PlayButton(p: PlayButtonProps) {
   const waitingLabel = signinWaiting ? signinWaiting : clientAction ? `${clientName}: ${clientAction}` : undefined;
   const clientProgress = clientStatus?.progress == null ? '' : ` ${Math.round(clientStatus.progress * 100)}%`;
   const message = p.session?.message && codedText(p.session.message, p.session.code, p.session.params);
-  const [canForce, setCanForce] = useState(false);
-  useEffect(() => {
-    setCanForce(false);
-    if (!stopping) return;
-    const id = setTimeout(() => setCanForce(true), FORCE_STOP_AFTER_MS);
-    return () => clearTimeout(id);
-  }, [stopping]);
+  const canForce = useCanForceStop(stopping);
 
   if (state === 'running' || state === 'starting') {
     const running = state === 'running';

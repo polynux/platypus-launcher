@@ -902,7 +902,7 @@ reqs = []
 hs.dl_run = lambda sub, req, *a, **k: reqs.append((sub, dict(req))) or ({"dlc": [], "depots": {}, "base": []} if sub == "dlc" else {"os_used": "linux", "disk_bytes": 8, "download_bytes": 4})
 hs.owned_games = lambda: {"response": {"games": []}}
 hs.install_size({"id": "4321", "target": {"channel": "beta"}})
-hs.install_size({"id": "4321", "branch": "old", "branchPassword": "pw2"})
+hs.install_size({"id": "4321", "branch": "old"})
 print([(s, r.get("branch"), r.get("target"), r.get("branch_passwords")) for s, r in reqs if s != "dlc"])
 `)
 	want := `[('size', 'public', {'channel': 'beta'}, {'beta': 'pw'}), ('size', 'old', None, None)]`

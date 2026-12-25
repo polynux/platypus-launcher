@@ -94,16 +94,22 @@ function firstPad(): PadLike | null {
 
 /** Poll the first connected pad and call `onAction` for edges (A/B/LB/RB)
  *  and held directions (with repeat). Starts on mount when a pad is already
- *  present, otherwise on gamepadconnected; stops on gamedisconnected. */
-export function useGamepad(onAction: (a: PadAction) => void): void {
+ *  present, otherwise on gamepadconnected; stops on gamedisconnected.
+ *  Nothing is sent while `paused` says so: the pad belongs to a game then. */
+export function useGamepad(onAction: (a: PadAction) => void, paused: () => boolean = () => false): void {
   const cb = useRef(onAction);
   cb.current = onAction;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   useEffect(() => {
     let raf = 0;
     let alive = false;
     let prevPressed: boolean[] = [];
     let heldDirs: PadAction[] = [];
     let lastFire = 0;
+    // A stick still held when the pause ends belongs to the game: directions
+    // wait until it has been let go.
+    let waitNeutral = false;
     const frame = (now: number): void => {
       if (!alive) return;
       raf = requestAnimationFrame(frame);
@@ -112,6 +118,12 @@ export function useGamepad(onAction: (a: PadAction) => void): void {
       const snap = readPadSnapshot(gp);
       if (!snap) return;
       const pressed = snap.buttons;
+      if (pausedRef.current()) {
+        prevPressed = pressed;
+        heldDirs = [];
+        waitNeutral = true;
+        return;
+      }
       const edge = (i: number): boolean => !!pressed[i] && !prevPressed[i];
       if (edge(0)) cb.current('activate');
       if (edge(1)) cb.current('back');
@@ -119,6 +131,8 @@ export function useGamepad(onAction: (a: PadAction) => void): void {
       if (edge(5)) cb.current('nextSection');
       prevPressed = pressed;
       const dirs = padDirectionHolds(snap);
+      if (dirs.length === 0) waitNeutral = false;
+      if (waitNeutral) return;
       const same =
         dirs.length === heldDirs.length && dirs.every((d) => heldDirs.includes(d));
       if (dirs.length > 0 && (!same || now - lastFire >= PAD_REPEAT_MS)) {

@@ -17,24 +17,11 @@ func CatalogMD() string {
 	fmt.Fprintf(&b, "# Theme catalog reference (catalog %s)\n\n", CatalogVersion)
 	b.WriteString("Every name below comes from `internal/themes.Catalog`. A theme that names anything else gets a warning, never an error.\n\n")
 	for _, entry := range Catalog {
+		if entry.Kind != "" {
+			continue // in its view's table below
+		}
 		fmt.Fprintf(&b, "## `%s`\n\n", entry.Entry)
 		fmt.Fprintf(&b, "- since: `%s`\n", entry.Since)
-		if entry.Kind != "" {
-			fmt.Fprintf(&b, "- kind: `%s`\n", entry.Kind)
-		}
-		if entry.Region != "" {
-			fmt.Fprintf(&b, "- region: `%s`\n", entry.Region)
-		}
-		if entry.Required {
-			b.WriteString("- required: yes (a layout that leaves it out still gets it, with a warning)\n")
-		}
-		if len(entry.Attrs) > 0 {
-			parts := make([]string, len(entry.Attrs))
-			for i, a := range entry.Attrs {
-				parts[i] = "`" + a.Name + "` " + catalogAttrType(a)
-			}
-			fmt.Fprintf(&b, "- attrs: %s\n", strings.Join(parts, ", "))
-		}
 		if len(entry.Axes) == 0 {
 			b.WriteString("\n")
 			continue
@@ -55,7 +42,44 @@ func CatalogMD() string {
 		}
 		b.WriteString("\n")
 	}
+	writeViewTables(&b)
 	return b.String()
+}
+
+// writeViewTables writes one table per view with its regions and blocks.
+func writeViewTables(b *strings.Builder) {
+	var views []string
+	rows := map[string][]string{}
+	for _, entry := range Catalog {
+		if entry.Kind == "" {
+			continue
+		}
+		view, name, _ := strings.Cut(entry.Entry, ".")
+		if rows[view] == nil {
+			views = append(views, view)
+		}
+		region, required := "", ""
+		if entry.Region != "" {
+			region = "`" + entry.Region + "`"
+		}
+		if entry.Required {
+			required = "yes"
+		}
+		attrs := make([]string, len(entry.Attrs))
+		for i, a := range entry.Attrs {
+			attrs[i] = "`" + a.Name + "` " + catalogAttrType(a)
+		}
+		rows[view] = append(rows[view], fmt.Sprintf("| `%s` | %s | %s | %s | %s | `%s` |\n",
+			name, entry.Kind, region, required, strings.Join(attrs, ", "), entry.Since))
+	}
+	b.WriteString("## Regions and blocks per view\n\n")
+	b.WriteString("A layout that leaves a required block out still gets it, with a warning.\n")
+	for _, view := range views {
+		fmt.Fprintf(b, "\n### `%s`\n\n", view)
+		b.WriteString("| name | kind | region | required | attrs | since |\n")
+		b.WriteString("| --- | --- | --- | --- | --- | --- |\n")
+		b.WriteString(strings.Join(rows[view], ""))
+	}
 }
 
 // catalogAttrType renders one attr's type for the catalog reference.

@@ -5,7 +5,7 @@ import { STORES, GAMES } from './data.js';
 import { runnerOf, activeCopy, isInstalled, artOf, ago, dayLabel, clock } from './launcher.js';
 import { StoreGlyph, Img, Select, SRow, TIER_LABEL, ConflictCompare } from './kit.jsx';
 import { achievementsOf } from './page.jsx';
-import { PLUGIN_STATUS, DRIVES, driveOf, ACTIVITY, ACTIVITY_KINDS, DL_HISTORY, FRIEND_STATUS, FRIENDS, FAMILY, LENT, avatarHue, APP_SETTINGS_CATS, DEMO_STATES, GHOSTS, storesWith, can, gb, collectionIds, BUILTIN_COLLECTIONS, OWN_STATUS } from './app.js';
+import { PLUGIN_STATUS, DRIVES, driveOf, ACTIVITY, ACTIVITY_KINDS, DL_HISTORY, FRIEND_STATUS, FRIENDS, FAMILY, LENT, avatarHue, APP_SETTINGS_CATS, DEMO_STATES, storesWith, can, gb, collectionIds, BUILTIN_COLLECTIONS, OWN_STATUS } from './app.js';
 import { Seg, Switch, Check2, Empty, Skeleton, Popover, storeName, MainAction, GAME_CATS, gameCatSummary, GameSettingsCategory, TIERS, issueOf } from './appLibrary.jsx';
 
 const gameById = (L, id) => L.games.find((g) => g.id === id);

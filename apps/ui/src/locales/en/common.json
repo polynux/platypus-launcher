@@ -5,11 +5,9 @@
   "back": "Back",
   "retry": "Retry",
   "dismiss": "Dismiss",
-  "remove": "Remove",
   "open": "Open",
   "later": "Later",
   "details": "Details",
-  "retrying": "Retrying…",
   "done": "Done",
   "toast": {
     "close": "Close notification",
@@ -20,7 +18,6 @@
   "settingsSaved": "Settings saved",
   "redeem": {
     "label": "Redeem a code",
-    "heading": "redeem",
     "title": "Redeem a code",
     "sub": "Product keys from bundles, boxes and gifts.",
     "store": "Store",

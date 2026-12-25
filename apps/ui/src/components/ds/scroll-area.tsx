@@ -4,24 +4,22 @@ import { cn } from '@/lib/utils';
 
 /**
  * Scroll container with a thin overlay thumb that widens and brightens on hover.
- * Give it a bounded size (h-*, max-h-*, flex-1 min-h-0). `viewportClassName`/`viewportRef` reach the scrolling element.
+ * Give it a bounded size (h-*, max-h-*, flex-1 min-h-0). `viewportRef` reaches the scrolling element.
  */
 export function ScrollArea({
   className,
-  viewportClassName,
   viewportRef,
   orientation = 'vertical',
   children,
   ...props
 }: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
-  viewportClassName?: string;
   viewportRef?: React.Ref<HTMLDivElement>;
   /** Which scrollbars to render. */
   orientation?: 'vertical' | 'horizontal' | 'both';
 }) {
   return (
     <ScrollAreaPrimitive.Root data-slot="scroll-area" className={cn('relative overflow-hidden', className)} {...props}>
-      <ScrollAreaPrimitive.Viewport ref={viewportRef} className={cn('size-full rounded-[inherit] [&>div]:!block', viewportClassName)}>
+      <ScrollAreaPrimitive.Viewport ref={viewportRef} className="size-full rounded-[inherit] [&>div]:!block">
         {children}
       </ScrollAreaPrimitive.Viewport>
       {orientation !== 'horizontal' && <ScrollBar orientation="vertical" />}

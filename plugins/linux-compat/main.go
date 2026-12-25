@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -78,17 +77,19 @@ type report struct {
 	Tier  string `json:"tier,omitempty"`
 }
 
-var proton compat.RatingSource = &compat.ProtonDB{Fetch: compat.NewFetcher("Platypus/1.0 (Linux compatibility facts)")}
+// svc is set by configureService before any request is handled.
 var svc *compat.Service
 
 // configureService opens all plugin-owned source caches and configures fetchers.
 func configureService() {
 	data := os.Getenv("PLATYPUS_PLUGIN_DATA")
 	cache, _ := compat.OpenCache(filepath.Join(data, "source-cache.json"))
+	protonFetch := compat.NewFetcher("Platypus/1.0 (Linux compatibility facts)")
 	fetch := compat.NewFetcher("Platypus/1.0 (Linux compatibility facts)")
 	awacyFetch := compat.NewFetcher("Platypus/1.0 (Linux compatibility facts)")
 	awacyFetch.Interval, awacyFetch.Concurrency = 0, 1
-	svc = &compat.Service{Cache: cache, Ratings: proton,
+	svc = &compat.Service{Cache: cache,
+		Ratings:   &compat.ProtonDB{Fetch: protonFetch},
 		Deck:      &compat.SteamDeck{Fetch: fetch},
 		AntiCheat: &compat.AntiCheatStore{Path: filepath.Join(data, "awacy.json"), URL: compat.AWACYURL, Fetch: awacyFetch},
 		Wiki:      &compat.PCGW{Fetch: compat.NewPCGWFetcher()},
@@ -125,15 +126,9 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 		return nil, &rpcError{Code: -32602, Message: "games is required"}
 	}
 	facts := make([]fact, 0, len(p.Games))
-	sourceDown := false
-	stopped := false
 	for _, g := range p.Games {
 		if g.ID == "" {
 			return nil, &rpcError{Code: -32602, Message: "game id is required"}
-		}
-		if ctx.Err() != nil {
-			stopped = true
-			break
 		}
 		id := g.SteamAppID
 		if id == "" && g.Store == "steam" {
@@ -141,138 +136,119 @@ func lookup(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 		}
 		f := fact{ID: g.ID, Badges: []badge{}, Links: []any{}, TTLSeconds: int((7 * 24 * time.Hour).Seconds())}
 		if id != "" {
-			var summary compat.Summary
-			var err error
+			var rating compat.Rating
+			var ok bool
 			if g.Online {
-				if svc != nil && svc.Ratings != nil {
-					var rating compat.Rating
-					var found bool
-					rating, found = svc.ProtonDB(ctx, id)
-					if found {
-						summary = rating.Summary
-						if !rating.Found {
-							err = compat.ErrNotFound
-						}
-					}
-				} else {
-					summary, err = proton.Summary(ctx, id)
-				}
-			} else if svc != nil {
-				cached, found := svc.ProtonDBCacheOnly(id)
-				if found {
-					summary = cached.Summary
-					if !cached.Found {
-						err = compat.ErrNotFound
-					}
-				}
+				rating, ok = svc.ProtonDB(ctx, id)
+			} else {
+				rating, ok = svc.ProtonDBCacheOnly(id)
 			}
-			if errors.Is(err, compat.ErrPaused) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || (err != nil && ctx.Err() != nil) {
-				stopped = true
-				break
-			}
-			if err != nil && !errors.Is(err, compat.ErrNotFound) {
-				sourceDown = true
-				if svc == nil {
-					continue
-				}
-			}
-			if err == nil {
-				tier := compat.ShownTier(summary)
+			switch {
+			case ok && rating.Found:
+				tier := compat.ShownTier(rating.Summary)
 				state := "rated"
 				if tier == "" {
 					state = "few"
 				}
-				f.Report = &report{Count: summary.Total, State: state, Tier: tier}
+				f.Report = &report{Count: rating.Summary.Total, State: state, Tier: tier}
 				if tier != "" {
 					label := strings.ToUpper(tier[:1]) + tier[1:]
 					f.Badges = append(f.Badges, badge{Kind: "rating", Label: label, Tone: tier, Link: compat.ProtonDBPage(id), Source: "ProtonDB", CheckedAt: time.Now().Unix()})
 				}
-			}
-			if errors.Is(err, compat.ErrNotFound) {
+			case ok:
 				f.Report = &report{State: "none"}
+				f.TTLSeconds = int(compat.ProtonMissTTL.Seconds()) // the first reports may come any day
+			case g.Online:
+				f.TTLSeconds = 0 // no answer: the core asks again after its retry delay
+			}
+			if g.Online && rating.Stale {
+				f.TTLSeconds = 0 // a fresh answer is on its way
 			}
 		}
-		if svc != nil {
-			if svc.Deck != nil {
-				var d compat.DeckResult
-				var ok bool
-				if g.Online {
-					d, ok = svc.DeckRating(ctx, id)
-				} else {
-					d, ok = svc.DeckRatingCacheOnly(id)
-				}
-				if ok && d.Found {
-					b := badge{Kind: "verdict", Label: d.Report.Rating, Tone: d.Report.Rating, Link: compat.DeckPage(id), Source: "Steam Deck", CheckedAt: d.FetchedAt.Unix()}
-					f.Badges = append(f.Badges, b)
-					for _, n := range d.Report.Notes {
-						f.Badges = append(f.Badges, badge{Kind: "note", Label: n, Source: "Steam Deck", CheckedAt: d.FetchedAt.Unix()})
-					}
+		if svc.Deck != nil {
+			var d compat.DeckResult
+			var ok bool
+			if g.Online {
+				d, ok = svc.DeckRating(ctx, id)
+			} else {
+				d, ok = svc.DeckRatingCacheOnly(id)
+			}
+			switch {
+			case id != "" && g.Online && (!ok || d.Stale):
+				f.TTLSeconds = 0
+			case ok && !d.Found:
+				f.TTLSeconds = min(f.TTLSeconds, int(compat.ProtonMissTTL.Seconds())) // Valve may rate it any day
+			}
+			if ok && d.Found {
+				b := badge{Kind: "verdict", Label: d.Report.Rating, Tone: d.Report.Rating, Link: compat.DeckPage(id), Source: "Steam Deck", CheckedAt: d.FetchedAt.Unix()}
+				f.Badges = append(f.Badges, b)
+				for _, n := range d.Report.Notes {
+					f.Badges = append(f.Badges, badge{Kind: "note", Label: n, Source: "Steam Deck", CheckedAt: d.FetchedAt.Unix()})
 				}
 			}
-			var cat *compat.AntiCheatData
-			if svc.AntiCheat != nil {
-				if g.ProtectionOnline {
-					cat = svc.AntiCheatCatalogue(ctx)
-				} else {
-					cat = svc.AntiCheat.Load()
+		}
+		var cat *compat.AntiCheatData
+		if svc.AntiCheat != nil {
+			if g.ProtectionOnline {
+				cat = svc.AntiCheatCatalogue(ctx)
+				if svc.AntiCheat.Stale(cat) { // nil too: never fetched
+					f.TTLSeconds = 0
 				}
+			} else {
+				cat = svc.AntiCheat.Load()
 			}
-			var entry compat.AntiCheatGame
-			var found bool
-			if cat != nil {
-				if id != "" {
-					entry, found = cat.BySteam(id)
-				}
-				if !found && g.Store == "epic" {
-					entry, found = cat.ByEpic(g.StoreAppID)
-				}
+		}
+		var entry compat.AntiCheatGame
+		var found bool
+		if cat != nil {
+			if id != "" {
+				entry, found = cat.BySteam(id)
 			}
-			if found {
-				for _, b := range compat.AntiCheatBadges(entry, cat.FetchedAt) {
+			if !found && g.Store == "epic" {
+				entry, found = cat.ByEpic(g.StoreAppID)
+			}
+		}
+		if found {
+			for _, b := range compat.AntiCheatBadges(entry, cat.FetchedAt) {
+				f.Badges = append(f.Badges, wireBadge(b))
+			}
+		}
+		if id != "" && svc.Wiki != nil {
+			var w compat.WikiAnswer
+			var ok bool
+			if g.ProtectionOnline {
+				w, ok = svc.WikiPage(ctx, id)
+			} else {
+				w, ok = svc.WikiPageCacheOnly(id)
+			}
+			if g.ProtectionOnline && (!ok || w.Stale) {
+				f.TTLSeconds = 0
+			}
+			if ok && w.Found {
+				drm := compat.WikiDRMBadges(w.Record, w.FetchedAt, g.StoreDRM)
+				ac := compat.WikiAntiCheatBadges(w.Record, w.FetchedAt)
+				for _, b := range drm {
 					f.Badges = append(f.Badges, wireBadge(b))
 				}
-			}
-			if id != "" && svc.Wiki != nil {
-				var w compat.WikiAnswer
-				var ok bool
-				if g.ProtectionOnline {
-					w, ok = svc.WikiPage(ctx, id)
-				} else {
-					w, ok = svc.WikiPageCacheOnly(id)
+				for _, b := range newAntiCheat(f.Badges, ac) {
+					f.Badges = append(f.Badges, wireBadge(b))
 				}
-				if ok && w.Found {
-					drm := compat.WikiDRMBadges(w.Record, w.FetchedAt, g.StoreDRM)
-					ac := compat.WikiAntiCheatBadges(w.Record, w.FetchedAt)
-					for _, b := range drm {
-						f.Badges = append(f.Badges, wireBadge(b))
-					}
-					for _, b := range newAntiCheat(f.Badges, ac) {
-						f.Badges = append(f.Badges, wireBadge(b))
-					}
-					if len(drm)+len(ac) > 0 {
-						f.Wiki = &wikiCredit{Title: w.Record.Title, URL: compat.PCGWPage(w.Record.Title), FetchedAt: w.FetchedAt.Unix(), LicenceURL: compat.PCGWLicenceURL}
-					}
+				if len(drm)+len(ac) > 0 {
+					f.Wiki = &wikiCredit{Title: w.Record.Title, URL: compat.PCGWPage(w.Record.Title), FetchedAt: w.FetchedAt.Unix(), LicenceURL: compat.PCGWLicenceURL}
 				}
 			}
 		}
-		if g.InstallDir != "" && svc != nil {
+		if g.InstallDir != "" {
 			scan := svc.Scan
 			if scan == nil {
 				scan = compat.ScanInstall
 			}
-			hits, truncated := scan(g.InstallDir)
-			local := compat.LocalEntry{FetchedAt: time.Now(), Hits: hits, Truncated: truncated}
-			if svc.Cache != nil {
-				_ = svc.Cache.SetLocal(g.InstallDir, local)
-			}
-			for _, b := range compat.LocalBadges(local.Hits, local.FetchedAt) {
+			hits, _ := scan(g.InstallDir)
+			for _, b := range compat.LocalBadges(hits, time.Now()) {
 				f.Badges = append(f.Badges, wireBadge(b))
 			}
 		}
 		facts = append(facts, f)
-	}
-	if len(facts) == 0 && sourceDown && !stopped {
-		return nil, &rpcError{Code: -32002, Message: "ProtonDB is temporarily unavailable"}
 	}
 	return map[string]any{"facts": facts}, nil
 }

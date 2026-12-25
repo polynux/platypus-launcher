@@ -15,7 +15,7 @@ import (
 )
 
 // Install options: the `install-options` capability (protocol 1.5,
-// docs/plans/launcher-parity.md §2.1). The plugin lists the groups (language,
+// docs/plugins/protocol.md "Install options"). The plugin lists the groups (language,
 // add-on content, packs, toggles) and installs the choices it is sent; core
 // remembers each game's choices, checks them against the store's groups before
 // anything is queued, and passes them on every later install and update. An

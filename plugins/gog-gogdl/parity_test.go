@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -51,10 +52,17 @@ func fakeDepot(t *testing.T) string {
 
 // storeAPI starts a loopback server for the plugin's API calls and points the
 // plugin at it.
+// It answers one request at a time: the plugin asks from several threads and
+// handlers record what they saw in plain maps and slices.
 func storeAPI(t *testing.T, handle func(w http.ResponseWriter, r *http.Request)) {
 	t.Helper()
+	var mu sync.Mutex
 	t.Setenv("PLATYPUS_GOG_API_FILE", "")
-	srv := httptest.NewServer(http.HandlerFunc(handle))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		handle(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("PLATYPUS_GOG_API_BASE", srv.URL)
 }

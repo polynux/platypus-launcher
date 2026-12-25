@@ -28,16 +28,6 @@ export function ago(ms) {
   return `${Math.round(d / 365)} yr ago`;
 }
 
-export function agoShort(ms) {
-  const m = ms / 60e3;
-  if (m < 60) return `${Math.max(1, Math.round(m))}m`;
-  const h = m / 60;
-  if (h < 24) return `${Math.round(h)}h`;
-  const d = h / 24;
-  if (d < 365) return `${Math.round(d)}d`;
-  return `${Math.round(d / 365)}y`;
-}
-
 export const clock = (t) =>
   new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 export const dayLabel = (t) =>
@@ -67,12 +57,6 @@ export function launchTokens(g) {
   return t;
 }
 
-export const STATE_FILTERS = [
-  { id: 'all', label: 'Everything' },
-  { id: 'installed', label: 'Installed' },
-  { id: 'not-installed', label: 'Not installed' },
-  { id: 'attention', label: 'Needs attention' },
-];
 // Library views for sidebars that show them as places rather than filters.
 export const VIEWS = [
   { id: 'all', label: 'All games' },

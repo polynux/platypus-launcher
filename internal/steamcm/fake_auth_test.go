@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -128,7 +129,7 @@ func (f *fakeCM) answerBeginQR(c *websocket.Conn, job, steamID uint64, body []by
 	e.Varint(1, clientID)
 	e.Str(2, challenge)
 	e.BytesField(3, reqID)
-	e.Fixed32(4, bitsOf(0.2)) // fast polls in tests
+	e.Fixed32(4, math.Float32bits(0.2)) // fast polls in tests
 	allow := &depot.Enc{}
 	allow.Varint(1, GuardDeviceConfirmation)
 	allow.Str(2, "Confirm via the Steam mobile app")
@@ -190,7 +191,7 @@ func (f *fakeCM) answerBeginCreds(c *websocket.Conn, job, steamID uint64, body [
 	e := &depot.Enc{}
 	e.Varint(1, clientID)
 	e.BytesField(2, reqID)
-	e.Fixed32(3, bitsOf(0.2))
+	e.Fixed32(3, math.Float32bits(0.2))
 	switch guard {
 	case "email":
 		allow := &depot.Enc{}

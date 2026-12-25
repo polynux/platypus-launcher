@@ -33,8 +33,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-
-	"platypus/internal/datadir"
 )
 
 // AppName is the folder name under the platform bases.
@@ -59,7 +57,7 @@ func DataDirFor(home string) string {
 }
 
 // ConfigDirFor resolves the config folder (settings.json stays in the data
-// dir in this pass; exposed for later).
+// dir). Removing a game uses it to protect the folder.
 func ConfigDirFor(home string) string {
 	if v := absEnv("PLATYPUS_CONFIG_DIR"); v != "" {
 		return v
@@ -89,7 +87,6 @@ func PluginsDirFor(dataDir string) string {
 type Config struct {
 	Home       string // defaults to os.UserHomeDir()
 	DataDir    string
-	ConfigDir  string
 	CacheDir   string
 	PluginsDir string
 }
@@ -98,7 +95,6 @@ type Config struct {
 // every path is what it is today. If $XDG_DATA_HOME points elsewhere and
 // <XDG_DATA_HOME>/platypus does not exist but ~/.local/share/platypus does,
 // the legacy folder wins and one info line is logged; data is never moved.
-// A datadir.Use override (the migration case) always wins.
 func Resolve() Config {
 	home, _ := os.UserHomeDir()
 	return ResolveFor(home)
@@ -111,13 +107,9 @@ func ResolveFor(home string) Config {
 		log.Printf("paths: using legacy data folder %s (XDG_DATA_HOME points at %s)", legacy, data)
 		data = legacy
 	}
-	if ov, ok := datadir.Override(); ok {
-		data = ov
-	}
 	return Config{
 		Home:       home,
 		DataDir:    data,
-		ConfigDir:  ConfigDirFor(home),
 		CacheDir:   CacheDirFor(home),
 		PluginsDir: PluginsDirFor(data),
 	}

@@ -51,6 +51,9 @@ type SaveBackup struct {
 	Bytes     int64  `json:"bytes"`
 	Size      int64  `json:"size"` // zip size on disk
 	Unchanged bool   `json:"unchanged,omitempty"`
+	// Skipped counts the save files found but left out: links, files that
+	// can't be read or that sit outside every save root.
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // BackupMeta is the platypus-backup.json written last inside every zip.
@@ -86,6 +89,9 @@ type RestorePreview struct {
 	Kept        int   `json:"kept"`
 	Files       int   `json:"files"`
 	Bytes       int64 `json:"bytes"`
+	// Skipped counts the backup's files the restore won't write: outside the
+	// game's current save folders, or behind a link.
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // AutoBackupState is whether after-session automatic backups run for a game

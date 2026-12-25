@@ -1,10 +1,8 @@
-import type { CloudEvent, CloudInfo, CloudMode, CloudState, CloudStatus } from '../types';
+import type { CloudEvent, CloudMode, CloudState, CloudStatus } from '../types';
 import { formatBytes } from './games';
 import { currentLocale } from './format';
 import i18n from './i18n';
 import { plainError } from './plainError';
-
-export const CLOUD_MODES: CloudMode[] = ['off', 'ask', 'auto'];
 
 /** The wire carries modes as plain strings; anything Platypus doesn't know
  *  means "ask" (the default), never a crash. */
@@ -97,11 +95,6 @@ export function agoLabel(unixSeconds: number, nowMs = Date.now()): string {
   if (s < 3600) return i18n.t('cloud:ago.minutes', { count: Math.max(1, Math.round(s / 60)) });
   if (s < 86400) return i18n.t('cloud:ago.hours', { count: Math.round(s / 3600) });
   return whenLabel(unixSeconds);
-}
-
-/** What the mode control shows for a game: its own choice, or the plugin's default. */
-export function modeLabel(info: Pick<CloudInfo, 'game_mode' | 'plugin_mode'>): string {
-  return info.game_mode ? info.game_mode : `follows plugin · ${info.plugin_mode}`;
 }
 
 export interface CloudNotice {

@@ -247,7 +247,7 @@ export function defaultAccentVariables(tone: Tone, scheme: ColorScheme = 'dark')
   const ground = toneFromCSS(themeVars['--color-ground']) ?? fallbacks[scheme].ground;
   const raised = toneFromCSS(themeVars['--color-raised']) ?? fallbacks[scheme].raised;
   const backgrounds = [ground, raised];
-  const [h, s, l] = hslOf(tone);
+  const [, , l] = hslOf(tone);
   const accent = backgrounds.every((background) => contrastRatio(tone, background) >= 4.5)
     ? tone
     : readableHSL(tone, l, backgrounds, 4.5);
@@ -433,7 +433,7 @@ function choiceOf(settings: { game_tone?: string } | null): GameToneChoice {
   return settings?.game_tone === 'whole' ? 'whole' : settings?.game_tone === 'off' ? 'off' : 'accent';
 }
 
-/** Shared pick so the top-bar switch and the Appearance section stay in
+/** Shared pick so the painted tone and the Appearance section stay in
  *  agreement (issue #134 §5): every useGameTone instance reads the same
  *  choice, and every setChoice updates them all. */
 let sharedChoice: GameToneChoice = 'accent';
@@ -503,11 +503,6 @@ function notifyChoice(): void {
   for (const listener of choiceListeners) listener();
 }
 
-/** The current pick, for tests and non-React callers. */
-export function getGameToneChoice(): GameToneChoice {
-  return sharedChoice;
-}
-
 /** Reads the launcher setting; a failed read keeps accent. */
 export function loadGameToneChoice(): Promise<GameToneChoice> {
   const accentRevision = defaultAccentRevision;
@@ -530,7 +525,7 @@ export function loadGameToneChoice(): Promise<GameToneChoice> {
 
 /** Saves the pick as a launcher setting. A failed write keeps what is on
  *  screen: a colour choice is never a reason to break the UI. Updates the
- *  shared pick at once so the switch and the setting agree. */
+ *  shared pick at once so the painted tone and the setting agree. */
 export function saveGameToneChoice(choice: GameToneChoice): Promise<void> {
   sharedChoice = choice;
   notifyChoice();
@@ -541,22 +536,19 @@ export function saveGameToneChoice(choice: GameToneChoice): Promise<void> {
   }
 }
 
-/** The game tone of the selected game's art: the theme's axis, the stored
- *  pick, the sampled tone, and the variables painted from them. The shell
- *  calls it with the selected game's hero art (issue #123). */
-export interface GameTone {
+/** The game-colour preference the settings show and edit. */
+interface GameToneSetting {
   /** The most the theme supports (color.game-tone). */
   supported: GameToneSupport;
-  /** What is painted: off, accent or whole. */
-  mode: GameToneMode;
-  /** The user's pick among accent and whole: what the switch shows. */
+  /** The user's pick among accent and whole: what the setting shows. */
   choice: GameToneChoice;
-  /** The sampled tone, if the art named one. */
-  tone: Tone | null;
   setChoice(next: GameToneChoice): void;
 }
 
-export function useGameTone(heroUrl?: string | null, active = true): GameTone {
+/** The game tone of the selected game's art: the theme's axis, the stored
+ *  pick, the sampled tone, and the variables painted from them. The shell
+ *  calls it with the selected game's hero art (issue #123). */
+export function useGameTone(heroUrl?: string | null, active = true): void {
   const supported = useVariant('color.game-tone');
   const choice = useSyncExternalStore(
     (listener) => { choiceListeners.add(listener); return () => choiceListeners.delete(listener); },
@@ -587,19 +579,13 @@ export function useGameTone(heroUrl?: string | null, active = true): GameTone {
 
   // A theme or scheme change rewrites its tokens; the game's colour goes back
   // on top. The scheme repaint reads the last mode and tone, so an Appearance
-  // pick and the top-bar switch stay in agreement (issue #134 §5).
+  // pick stays painted (issue #134 §5).
   useEffect(() => onThemeApplied(repaintGameTone), []);
-
-  const setChoice = (next: GameToneChoice) => {
-    void saveGameToneChoice(next);
-  };
-
-  return { supported, mode, choice, tone, setChoice };
 }
 
 /** Reads and edits the game-colour preference without painting it. Settings
  *  must not replace the selected game's tone while the page is open. */
-export function useGameToneChoice(): Pick<GameTone, 'supported' | 'choice' | 'setChoice'> {
+export function useGameToneChoice(): GameToneSetting {
   const supported = useVariant('color.game-tone');
   const choice = useSyncExternalStore(
     (listener) => { choiceListeners.add(listener); return () => choiceListeners.delete(listener); },

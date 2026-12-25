@@ -1,5 +1,5 @@
 // Package stats holds the pure parts of the playtime, achievements and redeem
-// capabilities (protocol 1.7, docs/plans/launcher-parity.md §2.4): what a
+// capabilities (protocol 1.7, docs/plugins/protocol.md): what a
 // plugin's answer may put in front of the UI, what a typed code may send, and
 // what a log line may show of it. The App does the calls and the caching.
 package stats

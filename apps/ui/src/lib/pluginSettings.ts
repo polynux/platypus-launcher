@@ -1,4 +1,4 @@
-import type { SettingField, SettingGroup, SettingValue } from '../types';
+import type { SettingField, SettingValue } from '../types';
 
 /** The value a field shows: the one the user saved, else the plugin's default,
  *  else the empty value of its kind (off, '', 0, or the first option of a select). */
@@ -15,9 +15,4 @@ export function effectiveValue(field: SettingField, saved: Record<string, Settin
     case 'select':
       return field.options?.[0]?.id ?? '';
   }
-}
-
-/** The fields of a view, in the order the plugin sent them. */
-export function fieldsOf(groups: SettingGroup[]): SettingField[] {
-  return groups.flatMap((g) => g.fields);
 }

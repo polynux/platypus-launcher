@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"platypus/internal/datadir"
 )
 
 func TestPrecedence(t *testing.T) {
@@ -112,18 +110,6 @@ func TestLegacyFallback(t *testing.T) {
 	got = ResolveFor(home)
 	if want := filepath.Join(elsewhere, "platypus"); got.DataDir != want {
 		t.Fatalf("xdg exists = %q, want %q", got.DataDir, want)
-	}
-}
-
-func TestDatadirOverrideWins(t *testing.T) {
-	home := t.TempDir()
-	ov := filepath.Join(home, "override")
-	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "xdg"))
-	t.Setenv("PLATYPUS_DATA_DIR", "")
-	datadir.Use(ov)
-	t.Cleanup(func() { datadir.Use("") })
-	if got := ResolveFor(home); got.DataDir != ov {
-		t.Fatalf("override = %q, want %q", got.DataDir, ov)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -155,9 +156,6 @@ type file struct {
 	ColorScheme string `json:"color_scheme,omitempty"`
 	// DefaultAccent is the user's default accent colour as #RRGGBB; empty uses the theme.
 	DefaultAccent string `json:"default_accent,omitempty"`
-	// MigrationNoticeDismissed remembers that the user dismissed the one-time
-	// Hydra→Platypus migration notice (issue #14), so it never returns.
-	MigrationNoticeDismissed bool `json:"migration_notice_dismissed,omitempty"`
 	// CompatAppIDs are the Steam AppIDs the user set for ratings, by Platypus's
 	// game id (see compat.go).
 	CompatAppIDs map[string]string `json:"compat_app_ids,omitempty"`
@@ -221,15 +219,6 @@ type Store struct {
 	home string
 }
 
-// DataDir is Platypus's data folder, ~/.local/share/platypus.
-func DataDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("cannot determine home directory: %w", err)
-	}
-	return DataDirFor(home), nil
-}
-
 // DataDirFor is the data folder for the user whose home is home (issue #41:
 // tests pass temp dirs instead of setting HOME).
 func DataDirFor(home string) string {
@@ -263,15 +252,6 @@ func OpenWithHome(path, home string) (*Store, error) {
 	}
 	s.migrate()
 	return s, nil
-}
-
-// DefaultGamesFolder is ~/Games.
-func DefaultGamesFolder() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return DefaultGamesFolderFor(home)
 }
 
 // DefaultGamesFolderFor is ~/Games for the user whose home is home (issue
@@ -481,7 +461,7 @@ func (s *Store) RemoveCustomGame(id string) error {
 			prevTerms, hadTerms := s.data.Terms[id]
 			prevStatus, hadStatus := s.data.GameStatuses[id]
 			prevNotes, hadNotes := s.data.GameNotes[id]
-			s.data.CustomGames = append(s.data.CustomGames[:i], s.data.CustomGames[i+1:]...)
+			s.data.CustomGames = slices.Concat(prev[:i], prev[i+1:]) // prev stays whole for the rollback
 			delete(s.data.Games, id)
 			delete(s.data.CompatAppIDs, id)
 			delete(s.data.InfoSources, id)

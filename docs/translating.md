@@ -7,22 +7,7 @@ English (`en`) is the source and the fallback everywhere.
 ## Layout
 
 Catalogs live in `apps/ui/src/locales/<lang>/<namespace>.json`, one
-namespace per UI area:
-
-| namespace   | area                                              | phase |
-|-------------|---------------------------------------------------|-------|
-| `common`    | shared buttons (Save, Cancel, Close, Back, …)     | 1     |
-| `nav`       | sidebar, navigation, top-level view titles        | 1     |
-| `settings`  | Launcher settings view                            | 1     |
-| `game`      | game page, sideloading, launching (App chrome)    | 1 (toasts) |
-| `store`     | embedded store view (titles)                      | 1 (titles) |
-| `downloads` | install/update/uninstall queue (App notices)      | 1 (notices) |
-| `library`   | library view                                      | 2     |
-| `plugins`   | plugins view                                      | 2     |
-| `chat`      | friends, chat, notifications                      | 2     |
-| `errors`    | error fallbacks shown in toasts                   | 1     |
-| `gameTone`  | the game colour switch (Accent / Whole app)       | 2     |
-| …           | dashboard, activity, fixes, runners, game page…   | 2     |
+namespace per UI area; shared buttons are in `common`.
 
 Untranslated keys fall back to English key by key, so a partial locale
 already works. The Electron shell's own strings (native dialogs, error
@@ -42,8 +27,7 @@ catalog on purpose, no i18next in main (see `apps/desktop/src/locale.ts`).
    (`apps/desktop/src/locale.ts`).
 5. Run `bun run i18n:check`: it prints per-locale completeness, e.g.
    `locale de: 42/137 keys (31%)`.
-6. Open a PR. French (`fr`) is the proof locale for phase 1; every converted
-   area ships complete French.
+6. Open a PR. French (`fr`) is always complete.
 
 ## Key and plural rules
 
@@ -96,8 +80,7 @@ dev session (`PLATYPUS_DEVTOOLS=1`, see `registerSessionIPC` in
 `bun run i18n:check` runs two scripts (`apps/ui/scripts/`):
 
 - `i18n-check.mjs` — keys used in code but missing from `en` fail the run;
-  keys in `en` never used are warnings (the `common` buttons are a deliberate
-  reserve for phase 2); per-locale completeness is informational. Dynamic
+  keys in `en` never used are warnings; per-locale completeness is informational. Dynamic
   keys (`t(\`downloads:${k}\``)) mark their whole namespace used. The root
   `test` script runs it, so missing keys fail CI the same way tests do.
   Fixture tests live in `apps/ui/scripts/i18n-check.test.mjs`.
@@ -110,35 +93,16 @@ dev session (`PLATYPUS_DEVTOOLS=1`, see `registerSessionIPC` in
   literal. The text matcher is heuristic (it skips TypeScript generics);
   if it flags code, prefer restructuring the line over an exemption.
 
-## Converting a component (phase-2 guide)
+## Adding strings
 
-1. Pick your area's namespace file(s) and add the English strings there.
-   One area per thread — never touch another area's namespace file.
-2. In the component:
-   ```tsx
-   import { useTranslation } from 'react-i18next';
-   const { t } = useTranslation('library'); // your area's namespace
-   // …
-   <h1>{t('library:title')}</h1>           // fully-qualified key, always
-   <Button aria-label={t('library:sort.label')}>{t('common:save')}</Button>
-   ```
-   Shared buttons come from `common`; everything else from your namespace.
-3. Counts and plurals go through keys with `{ count }`, never ternaries:
-   `t('library:games', { count: n })` with `_one`/`_other` in the catalog.
-4. Dates, sizes, durations and lists go through `apps/ui/src/lib/format.ts`
-   (`formatBytes`, `formatDate`, `formatHours`, `formatList`, …), which takes
-   an optional locale defaulting to the current language. English output is
-   pinned by tests — keep it byte-identical and add the new locale's case.
-5. Add French for every key you add (you are responsible for your area's
-   French; the lead reviews it as a native speaker).
-6. Put `// i18n: converted` at the top of every file you converted, so the
-   lint guards it. Sentences with inline markup (links, `<code>`, bold) use
-   react-i18next's `<Trans>` with one key, never a sentence split into
-   `before`/`after` keys: word order differs between languages.
-7. Test: render under the default `en` (the test setup initializes i18n with
-   `en` and resets it between tests), assert the English strings as before,
-   and add one live-switching test per area (change to `fr`, assert the
-   French, change back) like
-   `apps/ui/src/components/__tests__/sidebar-i18n.test.tsx`.
-8. Run `bun run i18n:check`, `bun --filter platypus-ui test`, and
-   `bun --filter platypus-ui typecheck` before committing.
+- Call `t` with the fully-qualified key: `t('library:title')`.
+- Counts use `t('library:games', { count: n })` with `_one`/`_other` keys,
+  never ternaries.
+- Dates, sizes, durations and lists go through `apps/ui/src/lib/format.ts`.
+- A sentence with inline markup (links, `<code>`, bold) is one key with
+  react-i18next's `<Trans>`, never split: word order differs between languages.
+- Add the French for every key you add.
+- Put `// i18n: converted` at the top of a new component file, so the lint
+  guards it.
+- Before committing, run `bun run i18n:check`, `bun --filter platypus-ui test`
+  and `bun --filter platypus-ui typecheck`.

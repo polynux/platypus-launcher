@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import { Activity, ChevronRight, Gauge, MonitorPlay, Sparkles, type LucideIcon } from 'lucide-react';

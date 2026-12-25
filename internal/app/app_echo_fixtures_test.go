@@ -105,7 +105,7 @@ func (e *fixturesEnv) waitJob(t *testing.T, id, state string) types.Job {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("job %s never reached %s", id, state)
+	t.Fatalf("job %s never reached %s: %+v", id, state, e.a.jobs.List())
 	return types.Job{}
 }
 

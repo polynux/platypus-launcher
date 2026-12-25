@@ -99,7 +99,7 @@ func TestDiscardParamsRefuseVerifyAndMove(t *testing.T) {
 	games := t.TempDir()
 	for _, kind := range []string{jobs.KindVerify, jobs.KindMove} {
 		j := types.Job{ID: "j", Kind: kind, Source: "echo", InstallDir: filepath.Join(games, "echo")}
-		if _, err := discardParams(j, games); err == nil {
+		if _, err := discardParamsFor(j, games, t.TempDir()); err == nil {
 			t.Errorf("%s produced discard params", kind)
 		}
 	}
@@ -135,20 +135,6 @@ func TestCoreMoveRunsAreSerialAndCancelWaits(t *testing.T) {
 	}
 	if _, err := m.begin("j", cancel); err != nil {
 		t.Fatalf("a new run after the old one unwound was refused: %v", err)
-	}
-}
-
-// A cancel that lands before a move starts stops the start, so the move
-// doesn't run for a job the user already canceled.
-func TestCancelBeforeTheStartStopsIt(t *testing.T) {
-	t.Parallel()
-	var m coreMoves
-	m.stop(context.Background(), "j")
-	if _, err := m.begin("j", func() {}); err == nil {
-		t.Fatal("a move canceled before its start ran")
-	}
-	if _, err := m.begin("j", func() {}); err != nil {
-		t.Fatalf("the next start was refused: %v", err)
 	}
 }
 

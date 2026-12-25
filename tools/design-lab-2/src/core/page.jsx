@@ -296,25 +296,3 @@ export function GameFacts({ g, className = '' }) {
   );
 }
 
-// A modal page for long lists (all achievements).
-export function PageModal({ title, sub, onClose, children, className = '' }) {
-  const ref = useRef();
-  useEffect(() => {
-    const prev = document.activeElement;
-    ref.current?.querySelector('button')?.focus();
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
-    window.addEventListener('keydown', key, true);
-    return () => { window.removeEventListener('keydown', key, true); prev?.focus?.(); };
-  }, []);
-  return (
-    <div className="scrim pg-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className={`pg-modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header className="pg-modal-head">
-          <div><h2>{title}</h2>{sub && <span>{sub}</span>}</div>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><X size={16} /></button>
-        </header>
-        <div className="pg-modal-body">{children}</div>
-      </div>
-    </div>
-  );
-}

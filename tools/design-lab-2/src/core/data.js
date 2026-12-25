@@ -32,8 +32,6 @@ export const NATIVE = { id: 'native', name: 'Native Linux', family: 'Native' };
 
 export const GRAPHICS = ['Bundled with runner', 'DXVK 2.7.1', 'DXVK 2.6.2', 'VKD3D-Proton 2.14.1', 'WineD3D (OpenGL)'];
 export const SYNC_PRIMITIVES = ['NTSync', 'Fsync', 'Esync', 'Off'];
-export const RESOLUTIONS = ['Native (2560×1440)', '1920×1080', '3840×2160 (upscaled)', '1280×800'];
-
 export const RECIPES = [
   { id: 'vcrun2022', label: 'vcrun2022', name: 'Visual C++ runtime', kind: 'winetricks', cat: 'Runtimes', desc: 'Visual C++ 2015–2022 libraries. Most modern games need them.' },
   { id: 'dotnet48', label: 'dotnet48', name: '.NET Framework 4.8', kind: 'winetricks', cat: 'Runtimes', desc: 'Needed by some launchers and mod managers.' },

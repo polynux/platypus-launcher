@@ -15,11 +15,11 @@ func TestCheckDiscardDirRefusesDangerousFolders(t *testing.T) {
 	home := t.TempDir()
 	games := filepath.Join(home, "Games")
 	ok := filepath.Join(games, "epic")
-	if err := checkDiscardDirFor(ok, games, home); err != nil {
+	if err := checkFolderFor(ok, games, "clean", home); err != nil {
 		t.Fatalf("a plugin folder under the games root was refused: %v", err)
 	}
 	custom := filepath.Join(t.TempDir(), "mnt", "fast")
-	if err := checkDiscardDirFor(custom, games, home); err != nil {
+	if err := checkFolderFor(custom, games, "clean", home); err != nil {
 		t.Fatalf("a custom plugin folder elsewhere was refused: %v", err)
 	}
 	for name, dir := range map[string]string{
@@ -33,7 +33,7 @@ func TestCheckDiscardDirRefusesDangerousFolders(t *testing.T) {
 		"usr":        "/usr/share/games",
 		"etc":        "/etc",
 	} {
-		if err := checkDiscardDirFor(dir, games, home); err == nil {
+		if err := checkFolderFor(dir, games, "clean", home); err == nil {
 			t.Errorf("%s (%q) accepted", name, dir)
 		}
 	}

@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
-  VERSION_WARNING, choiceIsEmpty, isCurrent, pinLabel, pinOf, samePin, sourceLabel, targetOf,
+  choiceIsEmpty, isCurrent, pinOf, pinText, samePin, targetOf,
 } from './versions';
+import i18n from './i18n';
 import type { VersionInfo } from '../types';
+
+const t = i18n.t.bind(i18n);
 
 const info = (o: Partial<VersionInfo> = {}): VersionInfo => ({
   channels: [{ id: 'beta', name: 'Beta', requires: 'none', current: true }],
@@ -42,10 +45,10 @@ describe('pins', () => {
   });
 
   it('labels a pin with the listed name when there is one', () => {
-    expect(pinLabel({ kind: 'build', id: 'b200' }, info())).toBe('build 2.0.0');
-    expect(pinLabel({ kind: 'build', id: 'zzz' }, info())).toBe('build zzz');
-    expect(pinLabel({ kind: 'channel', id: 'beta' }, info())).toBe('channel Beta');
-    expect(pinLabel({ kind: 'channel', id: 'gone' })).toBe('channel gone');
+    expect(pinText(t, { kind: 'build', id: 'b200' }, info())).toBe('build 2.0.0');
+    expect(pinText(t, { kind: 'build', id: 'zzz' }, info())).toBe('build zzz');
+    expect(pinText(t, { kind: 'channel', id: 'beta' }, info())).toBe('channel Beta');
+    expect(pinText(t, { kind: 'channel', id: 'gone' })).toBe('channel gone');
   });
 });
 
@@ -63,16 +66,5 @@ describe('choices', () => {
     expect(choiceIsEmpty({ kind: 'manual', text: '  \n' })).toBe(true);
     expect(choiceIsEmpty({ kind: 'manual', text: 'b2' })).toBe(false);
     expect(choiceIsEmpty({ kind: 'build', id: 'b2' })).toBe(false);
-  });
-
-  it('says where a build came from', () => {
-    expect(sourceLabel('store')).toBe('from the store');
-    expect(sourceLabel('archive')).toBe('from your install history');
-    expect(sourceLabel('manual')).toBe('typed by you');
-  });
-
-  it('warns about saves and online play', () => {
-    expect(VERSION_WARNING).toMatch(/saves/);
-    expect(VERSION_WARNING).toMatch(/online/);
   });
 });

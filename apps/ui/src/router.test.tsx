@@ -1,11 +1,10 @@
 // Navigation router tests (issue #140): every View round-trips through
 // viewToLocation/useView, a reload restores the route from the initial hash,
 // and back returns to the previous view.
-import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { RouterProvider } from '@tanstack/react-router';
-import { createAppRouter, createTestRouter, locationToView, useView, viewToLocation } from './router';
+import { createAppRouter, createTestRouter, useView, viewToLocation } from './router';
 import type { View } from './types';
 
 function Probe() {
@@ -79,11 +78,8 @@ describe('router navigation (issue #140)', () => {
     await waitFor(() => expect(screen.getByTestId('view')).toHaveTextContent('{"name":"library"}'));
   });
 
-  it('defaults an invalid game from to dashboard', () => {
-    expect(locationToView('/game/g1', { from: 'nope' }, { id: 'g1' })).toEqual({
-      name: 'game',
-      id: 'g1',
-      from: 'dashboard',
-    });
+  it('defaults an invalid game from to dashboard', async () => {
+    renderProbe('/game/g1?from=nope');
+    expect(await screen.findByTestId('view')).toHaveTextContent('{"name":"game","id":"g1","from":"dashboard"}');
   });
 });

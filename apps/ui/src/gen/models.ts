@@ -637,13 +637,6 @@ export namespace types {
     warnings: types.SourceWarning[];
   }
 
-  export interface MigrationNotice {
-    moved: boolean;
-    copied: boolean;
-    set_aside: string[];
-    warnings: string[];
-  }
-
   export interface MoveCheck {
     to: string;
     need_bytes: number;
@@ -798,6 +791,7 @@ export namespace types {
     kept: number;
     files: number;
     bytes: number;
+    skipped?: number;
   }
 
   export interface RunnerEnv {
@@ -821,6 +815,7 @@ export namespace types {
     bytes: number;
     size: number;
     unchanged?: boolean;
+    skipped?: number;
   }
 
   export interface SaveGate {
@@ -958,32 +953,6 @@ export namespace types {
   export interface TermRef {
     id: string;
     version: string;
-  }
-
-  export interface ThemeCatalogAttr {
-    name: string;
-    type: string;
-    min?: number;
-    max?: number;
-    values?: string[];
-  }
-
-  export interface ThemeCatalogAxis {
-    name: string;
-    values: string[];
-    default: string;
-    since: string;
-    inherits?: string;
-  }
-
-  export interface ThemeCatalogEntry {
-    entry: string;
-    since: string;
-    axes: types.ThemeCatalogAxis[];
-    kind?: string;
-    required?: boolean;
-    region?: string;
-    attrs?: types.ThemeCatalogAttr[];
   }
 
   export interface ThemeInfo {

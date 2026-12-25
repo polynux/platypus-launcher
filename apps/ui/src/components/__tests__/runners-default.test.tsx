@@ -1,7 +1,6 @@
 // Issue #146: the Runners page's default picker is the core's setting, in both
 // presentations (the Atlas /22 page and the classic rows), and both can go back
 // to the automatic pick.
-import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ProtonVersion } from '../../types';

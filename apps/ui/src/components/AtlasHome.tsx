@@ -55,7 +55,7 @@ function recentAdded(games: Game[], activity: ActivityEvent[]): Game[] {
   return games.filter((g) => g.store === 'custom').slice(0, 5);
 }
 
-export function AtlasHome({ games, allGames, activity, dismissedHero, onDismissHero, onOpenGame, onNavigate, jobs, sessions, sessionStartedAt, onPlay, onInstall, onStop, onJobAction, onJob, onRetryJob, onAllowFolder, onResetPrefix, onSaveSettings, runners = [], social = [], onOpenFriends, sourceLogos }: DashboardProps & { allGames: Game[] }) {
+export function AtlasHome({ games, allGames, activity, dismissedHero, onDismissHero, onOpenGame, onNavigate, jobs, sessions, sessionStartedAt, onPlay, onInstall, onStop, onForceStop, onJobAction, onJob, onRetryJob, onAllowFolder, onResetPrefix, onSaveSettings, runners = [], social = [], onOpenFriends, sourceLogos }: DashboardProps & { allGames: Game[] }) {
   const { t } = useTranslation(['dashboard', 'common', 'game', 'activity', 'fixes']);
   const waiting = games.filter(needsAttention);
   // The card counts what the badge and the Needs attention page count (the
@@ -86,6 +86,7 @@ export function AtlasHome({ games, allGames, activity, dismissedHero, onDismissH
       sessionStartedAt={sessionStartedAt?.[g.id]}
       onJobAction={onJobAction}
       onStop={() => onStop?.(g.id)}
+      onForceStop={() => onForceStop?.(g.id)}
     >
       {idle}
     </AtlasMainAction>

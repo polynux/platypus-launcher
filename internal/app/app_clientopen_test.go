@@ -310,6 +310,10 @@ func TestClientOpenRefusedDuringClientRun(t *testing.T) {
 		t.Fatalf("InstallGame: %v", err)
 	}
 	waitRunning(t, e, j.ID)
+	// The job runs a moment before the plugin's answer starts the client.
+	for end := time.Now().Add(10 * time.Second); !e.a.clientRuns.active(j.ID) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if _, err := e.a.OpenClient("echo"); apperr.CodeOf(err) != "client.busy" {
 		t.Fatalf("OpenClient during a clientRun job: %v, want client.busy", err)
 	}

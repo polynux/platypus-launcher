@@ -167,9 +167,6 @@ func (a *App) withThemeURLs(out types.ThemeTokens) types.ThemeTokens {
 	return out
 }
 
-// GetThemeCatalog returns the versioned variant catalog used by the UI.
-func (a *App) GetThemeCatalog() []types.ThemeCatalogEntry { return themes.Catalog }
-
 // GetThemeLayout returns the validated layout for a view in the picked theme
 // (issues #96, #105): the theme's own layout when it ships one, else the
 // built-in arrangement (issue #108). It returns nil only for a view the

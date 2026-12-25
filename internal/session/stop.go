@@ -18,6 +18,9 @@ const (
 	// tree is killed.
 	defaultGrace = 6 * time.Second
 
+	// How long StopAll waits for killed games to be reaped.
+	killWait = 2 * time.Second
+
 	// Shown as the reason of a "stopped" event when the user asked for it.
 	stoppedByUserMsg = "Stopped by user"
 

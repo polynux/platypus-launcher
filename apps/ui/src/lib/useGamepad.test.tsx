@@ -2,9 +2,9 @@
 // polling only while a pad is connected. The navigator stub below is the
 // point: without the hook nothing observes it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { cleanup, render, waitFor } from '@testing-library/react';
-import { padDirectionHolds, readPadSnapshot, useGamepad, type PadAction } from './useGamepad';
+import { PAD_REPEAT_MS, padDirectionHolds, readPadSnapshot, useGamepad, type PadAction } from './useGamepad';
 
 function pad(over: { buttons?: boolean[]; axes?: number[] } = {}): {
   connected: boolean;
@@ -61,9 +61,9 @@ describe('readPadSnapshot', () => {
 });
 
 describe('useGamepad', () => {
-  function Harness({ onAction }: { onAction: (a: PadAction) => void }) {
+  function Harness({ onAction, paused }: { onAction: (a: PadAction) => void; paused?: () => boolean }) {
     const [tick] = useState(0);
-    useGamepad(onAction);
+    useGamepad(onAction, paused);
     return <div data-testid="harness">{tick}</div>;
   }
 
@@ -95,6 +95,24 @@ describe('useGamepad', () => {
     render(<Harness onAction={(a) => seen.push(a)} />);
     window.dispatchEvent(new Event('gamepadconnected'));
     await waitFor(() => expect(seen).toContain('down'));
+  });
+
+  it('sends nothing while paused, not even what is still held when it resumes', async () => {
+    const onAction = vi.fn();
+    let paused = true;
+    const held = Array(16).fill(false);
+    held[0] = held[13] = true;
+    stubPads(pad({ buttons: held }));
+    render(<Harness onAction={onAction} paused={() => paused} />);
+    window.dispatchEvent(new Event('gamepadconnected'));
+    await new Promise((r) => setTimeout(r, 60));
+    paused = false;
+    await new Promise((r) => setTimeout(r, PAD_REPEAT_MS + 100)); // past the repeat too
+    expect(onAction).not.toHaveBeenCalled();
+    stubPads(pad({ buttons: Array(16).fill(false) }));
+    await new Promise((r) => setTimeout(r, 60));
+    stubPads(pad({ buttons: held }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith('down'));
   });
 
   it('stays quiet with no pad connected', async () => {

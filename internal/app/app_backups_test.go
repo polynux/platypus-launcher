@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -288,7 +291,7 @@ func TestGetSavePathsListsManifestGlobFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	yaml := "Rivage:\n  files:\n    <home>/Games/Rivage/SaveGames/**/*.sav:\n      tags: [save]\n      when:\n        - store: steam\n"
-	if _, err := savebackup.BuildIndex([]byte(yaml), `"t"`, filepath.Join(e.root, "cache")); err != nil {
+	if _, err := savebackup.BuildIndex([]byte(yaml), filepath.Join(e.root, "cache")); err != nil {
 		t.Fatal(err)
 	}
 	paths, err := e.a.GetSavePaths(game)
@@ -309,5 +312,394 @@ func TestGetSavePathsListsManifestGlobFolder(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("paths = %+v, missing the SaveGames folder", paths)
+	}
+}
+
+// saveVersions backs up n versions of one save file, a minute apart, and
+// returns the file. The versions hold "v0" (the oldest), "v1", ….
+func (e *versionsEnv) saveVersions(t *testing.T, game types.Game, n int) string {
+	t.Helper()
+	saves := filepath.Join(e.root, "saves")
+	if err := os.MkdirAll(saves, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(game.ID, []string{saves}); err != nil {
+		t.Fatal(err)
+	}
+	save := filepath.Join(saves, "a.sav")
+	base := time.Now().Add(-time.Hour)
+	for i := range n {
+		at := base.Add(time.Duration(i) * time.Minute)
+		if err := os.WriteFile(save, fmt.Appendf(nil, "v%d", i), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(save, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, _, err := e.a.savebk.Backup(game, "manual", savebackup.BackupOptions{UserPaths: []string{saves}, Now: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return save
+}
+
+func hasBackup(list []types.SaveBackup, id string) bool {
+	return slices.ContainsFunc(list, func(b types.SaveBackup) bool { return b.ID == id })
+}
+
+// Restoring the oldest version of a full list works and keeps it: the
+// before-restore backup must not push the chosen version out.
+func TestRestoreOldestBackupKeepsIt(t *testing.T) {
+	t.Parallel()
+	for _, keep := range []int{1, 3, 10} {
+		t.Run(fmt.Sprintf("keep %d", keep), func(t *testing.T) {
+			t.Parallel()
+			e := backupsEnv(t)
+			if err := e.a.settings.SetKeepBackups(keep); err != nil {
+				t.Fatal(err)
+			}
+			installed := e.installedTiny(t)
+			save := e.saveVersions(t, installed, keep)
+			if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			list := e.a.savebk.List(installed.ID)
+			if len(list) != keep {
+				t.Fatalf("backups = %d, want %d", len(list), keep)
+			}
+			oldest := list[keep-1].ID
+			j, err := e.a.RestoreSaveBackup(installed, oldest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.waitJob(t, j.ID, jobs.StateDone)
+			if data, _ := os.ReadFile(save); string(data) != "v0" {
+				t.Errorf("restored = %q, want v0", data)
+			}
+			after := e.a.savebk.List(installed.ID)
+			if !hasBackup(after, oldest) {
+				t.Error("the restored backup is gone")
+			}
+			if after[0].Trigger != triggerBeforeRestore {
+				t.Errorf("newest backup = %+v, want the before-restore one", after[0])
+			}
+		})
+	}
+}
+
+// A backup made while a restore waits in the queue spares the version the
+// restore is going to need.
+func TestAfterSessionBackupSparesQueuedRestore(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	if err := e.a.settings.SetKeepBackups(2); err != nil {
+		t.Fatal(err)
+	}
+	installed := e.installedTiny(t)
+	save := e.saveVersions(t, installed, 2)
+	oldest := e.a.savebk.List(installed.ID)[1].ID
+	idle, err := jobs.Open(filepath.Join(e.root, "idle-jobs.json"), nil, nil) // never run: the restore stays queued
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.a.jobs = idle
+	if _, err := e.a.jobs.AddRestore(installed.Source, installed.ID, installed.StoreAppID, installed.Title, installed.InstallDir, oldest); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.a.backupAfterSession(installed)
+	list := e.a.savebk.List(installed.ID)
+	if list[0].Trigger != triggerAfterSession || !hasBackup(list, oldest) {
+		t.Errorf("backups = %+v, want the after-session one and %s", list, oldest)
+	}
+}
+
+// customSaves makes a save folder outside home, the prefix and the game
+// folder, holding slot.sav, and adds it to the game's save paths.
+func (e *versionsEnv) customSaves(t *testing.T, game types.Game, name string) (dir, save string) {
+	t.Helper()
+	dir = filepath.Join(t.TempDir(), name)
+	save = filepath.Join(dir, "deep", "slot.sav")
+	if err := os.MkdirAll(filepath.Dir(save), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(save, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(game.ID, []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	return dir, save
+}
+
+func (e *versionsEnv) backupNow(t *testing.T, game types.Game) (types.Job, types.SaveBackup) {
+	t.Helper()
+	j, err := e.a.CreateSaveBackup(game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j = e.waitJob(t, j.ID, jobs.StateDone)
+	return j, e.a.savebk.List(game.ID)[0]
+}
+
+// A save folder the user added anywhere on disk is backed up and restored to
+// the same place, also when its name holds glob characters.
+func TestCustomSaveFolderOutsideEveryRoot(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Saves", "Saves [old]"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := backupsEnv(t)
+			installed := e.installedTiny(t)
+			dir, save := e.customSaves(t, installed, name)
+			j, b := e.backupNow(t, installed)
+			if b.Files != 1 || b.Skipped != 0 || j.Leftover != "" {
+				t.Fatalf("backup = %+v, note %q; want 1 file and no note", b, j.Leftover)
+			}
+			// The whole folder is gone, as on a new disk.
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			pv, err := e.a.PreviewRestoreSaveBackup(installed, b.ID)
+			if err != nil || pv.Added != 1 || pv.Skipped != 0 {
+				t.Errorf("preview = %+v, %v; want 1 added", pv, err)
+			}
+			r, err := e.a.RestoreSaveBackup(installed, b.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if done := e.waitJob(t, r.ID, jobs.StateDone); done.Leftover != "" {
+				t.Errorf("restore note = %q, want none", done.Leftover)
+			}
+			if data, err := os.ReadFile(save); err != nil || string(data) != "v1" {
+				t.Errorf("restored = %q, %v; want v1", data, err)
+			}
+		})
+	}
+}
+
+// The archive's own roots never open a folder: once the user removes the
+// path, its files stay out, and a restore that placed nothing fails.
+func TestRestoreOutsideCurrentSettingsFails(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Saves")
+	_, b := e.backupNow(t, installed)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(installed.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	pv, err := e.a.PreviewRestoreSaveBackup(installed, b.ID)
+	if err != nil || pv.Files != 0 || pv.Skipped != 1 {
+		t.Errorf("preview = %+v, %v; want 1 skipped", pv, err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end := e.waitJobEnd(t, r.ID); end.State != jobs.StateFailed || end.ErrorCode != "savebackup.nothingRestored" {
+		t.Errorf("job = %s %q (%s), want failed: nothing was restored", end.State, end.Error, end.ErrorCode)
+	}
+	if _, err := os.Stat(save); !os.IsNotExist(err) {
+		t.Errorf("the restore wrote outside the game's settings: %v", err)
+	}
+}
+
+// Files left out of a backup or a restore are counted on the job and the
+// backup version, never dropped silently.
+func TestSkippedSaveFilesAreReported(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Saves")
+	second := filepath.Join(dir, "second.sav")
+	if err := os.WriteFile(second, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(save, filepath.Join(dir, "link.sav")); err != nil {
+		t.Fatal(err)
+	}
+	// The same folder found twice still counts its link once.
+	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{dir, filepath.Join(dir, "*")}); err != nil {
+		t.Fatal(err)
+	}
+	j, b := e.backupNow(t, installed)
+	if b.Files != 2 || b.Skipped != 1 || !strings.Contains(j.Leftover, "left out 1 ") {
+		t.Fatalf("backup = %+v, note %q; want 2 files and 1 left out", b, j.Leftover)
+	}
+	// One destination is a link now: refused and reported, the other restored.
+	if err := os.Remove(second); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(save, second); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := e.waitJob(t, r.ID, jobs.StateDone); !strings.Contains(done.Leftover, "left out 1 ") {
+		t.Errorf("restore note = %q, want 1 left out", done.Leftover)
+	}
+}
+
+// Save files that are all links: the backup fails and says so, and an
+// uninstall carries the note.
+func TestOnlySkippedSaveFiles(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Saves")
+	if err := os.Rename(save, filepath.Join(filepath.Dir(dir), "slot.sav")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(filepath.Dir(dir), "slot.sav"), save); err != nil {
+		t.Fatal(err)
+	}
+	j, err := e.a.CreateSaveBackup(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end := e.waitJobEnd(t, j.ID); end.State != jobs.StateFailed || !strings.Contains(end.Error, "all 1 save files") || end.ErrorCode != "savebackup.onlySkipped" {
+		t.Errorf("job = %s %q (%s), want failed naming the skipped file", end.State, end.Error, end.ErrorCode)
+	}
+	u, err := e.a.UninstallGame(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := e.waitJob(t, u.ID, jobs.StateDone); !strings.Contains(done.Leftover, "left out 1 ") {
+		t.Errorf("uninstall note = %q, want 1 left out", done.Leftover)
+	}
+}
+
+// Canceling a restore while its safety backup still runs leaves the saves as
+// they are.
+func TestCanceledRestoreLeavesTheSavesAlone(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	save := e.saveVersions(t, installed, 2)
+	oldest := e.a.savebk.List(installed.ID)[1].ID
+	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.a.runCoreRestore(ctx, types.Job{ID: "canceled", GameID: installed.ID, Source: installed.Source, StoreGameID: installed.StoreAppID,
+		Title: installed.Title, InstallDir: installed.InstallDir, Destination: oldest})
+	if data, _ := os.ReadFile(save); string(data) != "played since" {
+		t.Fatalf("the canceled restore wrote %q", data)
+	}
+}
+
+// lateCancel is canceled from the second look at it on.
+type lateCancel struct {
+	context.Context
+	looks atomic.Int32
+}
+
+func (c *lateCancel) Err() error {
+	if c.looks.Add(1) > 1 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// A cancel during the safety backup restores nothing, and one that reached the
+// queue before the run was registered keeps it from starting.
+func TestRestoreCanceledDuringTheSafetyBackupOrTheStart(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	save := e.saveVersions(t, installed, 2)
+	oldest := e.a.savebk.List(installed.ID)[1].ID
+	if err := os.WriteFile(save, []byte("played since"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	job := types.Job{ID: "canceled", GameID: installed.ID, Source: installed.Source, StoreGameID: installed.StoreAppID,
+		Title: installed.Title, InstallDir: installed.InstallDir, Destination: oldest}
+	ctx := &lateCancel{Context: context.Background()}
+	e.a.runCoreRestore(ctx, job)
+	if e.a.savebk.List(installed.ID)[0].Trigger != triggerBeforeRestore {
+		t.Fatal("the safety backup never ran")
+	}
+	for name, start := range map[string]func(context.Context, types.Job) error{
+		"restore": e.a.startCoreRestore, "backup": e.a.startCoreBackup, "move": e.a.startCoreMove, "remove": e.a.startCoreRemove,
+	} {
+		if err := start(ctx, job); err == nil {
+			t.Errorf("a canceled %s started", name)
+		}
+		if e.a.backups.active(job.ID) || e.a.moves.active(job.ID) || e.a.removes.active(job.ID) {
+			t.Errorf("the canceled %s is still registered", name)
+		}
+	}
+	if data, _ := os.ReadFile(save); string(data) != "played since" {
+		t.Fatalf("a canceled restore wrote %q", data)
+	}
+}
+
+// A custom save path can be a single file.
+func TestCustomSavePathThatIsAFile(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	_, save := e.customSaves(t, installed, "Saves")
+	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{save}); err != nil {
+		t.Fatal(err)
+	}
+	_, b := e.backupNow(t, installed)
+	if b.Files != 1 || b.Skipped != 0 {
+		t.Fatalf("backup = %+v, want the one file", b)
+	}
+	if err := os.Remove(save); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitJob(t, r.ID, jobs.StateDone)
+	if data, err := os.ReadFile(save); err != nil || string(data) != "v1" {
+		t.Fatalf("restored = %q, %v; want v1", data, err)
+	}
+}
+
+// Saves reached through a linked folder go back through it: Wine links
+// Documents and friends out of the prefix by default, and the backup reads
+// them there (issue #60).
+func TestRestoreThroughALinkedSaveFolder(t *testing.T) {
+	t.Parallel()
+	e := backupsEnv(t)
+	installed := e.installedTiny(t)
+	dir, save := e.customSaves(t, installed, "Documents")
+	linked := filepath.Join(e.a.homeDir(), "Documents")
+	if err := os.MkdirAll(filepath.Dir(linked), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.settings.SetGameSavePaths(installed.ID, []string{filepath.Join(linked, "deep", filepath.Base(save))}); err != nil {
+		t.Fatal(err)
+	}
+	_, b := e.backupNow(t, installed)
+	if b.Files != 1 {
+		t.Fatalf("backup = %+v, want the file behind the link", b)
+	}
+	if err := os.Remove(save); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.a.RestoreSaveBackup(installed, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitJob(t, r.ID, jobs.StateDone)
+	if data, err := os.ReadFile(save); err != nil || string(data) != "v1" {
+		t.Fatalf("restored = %q, %v; want v1", data, err)
 	}
 }

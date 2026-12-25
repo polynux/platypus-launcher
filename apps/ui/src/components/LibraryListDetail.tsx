@@ -5,19 +5,17 @@
 // render as before.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
-import { ArrowUpDown, CircleAlert, LogIn, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowUpDown, CircleAlert, LogIn, Search, X } from 'lucide-react';
 import type { Collection, Game, Job, SessionEvent, SourceWarning, StoreType } from '../types';
-import { Input } from './ds/input';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ds/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ds/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ds/select';
 import { cx } from './ui';
 import { heroImages, lastPlayedAgo } from '../lib/games';
 import { missingNames } from '../lib/collections';
 import { filterLibrary } from '../lib/libraryFilter';
-import { TierFilterControl, StatusFilterControl, sortGames, defaultDir, type Sort, type StatusFilter } from './LibraryView';
+import { sortGames, defaultDir, type Sort, type StatusFilter } from './LibraryView';
 import { AtlasActiveChips, AtlasGameBadges } from './AtlasLibraryViews';
 import type { TierFilter } from '../lib/compat';
-import { useVariant } from '../lib/theme';
 
 type ListSort = 'recent' | 'title' | 'hours' | 'year' | 'size' | 'tier';
 
@@ -43,8 +41,6 @@ interface ListDetailProps {
   onStageChange?: (id: string | null) => void;
   /** "Show all games" resets the source-bar filters too. */
   onResetFilters?: () => void;
-  /** Atlas parity (issue #132): the list header adds a game like the library mode switch does. */
-  onAddGame?: () => void;
   /** Source warnings (issue #132): the classic LibraryWarnings content as a compact one-line notice. */
   warnings?: SourceWarning[];
   /** Store names by source id, for the logged-out warning (like the classic list). */
@@ -61,20 +57,17 @@ interface ListDetailProps {
   jobs?: Job[];
   /** Live sessions by game id, for the playing dot (R4-13). */
   sessions?: Record<string, SessionEvent>;
-  /** Controlled filter state from the /22 library bar (App owns it, #135).
-   *  When set, the list filters through these values and hides its own
-   *  filter popover (the shell carries it); otherwise it keeps its internal
-   *  state, like the classic header. Query (issue #157) is shared the same
-   *  way: the grid/table and the list read App's search, so a search typed
-   *  in one view is not lost in the other. */
-  tierValue?: TierFilter;
-  onTierChange?: (v: TierFilter) => void;
-  statusValue?: StatusFilter;
-  onStatusChange?: (v: StatusFilter) => void;
-  lendingValue?: 'all' | 'with-me';
-  onLendingChange?: (v: 'all' | 'with-me') => void;
-  queryValue?: string;
-  onQueryChange?: (q: string) => void;
+  /** The filter state of the /22 library bar (App owns it, #135): the bar,
+   *  the grid/table and the list share it, so a search typed in one view is
+   *  not lost in the other (issue #157). */
+  tierValue: TierFilter;
+  onTierChange: (v: TierFilter) => void;
+  statusValue: StatusFilter;
+  onStatusChange: (v: StatusFilter) => void;
+  lendingValue: 'all' | 'with-me';
+  onLendingChange: (v: 'all' | 'with-me') => void;
+  queryValue: string;
+  onQueryChange: (q: string) => void;
 }
 
 /** Sub-line under the title: the relative "ago" ("6 h ago", "yesterday",
@@ -87,31 +80,13 @@ function subLine(t: (k: string) => string, g: Game): { text: string; absent: boo
 }
 
 export function LibraryListDetail(p: ListDetailProps) {
-  // The list-detail keys (issue #168): j/k move, `/` focuses the filter.
-  // They belong to the list-detail presentation, not the shell, so a theme
-  // with the list and the stage gets them whatever its shell is.
-  const listDetail = useVariant('library.presentation') === 'list-detail';
   const { t } = useTranslation(['library', 'game', 'collections', 'nav']);
-  const [queryInner, setQueryInner] = useState('');
-  const query = p.queryValue ?? queryInner;
-  const setQuery: (q: string) => void = p.onQueryChange ?? setQueryInner;
+  const { queryValue: query, onQueryChange: setQuery } = p;
+  const { tierValue: tier, onTierChange: setTier } = p;
+  const { statusValue: statusFilter, onStatusChange: setStatusFilter } = p;
+  const { lendingValue: lending, onLendingChange: setLending } = p;
   const [sort, setSort] = useState<ListSort>('recent');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
-  // Atlas parity (issue #132): the classic tier/status/lending filters, reused
-  // from LibraryView (no duplicated predicates). Under the /22 shell (#135)
-  // App owns this state so the library bar and the list share it, and the
-  // list hides its own popover (the shell carries it).
-  const controlled = p.tierValue !== undefined || p.statusValue !== undefined || p.lendingValue !== undefined || p.queryValue !== undefined;
-  const [tierInner, setTierInner] = useState<TierFilter>('all');
-  const [statusInner, setStatusInner] = useState<StatusFilter>('all');
-  const [lendingInner, setLendingInner] = useState<'all' | 'with-me'>('all');
-  const tier = p.tierValue ?? tierInner;
-  const setTier: (v: TierFilter) => void = p.onTierChange ?? setTierInner;
-  const statusFilter = p.statusValue ?? statusInner;
-  const setStatusFilter: (v: StatusFilter) => void = p.onStatusChange ?? setStatusInner;
-  const lending = p.lendingValue ?? lendingInner;
-  const setLending: (v: 'all' | 'with-me') => void = p.onLendingChange ?? setLendingInner;
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [warnDismissed, setWarnDismissed] = useState(false);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // The row menu needs a reason to exist: collections, settings or install.
@@ -119,13 +94,7 @@ export function LibraryListDetail(p: ListDetailProps) {
   const menuGame = menu ? p.games.find((g) => g.id === menu.id) : undefined;
   const hasBorrowed = p.games.some((g) => g.shared_by != null);
   const lendingFilter = hasBorrowed ? lending : 'all';
-  const extraCount = [tier !== 'all', statusFilter !== 'all', lendingFilter !== 'all'].filter(Boolean).length;
   const resetExtra = () => { setTier('all'); setStatusFilter('all'); setLending('all'); };
-  // Atlas filter selects in Albert Sans (label.style = plain): human values,
-  // never uppercase or mono.
-  const atlasSelect = 'h-[30px] w-full text-[13px]';
-  const atlasItem = 'text-[13px] capitalize';
-  const atlasAny = t('library:listDetail.filterAny');
   // The active collection's missing titles (issue #45's staleTitles): the same
   // names the classic header lists, as a one-line note at the top of the list.
   const activeCollection = (p.collections ?? []).find((c) => c.id === p.collection);
@@ -179,7 +148,6 @@ export function LibraryListDetail(p: ListDetailProps) {
   }, [selectedId]);
 
   useEffect(() => {
-    if (!listDetail) return;
     const onGlobalKey = (e: KeyboardEvent) => {
       // The shared controller handler (capture) runs first and marks what
       // it moves: never handle the same press twice.
@@ -196,7 +164,7 @@ export function LibraryListDetail(p: ListDetailProps) {
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [listDetail, filtered, selectedId, selected, p.onPlay]);
+  }, [filtered, selectedId, selected, p.onPlay]);
 
   useEffect(() => {
     p.onStageChange?.(selected?.id ?? null);
@@ -300,85 +268,6 @@ export function LibraryListDetail(p: ListDetailProps) {
             <ArrowUpDown className="h-3.5 w-3.5" aria-hidden />
           </button>
           </div>
-          {/* The /22 shell carries the filters popover (#135); the list keeps
-              only its filter field and the sort control here. */}
-          {!controlled && (
-          <DropdownMenu open={filtersOpen} onOpenChange={setFiltersOpen} modal={false}>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={t('library:listDetail.filtersAria')}
-                className={cx(
-                  'relative grid h-[30px] w-[30px] flex-none place-items-center rounded-[7px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                  filtersOpen || extraCount > 0 ? 'bg-surface-strong text-text' : 'bg-surface text-text-faint hover:text-text-muted'
-                )}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
-                {extraCount > 0 && (
-                  <span aria-label={t('nav:needsAttention')} className="absolute right-1 top-1 size-1.5 rounded-full bg-accent-strong" />
-                )}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              side="bottom"
-              align="start"
-              className="w-[260px] p-3"
-              // The selects portal their listbox outside the menu: picking a
-              // value must not dismiss the popover (like the Tune flyout).
-              onPointerDownOutside={(e) => {
-                if ((e.target as Element)?.closest?.('[role="listbox"], [data-radix-popper-content-wrapper]')) e.preventDefault();
-              }}
-            >
-              <div className="grid gap-3">
-                <div>
-                  <p className="mb-1 text-[13px] text-text-muted">{t('library:listDetail.filterCompat')}</p>
-                  <TierFilterControl value={tier} onChange={setTier} triggerClassName={atlasSelect} itemClassName={atlasItem} allLabel={atlasAny} />
-                </div>
-                <div>
-                  <p className="mb-1 text-[13px] text-text-muted">{t('library:listDetail.filterStatus')}</p>
-                  <StatusFilterControl value={statusFilter} onChange={setStatusFilter} triggerClassName={atlasSelect} itemClassName={atlasItem} allLabel={atlasAny} />
-                </div>
-                {hasBorrowed && (
-                  <div>
-                    <p className="mb-1 text-[13px] text-text-muted">{t('library:listDetail.filterLending')}</p>
-                    <Select value={lendingFilter} onValueChange={(v) => setLending(v as 'all' | 'with-me')}>
-                      <SelectTrigger aria-label={t('library:family')} className={atlasSelect}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all" className={atlasItem}>{atlasAny}</SelectItem>
-                        <SelectItem value="with-me" className={atlasItem}>{t('library:listDetail.filterLentOnly')}</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-              </div>
-              {extraCount > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <button
-                    type="button"
-                    onClick={resetExtra}
-                    className="w-full rounded-lg px-2 py-1.5 text-left text-[13px] font-semibold text-accent transition hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    {t('library:listDetail.filterReset')}
-                  </button>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          )}
-          {p.onAddGame && (
-            <button
-              type="button"
-              aria-label={t('library:listDetail.addGame')}
-              title={t('library:listDetail.addGame')}
-              onClick={() => p.onAddGame?.()}
-              className="grid h-[30px] w-[30px] flex-none place-items-center rounded-[7px] bg-surface text-text-faint transition hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden />
-            </button>
-          )}
         </div>
         {(p.warnings ?? []).length > 0 && !warnDismissed && (
           <div role="status" className="mx-2.5 mb-2 flex items-center gap-2 rounded-[7px] bg-danger/[0.08] px-2.5 py-2 text-[12px] ring-1 ring-danger/25">

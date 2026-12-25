@@ -53,6 +53,14 @@ export function errorData(err: unknown): CoreErrorData | undefined {
 
 type RequestHandler = (params: unknown) => Promise<unknown>;
 
+/**
+ * How long the core gets to shut down before it is killed, which would strand
+ * its games. More than its own limits together (App.shutdown): cloud syncs
+ * 3 s, games 6 s to quit plus 2 s once killed, friends 3 s per store, an open
+ * store client 6 s, plugins 2 s.
+ */
+const CLOSE_GRACE_MS = 30_000;
+
 /** The Go core as a child process, spoken to in JSON-RPC 2.0, one object per line (internal/corerpc). */
 export class Core {
   private child: ChildProcessByStdio<Writable, Readable, Readable>;
@@ -62,8 +70,6 @@ export class Core {
   private closing = false;
   private started = false;
 
-  /** Methods the core serves, from initialize. */
-  methods = new Set<string>();
   info: CoreInfo = { artURL: '', artToken: '' };
 
   /** Events the core emits: {name, data}. */
@@ -109,8 +115,7 @@ export class Core {
 
   /** The version handshake; the core starts the App while answering. */
   async initialize(): Promise<void> {
-    const hello = (await this.call('initialize', [{ protocol: PROTOCOL }])) as { protocol: string; methods: string[]; info?: Partial<CoreInfo> };
-    this.methods = new Set(hello.methods);
+    const hello = (await this.call('initialize', [{ protocol: PROTOCOL }])) as { protocol: string; info?: Partial<CoreInfo> };
     this.info = { artURL: hello.info?.artURL ?? '', artToken: hello.info?.artToken ?? '' };
     this.started = true;
   }
@@ -128,7 +133,7 @@ export class Core {
    * Ends the stream, which makes the core shut the App down (stop games it
    * started, plugins, a final cloud sync), and waits for it to exit.
    */
-  async close(graceMs = 15000): Promise<void> {
+  async close(graceMs = CLOSE_GRACE_MS): Promise<void> {
     this.closing = true;
     this.child.stdin.end();
     const timer = setTimeout(() => this.child.kill('SIGKILL'), graceMs);

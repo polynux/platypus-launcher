@@ -3,8 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render as rtlRender, screen } from '@testing-library/react';
 import i18n from '../../lib/i18n';
 import { Dashboard } from '../Dashboard';
-import { ActivityFeed, ActivityPanel } from '../ActivityFeed';
-import { MigrationNotice } from '../MigrationNotice';
+import { ActivityPanel } from '../ActivityFeed';
 import { TooltipProvider } from '../ds/tooltip';
 import type { ActivityEvent, Game } from '../../types';
 
@@ -52,20 +51,5 @@ describe('dashboard and activity live language switching', () => {
 
     await i18n.changeLanguage('en');
     expect(screen.getByText('download')).toBeTruthy();
-  });
-
-  it('translates the migration notice', async () => {
-    const notice = { moved: true, copied: false, set_aside: ['echo'], warnings: [] };
-    render(<MigrationNotice notice={notice as never} onOpenPlugins={() => {}} onDismiss={() => {}} />);
-    expect(screen.getByRole('status', { name: /hydra to platypus/i })).toBeTruthy();
-    expect(screen.getByText(/moved from the old hydra folder/i)).toBeTruthy();
-
-    await i18n.changeLanguage('fr');
-    expect(screen.getByRole('status', { name: /hydra vers platypus/i })).toBeTruthy();
-    expect(screen.getByText(/déplacées de l'ancien dossier hydra/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Ignorer' })).toBeTruthy();
-
-    await i18n.changeLanguage('en');
-    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
   });
 });

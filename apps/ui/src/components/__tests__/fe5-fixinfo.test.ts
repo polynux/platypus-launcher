@@ -41,3 +41,20 @@ describe('FE-5 fix_info survives rescan', () => {
     expect(merged[0].fix_info).toEqual(newFix);
   });
 });
+
+describe('saved settings win over the copy on screen', () => {
+  const settings = (o: Partial<Game['settings']>) => o as Game['settings'];
+
+  it('takes what the core saved since the last read', () => {
+    const prev = [game({ settings: settings({ runner_id: 'ge', wine_prefix: '' }) })];
+    const next = [game({ settings: settings({ runner_id: 'auto', wine_prefix: '' }) })];
+    const merged = mergeRescannedGames(prev, next, { g1: settings({ runner_id: 'ge', wine_prefix: '/old/g1' }) });
+    expect(merged[0].settings).toEqual({ runner_id: 'ge', wine_prefix: '/old/g1' });
+  });
+
+  it('keeps the copy on screen when the core has none', () => {
+    const prev = [game({ settings: settings({ use_mangohud: true }) })];
+    const merged = mergeRescannedGames(prev, [game()], {});
+    expect(merged[0].settings).toEqual({ use_mangohud: true });
+  });
+});

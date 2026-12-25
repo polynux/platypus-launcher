@@ -42,7 +42,6 @@
 //	ECHO_NO_PROTOCOL   set: initialize leaves `protocol` out, like a plugin from before negotiation
 //	ECHO_PROTOCOL      protocol version initialize answers whatever was negotiated (a protocol violation)
 //	ECHO_FUTURE        set: initialize carries a field, and echo sends a notification, that only a newer Platypus knows
-//	ECHO_VERSIONS_OFF  parts of versions.list to leave out: channels, builds, manual, links (see versions.go)
 //	ECHO_FAMILY_IN_USE borrowed game ids that are in use: launching them answers -32002 (see family.go)
 //	ECHO_FAMILY_WARN   seconds: launching a borrowed game also raises family.warning with that count
 //	ECHO_COPY_IN_USE   member ids whose copy of a shared game is in use (launching it answers -32002)
@@ -55,14 +54,12 @@
 //	ECHO_TERMS_BUMP   set: the licence term of "licensed" has its next version (terms.go)
 //	ECHO_TERMS_AUTH   set: game.details answers -32001 when asked for terms (a store that isn't logged in)
 //	ECHO_TERMS_ASKED_ONLY set: game.details lists terms only when asked with terms:true (a store that keeps them out of the game page)
-//	ECHO_LIBRARY_DELAY_MS  milliseconds library.list waits before it answers (a slow store)
 //	ECHO_AUTH_STATUS_DELAY_MS milliseconds auth.status waits before it answers (a slow login check)
 //	ECHO_INSTALLER_SLEEP seconds the fake client installer waits before installing (a cancel window for client.setup tests)
 //	ECHO_SETUP_CONFIRM text making client.setup ask for download confirmation (protocol 1.20)
 //	ECHO_CLIENT_RUN set: game.install/game.update/game.uninstall answer a clientRun command (protocol 1.23) for the core to run in the client prefix, and echo ends the job itself as if it watched the client. Answers regardless of the negotiated protocol, so a 1.20 core run proves the rejection.
 //	ECHO_CLIENT_RUN_SLEEP seconds the client-run stand-in waits before exiting (a cancel window for clientRun tests)
 //	ECHO_CLIENT_RUN_OWNS set: the answer sets clientOwnsLocation (the client owns installs)
-//	ECHO_CLIENT_RUN_SIZE bytes: the answer's size for the free-space check (default 0, skipped)
 //	ECHO_CLIENT_RUN_DONE_MS milliseconds before echo ends the clientRun job itself (default 200)
 //	ECHO_CLIENT_RUN_HOLD set: echo never ends the clientRun job (a hold for cancel/launch tests)
 //	ECHO_OPEN_BUSY     client.openSpec answers -32002: the client can't open right now
@@ -79,14 +76,13 @@
 // game.relocated, which echo accepts.
 //
 // `config` takes {off, extra, features, gameFeatures, unavailable, missing,
-// initOmit, versionsOff, damage, familyInUse, familyWarn, copyInUse,
+// initOmit, damage, familyInUse, familyWarn, copyInUse,
 // copyUnavailable, settingsRefuse, settingsDelayMs} (absent keys are left alone) and answers what settings.apply
 // last received (settings.go), so tests can read the values back. `calls`
 // returns how many times each method was received, so tests can tell a cached
 // -32601 from a retry. `bridgeSeen` returns the client.bridge* and
 // job.termsAccepted notifications the core sent (protocol 1.26), in order,
-// as {method, params}. The methods of
-// capabilities that core doesn't use yet answer canned data.
+// as {method, params}.
 package main
 
 import (
@@ -201,7 +197,6 @@ type knobs struct {
 	Unavailable  []string                   `json:"unavailable"`
 	Missing      []string                   `json:"missing"`
 	InitOmit     bool                       `json:"initOmit"`
-	VersionsOff  []string                   `json:"versionsOff"`
 	// FamilyInUse are borrowed game ids in use; FamilyWarn is the seconds a
 	// family.warning counts down from when a borrowed game launches (0: none).
 	FamilyInUse []string `json:"familyInUse"`
@@ -250,7 +245,7 @@ func csv(name string) []string {
 
 func loadKnobs() {
 	kn = knobs{Off: csv("ECHO_OFF"), Extra: csv("ECHO_EXTRA"), Unavailable: csv("ECHO_UNAVAILABLE"),
-		Missing: csv("ECHO_MISSING"), InitOmit: os.Getenv("ECHO_INIT_OMIT") != "", VersionsOff: csv("ECHO_VERSIONS_OFF"),
+		Missing: csv("ECHO_MISSING"), InitOmit: os.Getenv("ECHO_INIT_OMIT") != "",
 		FamilyInUse: csv("ECHO_FAMILY_IN_USE"), CopyInUse: csv("ECHO_COPY_IN_USE"), CopyUnavailable: csv("ECHO_COPY_UNAVAILABLE"),
 		TermsBump: os.Getenv("ECHO_TERMS_BUMP") != "", TermsAuth: os.Getenv("ECHO_TERMS_AUTH") != "", TermsAskedOnly: os.Getenv("ECHO_TERMS_ASKED_ONLY") != ""}
 	kn.FamilyWarn, _ = strconv.Atoi(os.Getenv("ECHO_FAMILY_WARN"))
@@ -280,7 +275,6 @@ func configure(raw json.RawMessage) {
 	set("unavailable", &kn.Unavailable)
 	set("missing", &kn.Missing)
 	set("initOmit", &kn.InitOmit)
-	set("versionsOff", &kn.VersionsOff)
 	set("familyInUse", &kn.FamilyInUse)
 	set("familyWarn", &kn.FamilyWarn)
 	set("copyInUse", &kn.CopyInUse)
@@ -353,7 +347,7 @@ func versionLess(a, b string) bool {
 func initializeResult(p params) (map[string]any, error) {
 	knobMu.Lock()
 	defer knobMu.Unlock()
-	res := map[string]any{"name": "Echo (test plugin)", "version": "0.5.0", "api": 1, "missing": []any{}}
+	res := map[string]any{"name": "Echo (test plugin)", "version": ownManifest().Version, "api": 1, "missing": []any{}}
 	loc := strings.TrimSpace(p.Locale)
 	if loc == "" {
 		loc = "en"
@@ -842,9 +836,11 @@ func dispatch(method string, raw json.RawMessage) (any, error) {
 		return settingsSchema(), nil
 	case "settings.apply":
 		return settingsApply(p)
-	}
-	if res, err, ok := capabilityStub(method, p); ok {
-		return res, err
+	case "compat.lookup":
+		if len(p.Games) == 0 {
+			return nil, &rpcError{Code: -32602, Message: "invalid params: games is required"}
+		}
+		return map[string]any{"facts": []any{}}, nil
 	}
 	return nil, &rpcError{Code: -32601, Message: "method not found: " + method}
 }
@@ -887,9 +883,6 @@ func authStatus() map[string]any {
 }
 
 func library() (any, error) {
-	if ms, err := strconv.Atoi(os.Getenv("ECHO_LIBRARY_DELAY_MS")); err == nil && ms > 0 {
-		time.Sleep(time.Duration(ms) * time.Millisecond) // a slow store
-	}
 	stMu.Lock()
 	defer stMu.Unlock()
 	if !st.LoggedIn {
@@ -1130,9 +1123,6 @@ func startClientRun(p params, stop chan struct{}) (any, error) {
 	out := map[string]any{"clientRun": withIsolation(map[string]any{"exe": exe, "args": []string{p.ID}})}
 	if os.Getenv("ECHO_CLIENT_RUN_OWNS") != "" {
 		out["clientOwnsLocation"] = true
-	}
-	if size, err := strconv.Atoi(os.Getenv("ECHO_CLIENT_RUN_SIZE")); err == nil && size > 0 {
-		out["size"] = int64(size)
 	}
 	if os.Getenv("ECHO_CLIENT_RUN_HOLD") != "" {
 		return out, nil

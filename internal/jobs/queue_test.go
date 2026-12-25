@@ -68,6 +68,25 @@ func (f *fakeBackend) waitStarts(n int, d time.Duration) {
 	}
 }
 
+// waitStarted blocks until the job runs and the queue is done starting it.
+// Running shows a moment before that, and a job stopped in between is never
+// started.
+func waitStarted(t *testing.T, q *Queue, id string) types.Job {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		q.mu.Lock()
+		j := q.find(id)
+		if j != nil && j.State == StateRunning && q.stopStart == nil {
+			got := *j
+			q.mu.Unlock()
+			return got
+		}
+		q.mu.Unlock()
+	}
+	t.Fatalf("job %s never started: %+v", id, q.List())
+	return types.Job{}
+}
+
 func newQueue(t *testing.T, b Backend) (*Queue, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "jobs.json")
@@ -168,25 +187,17 @@ func TestCrashRestartsJob(t *testing.T) {
 	b := &fakeBackend{}
 	q, _ := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	for i := 1; i < maxAttempts; i++ {
 		q.PluginExited("echo", errors.New("signal: killed"))
-		got := waitState(t, q, j.ID, StateRunning)
-		if got.Attempts != i+1 {
+		if got := waitStarted(t, q, j.ID); got.Attempts != i+1 {
 			t.Fatalf("attempt %d: %+v", i+1, got)
 		}
-		// Running is set before b.Start fires; don't crash the plugin
-		// again while that start call is still pending.
-		b.waitStarts(i+1, 3*time.Second)
 	}
 	q.PluginExited("echo", errors.New("signal: killed"))
 	if got := waitState(t, q, j.ID, StateFailed); !strings.Contains(got.Error, "crashed") {
 		t.Fatalf("give up: %+v", got)
 	}
-	// The running state is set before b.Start is called, so the final
-	// attempt's start call can still be in flight when the failed state is
-	// observed; the pending start must still be counted.
-	b.waitStarts(maxAttempts, 3*time.Second)
 	if b.starts() != maxAttempts {
 		t.Fatalf("starts = %d", b.starts())
 	}
@@ -196,7 +207,7 @@ func TestCancelAndRetry(t *testing.T) {
 	b := &fakeBackend{}
 	q, _ := newQueue(t, b)
 	j, _ := q.Add(KindInstall, "echo", "g", "g", "G", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, j.ID, StateRunning)
+	waitStarted(t, q, j.ID)
 	if err := q.Cancel(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}

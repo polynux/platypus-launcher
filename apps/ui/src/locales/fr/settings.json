@@ -117,11 +117,11 @@
  },
  "tray": {
   "heading": "Réduire dans la zone de notification",
-  "description": "Pendant qu'un jeu tourne, cacher la fenêtre Platypus dans une icône de la zone de notification au lieu de la laisser ouverte. Elle revient quand le jeu se termine, ou depuis le menu de l'icône (afficher, arrêter le jeu, quitter). Là où le bureau n'a pas de zone de notification, la fenêtre se réduit simplement, pour ne jamais rester hors d'atteinte.",
+  "description": "Pendant qu'un jeu tourne, cacher la fenêtre Platypus dans une icône de la zone de notification au lieu de la laisser ouverte. Elle revient quand le jeu se termine, ou depuis le menu de l'icône (afficher, arrêter le jeu, quitter). Là où le bureau n'a pas de zone de notification, la fenêtre se réduit simplement, pour ne jamais rester hors d'atteinte. Fermer la fenêtre pendant un jeu fait toujours cela, même si ce réglage est désactivé.",
   "label": "Réduire dans la zone de notification pendant un jeu",
   "on": "Platypus se cachera dans la zone de notification pendant un jeu",
   "off": "Platypus reste ouvert pendant un jeu",
-  "atlasDescription": "Fermer la fenêtre laisse les téléchargements et les discussions actifs."
+  "atlasDescription": "Fermer la fenêtre pendant un jeu la cache toujours. Sans jeu en cours, la fermer quitte Platypus."
  },
  "theme": {
   "heading": "Thème",
@@ -173,7 +173,7 @@
   "modeHint": {
    "destructive": "Sauvegarde avant suppression ou désinstallation.",
    "all": "Sauvegarde aussi à la fin de chaque session.",
-   "off": "Jamais de sauvegarde automatique."
+   "off": "Sauvegarde seulement les jeux réglés sur « toujours sauvegarder »."
   },
   "afterSessionLabel": "Sauvegarder après chaque session",
   "atlasAutoLabel": "Sauvegarder automatiquement les parties",

@@ -1,5 +1,5 @@
 // The embedded store view's policy (issue #17): what the launcher embeds,
-// where it may go, and what the address strip shows. Everything here is pure
+// and where it may go. Everything here is pure
 // (no Electron imports) so node:test covers it; the manager (storeview.ts)
 // applies it to real WebContentsViews.
 //
@@ -9,8 +9,7 @@
 // navigation (links, redirects, popups, form posts) stays inside those
 // domains: the host must equal or be a subdomain of a declared domain. An
 // attempt to leave them never loads; the toolbar offers to open it in the
-// user's browser instead (never auto-opened). The address strip's outside
-// tint is only a fallback for a page that somehow committed outside.
+// user's browser instead (never auto-opened).
 // Anything that isn't http(s) never loads: popups of it are refused,
 // top-level attempts are ignored, downloads are cancelled.
 
@@ -59,14 +58,6 @@ export function storePartition(pluginId: string): string {
 /** Whether a plugin id is shaped like a plugin id (the open call checks it is also known and enabled). */
 export function validPluginId(raw: unknown): boolean {
   return typeof raw === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(raw);
-}
-
-function hostOf(raw: string): string {
-  try {
-    return new URL(raw).hostname.toLowerCase();
-  } catch {
-    return '';
-  }
 }
 
 /** Whether host belongs to domains: an exact match or a subdomain of one. */
@@ -189,18 +180,4 @@ export function popupURL(rawURL: string, domains: string[] = []): string {
 export function shouldCloseView(current: string | null, closingId: unknown): boolean {
   if (closingId === undefined || closingId === null) return current !== null;
   return typeof closingId === 'string' && closingId !== '' && current === closingId;
-}
-
-/** What the address strip shows for an address: its host, and whether it left the store's domains. */
-export function stripState(
-  rawURL: string,
-  domains: string[],
-): { host: string; outside: boolean } {
-  let host = '';
-  try {
-    host = new URL(rawURL).hostname.toLowerCase();
-  } catch {
-    host = '';
-  }
-  return { host, outside: host !== '' && !insideDomains(host, domains) };
 }

@@ -11,8 +11,6 @@ apps/ui/.vite/
 apps/desktop/node_modules/
 apps/desktop/.build/
 apps/desktop/dist/
-tools/design-lab/node_modules/
-tools/design-lab/dist/
 
 # Go artifacts
 *.exe

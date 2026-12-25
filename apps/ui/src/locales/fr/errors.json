@@ -126,7 +126,6 @@
     }
   },
   "move": {
-    "canceled": "Le déplacement a été annulé avant de commencer.",
     "chooseFolder": "Choisissez un dossier où déplacer « {{title}} ».",
     "exists": "« {{path}} » existe déjà ; choisissez un autre dossier.",
     "insideGame": "« {{path}} » est à l'intérieur du dossier du jeu.",
@@ -340,7 +339,10 @@
     "cloudBusy": "La synchronisation cloud est occupée pour {{title}} ; sauvegardez quand elle aura fini.",
     "clientRunning": "Fermez {{client}} d’abord : il est ouvert et écrirait les mêmes sauvegardes.",
     "queued": "{{title}} a déjà une sauvegarde en file d’attente.",
-    "unknown": "Version de sauvegarde inconnue."
+    "unknown": "Version de sauvegarde inconnue.",
+    "nothingRestored": "Rien n’a été restauré : les fichiers de cette sauvegarde sont hors des dossiers de sauvegarde actuels du jeu. Ajoutez leur dossier dans Emplacements de sauvegarde, puis réessayez.",
+    "onlySkipped": "Rien n’a été sauvegardé : le seul fichier de sauvegarde trouvé est un lien ou est illisible.",
+    "allSkipped": "Rien n’a été sauvegardé : les {{count}} fichiers de sauvegarde trouvés sont des liens ou sont illisibles."
   },
   "workshop": {
     "unsupported": "{{name}} ne propose pas d'éléments d'atelier."

@@ -33,7 +33,7 @@ func TestClosedSessionCountsMinutesAndLastPlayed(t *testing.T) {
 	if got := l.LastPlayed("g"); got != 1125 {
 		t.Fatalf("last played = %d, want 1125", got)
 	}
-	if got := l.Recent("g", 5); len(got) != 1 || got[0].Seconds != 125 {
+	if got := l.data.Games["g"].Recent; len(got) != 1 || got[0].Seconds != 125 {
 		t.Fatalf("recent = %+v, want one 125 s session", got)
 	}
 }
@@ -51,14 +51,14 @@ func TestShortSessionIsIgnoredForTotalsButKeepsLastPlayed(t *testing.T) {
 	if got := l.LastPlayed("g"); got != 2005 {
 		t.Fatalf("last played = %d, want 2005", got)
 	}
-	if got := l.Recent("g", 5); len(got) != 0 {
+	if got := l.data.Games["g"].Recent; len(got) != 0 {
 		t.Fatalf("a short session was kept: %+v", got)
 	}
 
 	// Exactly the minimum counts.
 	l.StartAt("g", at(3000))
 	l.FinishAt("g", at(3000+MinSessionSec))
-	if got := l.TotalSec("g"); got != MinSessionSec {
+	if got := l.data.Games["g"].TotalSec; got != MinSessionSec {
 		t.Fatalf("total = %d s, want %d", got, MinSessionSec)
 	}
 }
@@ -96,7 +96,7 @@ func TestHeartbeatRecoveryAfterASimulatedCrash(t *testing.T) {
 	}
 	// The session closes at the last heartbeat: 120 s, not the 180 s the
 	// clock would say if it ran on.
-	if got := crashed.TotalSec("g"); got != 120 {
+	if got := crashed.data.Games["g"].TotalSec; got != 120 {
 		t.Fatalf("total = %d s, want 120", got)
 	}
 	if got := crashed.Minutes("g"); got != 2 {
@@ -117,7 +117,7 @@ func TestHeartbeatRecoveryAfterASimulatedCrash(t *testing.T) {
 	if got := again.Recovered(); got != 0 {
 		t.Fatalf("recovered %d sessions, want 0", got)
 	}
-	if got := again.TotalSec("g"); got != 120 {
+	if got := again.data.Games["g"].TotalSec; got != 120 {
 		t.Fatalf("total = %d s, want 120", got)
 	}
 }
@@ -138,7 +138,7 @@ func TestDanglingShortSessionKeepsLastPlayedOnly(t *testing.T) {
 	if got := again.Recovered(); got != 1 {
 		t.Fatalf("recovered %d, want 1", got)
 	}
-	if got := again.TotalSec("g"); got != 0 {
+	if got := again.data.Games["g"].TotalSec; got != 0 {
 		t.Fatalf("total = %d s, want 0", got)
 	}
 	if got := again.LastPlayed("g"); got != 5000 {
@@ -154,10 +154,10 @@ func TestRecentSessionsAreBoundedButTotalsKeepEverything(t *testing.T) {
 		l.StartAt("g", at(base+int64(i*1000)))
 		l.FinishAt("g", at(base+int64(i*1000+60)))
 	}
-	if got := l.TotalSec("g"); got != 600 {
+	if got := l.data.Games["g"].TotalSec; got != 600 {
 		t.Fatalf("total = %d s, want 600", got)
 	}
-	got := l.Recent("g", 100)
+	got := l.data.Games["g"].Recent
 	if len(got) != 3 {
 		t.Fatalf("kept %d sessions, want 3", len(got))
 	}
@@ -169,10 +169,10 @@ func TestRecentSessionsAreBoundedButTotalsKeepEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := again.TotalSec("g"); got != 600 {
+	if got := again.data.Games["g"].TotalSec; got != 600 {
 		t.Fatalf("reloaded total = %d s, want 600", got)
 	}
-	if got := len(again.Recent("g", 100)); got != 3 {
+	if got := len(again.data.Games["g"].Recent); got != 3 {
 		t.Fatalf("reloaded %d sessions, want 3", got)
 	}
 }
@@ -227,7 +227,7 @@ func TestCorruptFileIsMovedAsideNotOverwritten(t *testing.T) {
 	if _, ok := l.FinishAt("g", at(1005)); !ok {
 		t.Fatal("the fresh log recorded nothing")
 	}
-	if got := l.TotalSec("g"); got != 0 {
+	if got := l.data.Games["g"].TotalSec; got != 0 {
 		t.Fatalf("a 5 s session counted %d s", got)
 	}
 	moved, _ := filepath.Glob(path + ".bad-*")

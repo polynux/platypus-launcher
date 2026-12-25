@@ -45,12 +45,10 @@ import time
 
 # EMsg values (steam/enums_clientserver.proto).
 EMSG_MULTI = 1
-EMSG_SERVICE_METHOD_RESPONSE = 147
 EMSG_SERVICE_METHOD_CALL_FROM_CLIENT = 151
 EMSG_CLIENT_HEARTBEAT = 703
 EMSG_CLIENT_LOGOFF = 706
 EMSG_CLIENT_LOGON_RESPONSE = 751
-EMSG_CLIENT_LOGGED_OFF = 757
 EMSG_CLIENT_LOGON = 5514
 EMSG_CLIENT_HELLO = 9805
 # UCM (steam/enums_clientserver.proto): the user's subscribed published files,
@@ -357,7 +355,6 @@ class CMSession:
         self.refresh_token = refresh_token
         self.sessionid = 0
         self.jobid = secrets.randbelow(1 << 30) + 1
-        self.last_heartbeat = 0
         self._connect()
 
     def _connect(self):
@@ -517,7 +514,6 @@ class CMSession:
                         "hcontent": item.get(4, [0])[0],
                         "size": item.get(5, [0])[0],
                         "updated": item.get(6, [0])[0],
-                        "depot_content": bool(item.get(7, [0])[0]),
                     })
                 return out, msg.get(3, [len(out)])[0]
             self._side_message(emsg)
@@ -543,8 +539,6 @@ class CMSession:
                     children.append(str(cm[1][0]))
             out.append({
                 "id": str(d.get(2, [0])[0]),
-                "result": d.get(1, [2])[0],
-                "consumer_appid": d.get(5, [0])[0],
                 "filename": d.get(7, [b""])[0].decode(errors="replace"),
                 "size": d.get(8, [0])[0],
                 "file_url": d.get(10, [b""])[0].decode(errors="replace"),
@@ -569,7 +563,7 @@ class CMSession:
             pass
 
 
-def exchange(refresh_token, timeout=30):
+def exchange(refresh_token):
     """The refresh token -> access token, via an authenticated CM session.
     Returns the access token string (a JWT whose payload carries exp).
     Raises CMError; `auth` is set only when Steam says the token itself is

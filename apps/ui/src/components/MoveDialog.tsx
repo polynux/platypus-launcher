@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import type { Game, Job, MoveCheck } from '../types';

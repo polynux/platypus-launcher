@@ -7,7 +7,6 @@ import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { render as rtlRender, cleanup, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import '../../lib/i18n';
-import i18n from '../../lib/i18n';
 import { TooltipProvider } from '../ds/tooltip';
 import type { DiskUsage, Game, Job, ProtonVersion } from '../../types';
 import fs from 'node:fs';
@@ -78,7 +77,6 @@ const mkGame = (id: string, o: Partial<Game> = {}): Game =>
 const mkJob = (o: Partial<Job> = {}): Job =>
   ({ id: 'j', game_id: 'g', title: 'Game', kind: 'install', state: 'failed', percent: 0, bytes: 0, total: 0, speed: 0, phase: '', updated_at: 1, attempts: 1, ...o }) as unknown as Job;
 
-const tEn = (key: string, opts?: Record<string, unknown>): string => i18n.t(key, opts as never) as unknown as string;
 
 beforeEach(() => {
   vi.useRealTimers();
@@ -128,7 +126,7 @@ describe('F4: developer text stays behind title/Details', () => {
 
   it('a coded failure is said in full, even when it quotes developer text', () => {
     const job = localizedJob(mkJob({ error: 'size check: unknown game "x"', error_code: 'jobs.sizeCheck', error_params: { error: 'unknown game "x"' } }));
-    render(<AtlasDownloads jobs={[job]} games={[mkGame('g')]} onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />);
+    render(<AtlasDownloads jobs={[job]} games={[mkGame('g')]} onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />);
     expect(screen.getByText('Failed: The size couldn\'t be checked: unknown game "x"')).toBeInTheDocument();
   });
 
@@ -137,7 +135,7 @@ describe('F4: developer text stays behind title/Details', () => {
       <AtlasDownloads
         jobs={[mkJob({ id: 'c', game_id: 'sub', kind: 'install', state: 'failed', error: '' })]}
         games={[mkGame('sub', { title: 'Subnautica' })]}
-        onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+        onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
     );
     expect(screen.getByText('Failed')).toBeInTheDocument();
     expect(screen.queryByText('Failed: failed')).toBeNull();
@@ -253,7 +251,7 @@ describe('F14: queue thumbnails use the compact monogram', () => {
       <AtlasDownloads
         jobs={[mkJob({ id: 'q', game_id: 'slow', kind: 'install', state: 'queued', percent: -1, title: 'Echo Slow' })]}
         games={[game]}
-        onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+        onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
     );
     const thumb = screen.getByRole('button', { name: 'Echo Slow' });
     expect(thumb.textContent).toBe('E');

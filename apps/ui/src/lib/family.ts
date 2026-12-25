@@ -37,40 +37,6 @@ export function pickableCopies(game: Pick<Game, 'shared_by' | 'copies'>): GameCo
   return game.shared_by ? game.copies ?? [] : [];
 }
 
-/** What keeps a copy from being picked or played, for its label: '' when it is
- *  ready. An unavailable copy can't be picked at all. */
-export function copyStatus(copy: Pick<GameCopy, 'available' | 'in_use'>): string {
-  if (!copy.available) return 'unavailable';
-  return copy.in_use ? 'in use' : '';
-}
-
-/** The add-ons a copy has, as the picker names them. */
-export function dlcLabel(copy: Pick<GameCopy, 'dlc'>): string {
-  const names = (copy.dlc ?? []).map((d) => d.name);
-  return names.length > 0 ? names.join(', ') : 'no add-ons';
-}
-
-/** One line about a copy against the baseline copy, for the picker: what it
- *  has more or fewer of, soundtracks apart ("…has 3 more DLC and 1 more
- *  soundtrack than Ana's."), or that it has the same add-ons. */
-export function copyDiffSummary(copy: string, baseline: string, diff: CopyDiff): string {
-  const parts = [
-    phrase(diff.only_here, diff.only_baseline, 'DLC'),
-    phrase(diff.soundtracks_only_here, diff.soundtracks_only_baseline, 'soundtrack'),
-  ].filter(Boolean);
-  if (parts.length === 0) return `${copy}'s copy has the same add-ons as ${baseline}'s.`;
-  return `${copy}'s copy has ${parts.join(' and ')} than ${baseline}'s.`;
-}
-
-/** "3 more", "2 fewer", "1 more and 2 fewer", or '' when neither side has any. */
-function phrase(more: number, fewer: number, noun: 'DLC' | 'soundtrack'): string {
-  const word = noun === 'DLC' ? 'DLC' : more + fewer === 1 ? 'soundtrack' : 'soundtracks';
-  if (more > 0 && fewer > 0) return `${more} more and ${fewer} fewer ${word}`;
-  if (more > 0) return `${more} more ${word}`;
-  if (fewer > 0) return `${fewer} fewer ${word}`;
-  return '';
-}
-
 /** The copy's diff against the baseline, by owner id (undefined for the baseline). */
 export function diffFor(compare: CopyComparison | null | undefined, ownerID: string): CopyDiff | undefined {
   return compare?.diffs.find((d) => d.owner_id === ownerID);

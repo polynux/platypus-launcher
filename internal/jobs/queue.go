@@ -165,6 +165,10 @@ type Queue struct {
 	// created holds, by job id, the topmost folder prepare created for a
 	// running install (see DropEmptyFolder).
 	created map[string]string
+	// stopStart ends the context of the pass that is starting job starting,
+	// from its size check to the backend's answer.
+	starting  string
+	stopStart context.CancelFunc
 	// updateWindow holds queued updates until it opens (issue #207);
 	// windowTimer is the single wake-up scheduled for the next opening.
 	updateWindow settings.UpdateWindow
@@ -348,16 +352,40 @@ func (q *Queue) next(ctx context.Context) {
 	}
 	job.UpdatedAt = time.Now().UnixMilli()
 	snapshot := *job
+	passCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	q.starting, q.stopStart = snapshot.ID, stop
 	q.changed(true)
 	q.mu.Unlock()
 
-	if err := q.prepare(ctx, snapshot); err != nil {
+	if err := q.prepare(passCtx, snapshot); err != nil {
 		q.fail(snapshot.ID, err)
 		return
 	}
-	startCtx, cancel := context.WithTimeout(ctx, startTimeoutFor(snapshot.Kind))
+	// Only this loop sets a job running, so a job that isn't running anymore
+	// was canceled, paused or ended meanwhile (and maybe queued again).
+	q.mu.Lock()
+	j := q.find(snapshot.ID)
+	running := j != nil && j.State == StateRunning
+	q.mu.Unlock()
+	if !running {
+		q.signal()
+		return
+	}
+	startCtx, cancel := context.WithTimeout(passCtx, startTimeoutFor(snapshot.Kind))
 	defer cancel()
-	if err := q.b.Start(startCtx, snapshot); err != nil {
+	err := q.b.Start(startCtx, snapshot)
+	q.mu.Lock()
+	q.starting, q.stopStart = "", nil
+	q.mu.Unlock()
+	if passCtx.Err() != nil && ctx.Err() == nil {
+		// Canceled or paused while starting: the backend may have been told
+		// to stop before it knew the job.
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_ = q.b.Cancel(cctx, snapshot)
+	}
+	if err != nil {
 		if errors.Is(err, plugins.ErrExited) {
 			q.PluginExited(snapshot.Source, err)
 			return
@@ -721,15 +749,27 @@ func (q *Queue) Holding(gameID string, kinds ...string) (types.Job, bool) {
 	return types.Job{}, false
 }
 
-// FinishMove marks a move done once the game is at its destination. A cancel
-// or pause that came after the game was placed can't undo that, so the job
-// ends done whatever state it was left in.
-func (q *Queue) FinishMove(id string) {
+// FinishPlaced marks a move done once the game is at its destination, or a
+// restore once its files are written. A cancel or pause that came after that
+// can't undo it, so the job ends done whatever state it was left in.
+func (q *Queue) FinishPlaced(id string) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	j := q.find(id)
-	if j == nil || j.Kind != KindMove {
+	if j == nil || j.Kind != KindMove && j.Kind != KindRestore {
+		q.mu.Unlock()
 		return
+	}
+	if finished := q.onFinished; finished != nil && j.Kind == KindMove {
+		// Before the job reads as done, like Notify's job.done.
+		job := *j
+		end(&job, StateDone, "")
+		q.mu.Unlock()
+		finished(job)
+		q.mu.Lock()
+		if j = q.find(id); j == nil {
+			q.mu.Unlock()
+			return
+		}
 	}
 	j.State, j.Error, j.Speed, j.Phase = StateDone, "", 0, ""
 	j.CanceledAt, j.CleanedAt = 0, 0
@@ -738,8 +778,13 @@ func (q *Queue) FinishMove(id string) {
 		j.Bytes = j.Total
 	}
 	j.UpdatedAt = q.now().UnixMilli()
+	ended, onEnded := *j, q.onEnded
 	q.trim()
 	q.changed(true)
+	q.mu.Unlock()
+	if onEnded != nil {
+		onEnded(ended)
+	}
 	q.signal()
 }
 
@@ -762,6 +807,7 @@ func (q *Queue) Cancel(ctx context.Context, id string) error {
 	j.CanceledAt, j.CleanedAt, j.Leftover = q.now().UnixMilli(), 0, ""
 	j.UpdatedAt = j.CanceledAt
 	ended := *j
+	q.abortStart(id)
 	q.changed(true)
 	onEnded := q.onEnded
 	q.mu.Unlock()
@@ -778,6 +824,14 @@ func (q *Queue) Cancel(ctx context.Context, id string) error {
 	q.signal()
 	q.wakeCleanup() // threshold 0 deletes right away
 	return nil
+}
+
+// abortStart ends the pass that is still starting job id, if there is one.
+// Callers hold q.mu.
+func (q *Queue) abortStart(id string) {
+	if q.stopStart != nil && q.starting == id {
+		q.stopStart()
+	}
 }
 
 // Pause stops a queued or running job and keeps all its data. The plugin is
@@ -797,6 +851,7 @@ func (q *Queue) Pause(ctx context.Context, id string) error {
 	}
 	j.State, j.Phase, j.Speed = StatePaused, "", 0
 	j.UpdatedAt = q.now().UnixMilli()
+	q.abortStart(id)
 	q.changed(true)
 	q.mu.Unlock()
 	if state == StateRunning {

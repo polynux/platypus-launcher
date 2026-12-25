@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, waitFor, within } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -32,12 +31,12 @@ describe('FE-15 pause/resume/discard buttons and states', () => {
     const actions: Array<[string, string]> = [];
     const onAction = (action: 'cancel' | 'retry' | 'pause' | 'resume' | 'discard', id: string) => actions.push([action, id]);
     const { getByLabelText, getByText, rerender } = render(
-      <DownloadsView jobs={[job({ id: 'j1', state: 'running', percent: 42 })]} onAction={onAction} onClear={noop} onOpenGame={noop} />
+      <DownloadsView jobs={[job({ id: 'j1', state: 'running', percent: 42 })]} onAction={onAction} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />
     );
     fireEvent.click(getByLabelText('Pause Goose'));
     expect(actions).toEqual([['pause', 'j1']]);
 
-    rerender(<DownloadsView jobs={[job({ id: 'j1', state: 'paused', percent: 42 })]} onAction={onAction} onClear={noop} onOpenGame={noop} />);
+    rerender(<DownloadsView jobs={[job({ id: 'j1', state: 'paused', percent: 42 })]} onAction={onAction} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />);
     expect(getByText(/resume continues where it stopped/)).toBeTruthy();
     fireEvent.click(getByLabelText('Resume Goose'));
     expect(actions).toEqual([['pause', 'j1'], ['resume', 'j1']]);
@@ -49,6 +48,8 @@ describe('FE-15 pause/resume/discard buttons and states', () => {
       <DownloadsView
         jobs={[job({ id: 'run', state: 'running' }), job({ id: 'pa', state: 'paused' }), job({ id: 'done', state: 'done' })]}
         onAction={onAction}
+        onPauseAll={noop}
+        onResumeAll={noop}
         onClear={noop}
         onOpenGame={noop}
       />
@@ -65,14 +66,14 @@ describe('FE-15 pause/resume/discard buttons and states', () => {
     const actions: Array<[string, string]> = [];
     const onAction = (action: 'cancel' | 'retry' | 'pause' | 'resume' | 'discard', id: string) => actions.push([action, id]);
     const { getByLabelText, queryByLabelText, getByText, rerender } = render(
-      <DownloadsView jobs={[job({ id: 'c1', state: 'canceled', canceled_at: 1 })]} onAction={onAction} onClear={noop} onOpenGame={noop} />
+      <DownloadsView jobs={[job({ id: 'c1', state: 'canceled', canceled_at: 1 })]} onAction={onAction} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />
     );
     fireEvent.click(getByLabelText('Resume Goose'));
     fireEvent.click(getByLabelText('Discard downloaded data of Goose'));
     expect(actions).toEqual([['resume', 'c1'], ['discard', 'c1']]);
 
     // Once the leftovers are gone, neither action makes sense.
-    rerender(<DownloadsView jobs={[job({ id: 'c1', state: 'canceled', canceled_at: 1, cleaned_at: 2, leftover: 'no discard capability' })]} onAction={onAction} onClear={noop} onOpenGame={noop} />);
+    rerender(<DownloadsView jobs={[job({ id: 'c1', state: 'canceled', canceled_at: 1, cleaned_at: 2, leftover: 'no discard capability' })]} onAction={onAction} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />);
     expect(queryByLabelText('Discard downloaded data of Goose')).toBeNull();
     expect(queryByLabelText('Resume Goose')).toBeNull();
     expect(getByText('Retry')).toBeTruthy();
@@ -83,6 +84,8 @@ describe('FE-15 pause/resume/discard buttons and states', () => {
       <DownloadsView
         jobs={[job({ id: 'c2', state: 'canceled', cleaned_at: 3, leftover: 'may remain: partial install folder' })]}
         onAction={noop}
+        onPauseAll={noop}
+        onResumeAll={noop}
         onClear={noop}
         onOpenGame={noop}
       />

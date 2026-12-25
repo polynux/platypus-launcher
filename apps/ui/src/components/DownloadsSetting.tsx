@@ -3,7 +3,7 @@
 // updates with the daily window they wait for, plus the canceled-downloads
 // retention these rows sit with. The window only ever holds updates Platypus
 // starts by itself; anything the user starts runs right away.
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import type { LauncherSettings } from '../types';

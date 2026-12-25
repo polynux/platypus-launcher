@@ -11,7 +11,6 @@ import {
   popupURL,
   shouldCloseView,
   storePartition,
-  stripState,
   validPluginId,
   validStoreBounds,
   type StorePluginInfo,
@@ -128,16 +127,6 @@ test('a stale close never hides the newly shown view', () => {
   assert.ok(!shouldCloseView('echo', ''));
   assert.ok(shouldCloseView('echo', undefined));
   assert.ok(!shouldCloseView(null, undefined));
-});
-
-test('the strip names the host and flags outside domains', () => {
-  assert.deepEqual(stripState('https://store.steampowered.com/app/620/', steam.storefront_domains!), {
-    host: 'store.steampowered.com', outside: false,
-  });
-  assert.deepEqual(stripState('https://checkout.stripe.com/pay', steam.storefront_domains!), {
-    host: 'checkout.stripe.com', outside: true,
-  });
-  assert.deepEqual(stripState('nonsense', steam.storefront_domains!), { host: '', outside: false });
 });
 
 test('domain matching is exact or subdomain, loopback is loopback', () => {

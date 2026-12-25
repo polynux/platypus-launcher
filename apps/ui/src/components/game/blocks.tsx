@@ -116,13 +116,6 @@ export function GameInstallNote({ game, plugin, installing, installSize, job, ca
   const { t } = useTranslation('game');
   const active = job && (job.state === 'queued' || job.state === 'running');
   const showNote = !active && (game.note || installing);
-  const tabs = useVariant('game.structure') === 'tabs';
-  if (tabs) {
-    // Atlas (/21 has no row here): the note lives inline at the end of the
-    // action strip (muted 12.5px, folder links in the accent), never as a
-    // 41px row between the strip and the tabs. The strip owns it.
-    return null;
-  }
   if (!showNote && !refreshing) return null;
   if (showNote && !refreshing) {
     return (

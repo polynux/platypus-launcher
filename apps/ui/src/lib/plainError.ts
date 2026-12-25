@@ -22,6 +22,18 @@ export function hasDetails(raw: string | null | undefined, fallback: string): bo
   return text !== '' && plainError(text, fallback) !== text;
 }
 
+/** What a save backup or restore left out, from a job's `leftover` note
+ *  (internal/app/app_backups.go) as a translated sentence; null for any other
+ *  leftover. */
+export function saveSkippedNote(
+  leftover: string | null | undefined,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string | null {
+  const m = (leftover ?? '').match(/^the (backup|restore) left out (\d+) /);
+  if (!m) return null;
+  return t(m[1] === 'backup' ? 'downloads:atlas.backupLeftOut' : 'downloads:atlas.restoreLeftOut', { count: Number(m[2]) });
+}
+
 /** An error toast's title and optional raw description (audit F4, pure for
  *  tests): the message itself, or the fallback with the raw text behind it
  *  when it is developer text. Core errors come translated (codedText). */

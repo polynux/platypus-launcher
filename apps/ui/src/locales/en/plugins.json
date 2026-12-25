@@ -9,7 +9,6 @@
   "section": {
     "store": "store plugins",
     "data": "data plugins · no code, always on",
-    "builtIn": "built in",
     "builtInAtlas": "Built in"
   },
   "empty": {
@@ -25,8 +24,7 @@
     "invalid": "invalid",
     "needsNewer": "needs a newer Platypus",
     "tooOld": "too old for this Platypus",
-    "data": "data",
-    "builtIn": "built in"
+    "data": "data"
   },
   "card": {
     "running": "running",
@@ -135,11 +133,9 @@
     "title": "Uninstall {{name}}?",
     "detail": "Removes the plugin and its saved data (approval, settings, login). Installed games stay on disk and in the library as 'store missing'.",
     "removeGames": "Also remove its games from the library",
-    "confirm": "Uninstall",
-    "actionFailed": "Platypus couldn't uninstall {{name}}."
+    "confirm": "Uninstall"
   },
   "install": {
-    "actionFailed": "Platypus couldn't install that plugin.",
     "notAZip": "That file is not a plugin zip.",
     "replaceTitle": "Replace {{name}}?",
     "replaceDetail": "Version {{current}} is installed. Install {{new}} instead? The old folder is replaced, never merged.",

@@ -141,11 +141,6 @@ func dialWebsocket(ctx context.Context, rawURL string) (*websocket.Conn, error) 
 	return conn, nil
 }
 
-// machineIDForDial picks the machine id for a one-shot dial: stable
-// under PLATYPUS_PLUGIN_DATA when the plugin data dir is known, otherwise
-// a random one (the old behaviour).
-func machineIDForDial() []byte { return StableMachineID(os.Getenv("PLATYPUS_PLUGIN_DATA")) }
-
 func randInt() (uint64, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(1<<30))
 	if err != nil {
@@ -212,14 +207,18 @@ func (s *Session) logon(ctx context.Context, refreshToken string) error {
 		return &CMError{Msg: fmt.Sprintf("Steam CM connection dropped: %v", err)}
 	}
 	s.jobID++
+	// The machine id is stable when the plugin data dir is known, else random.
 	if err := s.write(EMsgClientLogon, header(s.steamID, 0, 0, ""),
-		logonBody(refreshToken, s.loginID, machineIDForDial())); err != nil {
+		logonBody(refreshToken, s.loginID, StableMachineID(os.Getenv("PLATYPUS_PLUGIN_DATA")))); err != nil {
 		return &CMError{Msg: fmt.Sprintf("Steam CM connection dropped: %v", err)}
 	}
 	deadline := time.Now().Add(30 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
 	for {
 		if time.Now().After(deadline) {
-			return &CMError{Msg: "Steam didn't answer the CM logon within 30 seconds"}
+			return &CMError{Msg: "Steam didn't answer the CM logon in time"}
 		}
 		emsg, hdr, body, err := s.readOne(deadline)
 		if err != nil {
@@ -422,7 +421,7 @@ func (s *Session) Call(service string, body []byte, timeout time.Duration) ([]by
 				}
 				return nil, &CMError{
 					Msg:     "Steam rejected the request with " + EResultName(eresult) + errMsg,
-					EResult: eresult, Auth: tokenRejected(eresult),
+					EResult: eresult, Auth: tokenRejected(eresult), Body: msgBody,
 				}
 			}
 			return msgBody, nil

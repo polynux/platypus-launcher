@@ -126,7 +126,6 @@
     }
   },
   "move": {
-    "canceled": "The move was canceled before it started.",
     "chooseFolder": "Choose a folder to move {{title}} into.",
     "exists": "{{path}} already exists; choose another folder.",
     "insideGame": "{{path}} is inside the game's folder.",
@@ -340,7 +339,10 @@
     "cloudBusy": "Cloud sync is busy for {{title}}; back up once it finishes.",
     "clientRunning": "Close {{client}} first: it is running and would write the same saves.",
     "queued": "{{title}} already has a save backup queued.",
-    "unknown": "Unknown save backup version."
+    "unknown": "Unknown save backup version.",
+    "nothingRestored": "Nothing was restored: this backup's files are outside the game's current save folders. Add their folder under Save locations, then try again.",
+    "onlySkipped": "Nothing was backed up: the only save file found is a link or can't be read.",
+    "allSkipped": "Nothing was backed up: the {{count}} save files found are links or can't be read."
   },
   "workshop": {
     "unsupported": "{{name}} doesn't offer Workshop items."

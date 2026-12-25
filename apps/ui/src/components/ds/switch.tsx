@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Switch as SwitchPrimitive } from 'radix-ui';
 import { cn } from '@/lib/utils';
 
-/** Boolean control. Amber track when on; track h-4 w-7, thumb h-3 w-3 (DESIGN toggle pill). */
+/** Boolean control. Amber track when on; track h-4 w-7, thumb h-3 w-3. */
 export function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
   return (
     <SwitchPrimitive.Root

@@ -29,7 +29,7 @@ func pyRun(t *testing.T, script string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// STEAM-4: the beta branch and its password reach platypus-steam-dl's stdin
+// STEAM-4: the beta branch and its stored password reach platypus-steam-dl's stdin
 // request (never argv), for the size query and for install/update.
 func TestSteamBranchPasswordInRequest(t *testing.T) {
 	got := pyRun(t, `
@@ -45,12 +45,13 @@ hs.dl_run = fake_run
 hs.owned_games = lambda: {"response": {"games": []}}
 hs.record_install = lambda *a: None
 hs.notify = lambda *a: None
-hs.install_size({"id": "4321", "branch": "beta", "branchPassword": "s3cret"})
-hs.follow_install("j1", "4321", "/tmp/g", "update", {"branch": "beta", "branchPassword": "s3cret"})
+hs.beta_passwords = lambda: {"4321": {"beta": "s3cret"}}
+hs.install_size({"id": "4321", "branch": "beta"})
+hs.follow_install("j1", "4321", "/tmp/g", "update", {"branch": "beta"})
 hs.follow_install("j2", "4321", "/tmp/g", "install")
-print([(s, r["branch"], r.get("branch_password")) for s, r in reqs if s != "dlc"])
+print([(s, r["branch"], r.get("branch_passwords")) for s, r in reqs if s != "dlc"])
 `)
-	want := "[('size', 'beta', 's3cret'), ('update', 'beta', 's3cret'), ('install', 'public', None)]"
+	want := "[('size', 'beta', {'beta': 's3cret'}), ('update', 'beta', {'beta': 's3cret'}), ('install', 'public', None)]"
 	if got != want {
 		t.Fatalf("requests = %s, want %s", got, want)
 	}
@@ -97,7 +98,8 @@ hs.dl_run = lambda *a, **k: {"os_used": "linux"}
 hs.record_install = lambda *a: None
 sent = []
 hs.notify = lambda m, p: sent.append((m, p))
-hs.follow_install("j1", "4321", "/tmp/g", "install", {"branch": "beta", "branchPassword": "s3cret"})
+hs.beta_passwords = lambda: {"4321": {"beta": "s3cret"}}
+hs.follow_install("j1", "4321", "/tmp/g", "install", {"branch": "beta"})
 print("s3cret" in repr(sent) or "s3cret" in repr(hs.jobs))
 `)
 	if got != "False" {
@@ -105,8 +107,8 @@ print("s3cret" in repr(sent) or "s3cret" in repr(hs.jobs))
 	}
 }
 
-// A stored password Steam refuses is dropped; an explicitly typed password
-// that fails leaves the store alone, and public/no stored password is a
+// A stored password Steam refuses is dropped; one that changed since the
+// install read it stays, and public/no stored password is a
 // no-op (issue #176, review finding S2).
 func TestSteamRefusedPasswordDropRules(t *testing.T) {
 	dir := t.TempDir()
@@ -115,22 +117,22 @@ func TestSteamRefusedPasswordDropRules(t *testing.T) {
 hs.save_beta_password("4321", "beta", "stored-pw")
 hs.save_beta_password("4321", "other", "other-pw")
 # The install sent the stored secret: Steam refused it, drop it.
-hs.drop_refused_password("4321", {"branch": "beta", "branch_password": "stored-pw"})
+hs.drop_refused_password("4321", {"branch": "beta", "branch_passwords": {"beta": "stored-pw"}})
 hs.save_beta_password("4321", "beta", "stored-pw")
 # Only the tried password counts: the mapped one goes.
 hs.drop_refused_password("4321", {"target": {"channel": "beta"},
                                   "branch_passwords": {"beta": "stored-pw"}})
-# A typed password that failed is not the store's: keep everything.
+# The stored password changed since the install read it: keep everything.
 hs.save_beta_password("4321", "beta", "stored-pw")
-hs.drop_refused_password("4321", {"branch": "beta", "branch_password": "typed-pw"})
-hs.drop_refused_password("4321", {"branch": "other", "branch_password": "typed-pw"})
+hs.drop_refused_password("4321", {"branch": "beta", "branch_passwords": {"beta": "old-pw"}})
+hs.drop_refused_password("4321", {"branch": "other", "branch_passwords": {"other": "old-pw"}})
 # The helper's branch wins over the request's target.
 hs.drop_refused_password("4321", {"branch": "public", "target": {"channel": "other"},
                                   "branch_passwords": {"other": "other-pw"}}, "other")
 # Public and unknown channels never touch the store.
-hs.drop_refused_password("4321", {"branch": "public", "branch_password": "stored-pw"})
+hs.drop_refused_password("4321", {"branch": "public", "branch_passwords": {"public": "stored-pw"}})
 hs.drop_refused_password("4321", {"branch": "beta"})
-hs.drop_refused_password("9999", {"branch": "beta", "branch_password": "x"})
+hs.drop_refused_password("9999", {"branch": "beta", "branch_passwords": {"beta": "x"}})
 print(hs.beta_passwords())
 `)
 	if got != `{'4321': {'beta': 'stored-pw'}}` {

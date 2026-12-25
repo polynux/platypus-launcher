@@ -89,7 +89,6 @@ test('a burst for one conversation shows once, then replaces with the count', ()
   );
   assert.deepEqual(closed, ['n0', 'n1']);
   assert.equal(shown[0].title, 'Ana Ruiz · Echo');
-  notifier.dispose();
 });
 
 test('another conversation is its own notification, and the switch off drops', () => {
@@ -102,5 +101,4 @@ test('another conversation is its own notification, and the switch off drops', (
   assert.equal(notifier.notify(msg(), ctx({ settingOn: false }), click), 'dropped');
   assert.equal(notifier.notify(msg(), ctx({ focused: true }), click), 'dropped');
   assert.equal(n, 2);
-  notifier.dispose();
 });

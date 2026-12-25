@@ -1,6 +1,5 @@
 // Atlas covers/table open the clicked game: the list's staged game must not
 // override the routed game id once the library leaves the list view.
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -26,7 +25,6 @@ vi.mock('../../effect/runtime', () => {
     getSessions: [],
     getTweaks: [],
     listCollections: [],
-    migrationNotice: null,
     socialViews: [],
     chatUnread: [],
     listJobs: [],

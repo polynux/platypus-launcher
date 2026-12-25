@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -46,7 +45,8 @@ vi.mock('../../effect/runtime', () => ({
 }));
 
 // Import after mocks
-import { PluginsView, resetPluginsAuthCache } from '../PluginsView';
+import { PluginsView } from '../PluginsView';
+import { resetPluginsAuthCache } from '../usePluginsData';
 import type { StorePlugin } from '../../types';
 
 function plugin(id: string): StorePlugin {

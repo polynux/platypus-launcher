@@ -1,4 +1,3 @@
-import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -9,7 +8,7 @@ vi.mock('../../effect/runtime', () => {
   const values: Record<string, unknown> = {
     getLibrary: { games: [], warnings: [] },
     getProtonVersions: [], listPlugins: [], getGameSettings: {}, getSessions: [],
-    getTweaks: [], listCollections: [], migrationNotice: null, socialViews: [],
+    getTweaks: [], listCollections: [], socialViews: [],
     chatUnread: [], listJobs: [], getLauncherSettings: {}, listThemes: [],
   };
   return {

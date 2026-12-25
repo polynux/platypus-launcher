@@ -2,15 +2,15 @@
 // The /22 Storage page (issue #138): drive cards + panels.
 // Moved out of StorageView.tsx (issue #156) so each file holds one presentation.
 import { useTranslation } from 'react-i18next';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FolderInput, FolderOpen, HardDrive, Loader2, RefreshCw, ScanLine, Trash2, TriangleAlert } from 'lucide-react';
 import type { DiskUsage, Game, Job } from '../types';
 import { ATLAS_PAGE, Cover, EmptyState } from './ui';
 import { Button } from './ds/button';
-import { RemoveFirstRow, RemoveConfirmPanel, parentFolder, useRemoveCheck } from './MaintenanceTab';
+import { parentFolder } from './MaintenanceTab';
 import { MoveDialog } from './MoveDialog';
-import { Modal } from './Modal';
-import { formatBytes, heroImages, isPluginGame, lastPlayedAgo } from '../lib/games';
+import { saveSkippedNote } from '../lib/plainError';
+import { heroImages, isPluginGame, lastPlayedAgo } from '../lib/games';
 import { figure, deviceFacts, isWithinFolder, PrefixBackups, RemoveFlow } from './StorageView';
 import type { StorageData } from './useStorageData';
 
@@ -119,7 +119,7 @@ export function AtlasDriveCard({ drive: d, rows, data, defaultFolder }: { drive:
         {known && total > 0 && rows.map((r, i) => (
           <div
             key={r.game_id}
-            className="shrink-0 bg-[color-mix(in_srgb,var(--color-accent)_75%,var(--color-surface-strong))] transition-[width]"
+            className="shrink-0 transition-[width]"
             style={{ width: `${Math.max(0, ((r.size_bytes + r.prefix_bytes) / d.total_bytes) * 100)}%`, minWidth: i === 0 ? 3 : undefined, backgroundColor: `color-mix(in srgb, var(--color-accent) ${i % 2 ? 55 : 75}%, var(--color-surface-strong))` }}
             title={`${r.title} · ${figure(r.size_bytes + r.prefix_bytes)}`}
           />
@@ -274,7 +274,8 @@ export function StoragePanels({ outside, leftovers, otherLeftovers, defaultFolde
         <input type="checkbox" checked={pickedIds.has(j.id)} onChange={(e) => setUnpicked((prev) => { const next = new Set(prev); e.target.checked ? next.delete(j.id) : next.add(j.id); return next; })} aria-label={j.title} className="accent-accent" />
         <span className="min-w-0 flex-1 truncate">{j.title}, {t(j.kind === 'update' ? 'storage:atlas.canceledUpdate' : 'storage:atlas.canceledInstall')}</span><span className="tabular-nums text-text-muted">{figure(j.bytes)}</span>
       </li>)}</ul><Button variant="primary" size="sm" disabled={!pickedIds.size} onClick={clean}>{t('storage:atlas.clean', { size: figure(leftovers.filter((j) => pickedIds.has(j.id)).reduce((n, j) => n + j.bytes, 0)) })}</Button></> : <p className="text-[12.5px] text-text-muted">{t('storage:atlas.nothingLeft')}</p>}
-      {otherLeftovers.map((j) => {
+      {/* What a save backup left out isn't on disk to clean: Downloads says it. */}
+      {otherLeftovers.filter((j) => saveSkippedNote(j.leftover, t) == null).map((j) => {
         const game = data.library.find((g) => g.id === j.game_id);
         return (
           <div key={j.id} className="mt-2 flex items-center gap-2 text-[12px] text-text-faint">

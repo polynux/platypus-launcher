@@ -1,8 +1,4 @@
 {
-  "modal": {
-    "title": "Launcher settings for {{title}}",
-    "heading": "Launcher settings"
-  },
   "steamNotice": "Steam games start through the Steam client, which picks the Proton version and ignores Platypus's env vars. To apply these settings, paste this into Steam → Properties → Launch options:",
   "steamCopy": "Copy",
   "groups": {
@@ -13,8 +9,7 @@
   "runner": {
     "nativeNote": "This game ships a native Linux build from the store. It runs directly, without Proton — runner, DX layer and Proton flags don't apply.",
     "savedMissing": "Saved runner is not installed. Pick another or the launch falls back to an error.",
-    "noneInstalled": "No Proton or Wine runners detected.",
-    "umuOption": "Proton via umu (recommended)"
+    "noneInstalled": "No Proton or Wine runners detected."
   },
   "winetricks": {
     "kicker": "winetricks",
@@ -92,7 +87,6 @@
   "summary": {
     "native": "Native Linux",
     "auto": "Automatic runner",
-    "args": "{{runner}} · {{args}}",
     "cloudStore": "Synced by the store",
     "cloudPlatypus": "Synced by Platypus",
     "pinned": "Pinned to {{version}}",
@@ -100,7 +94,6 @@
     "latest": "Latest version",
     "options": "Add-ons and install options",
     "plugin": "Store plugin",
-    "tweaks": "{{count}} suggested",
     "customized": "{{count}} custom",
     "customization": "Art, title and sort",
     "maintenance": "Verify, move, backups",
@@ -205,6 +198,9 @@
       "queued": "Backup queued.",
       "empty": "No backups yet.",
       "files": "files",
+      "leftOut": "{{count}} left out",
+      "restoreLeftOut_one": "{{count}} file can’t be restored: it is outside the game’s current save folders, or behind a link.",
+      "restoreLeftOut_other": "{{count}} files can’t be restored: they are outside the game’s current save folders, or behind a link.",
       "restore": "Restore…",
       "restoreQueued": "Restore queued.",
       "restoreConfirm": "Restore this backup? Files it holds overwrite the current saves.",

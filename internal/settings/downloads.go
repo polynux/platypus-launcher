@@ -3,6 +3,7 @@ package settings
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -168,6 +169,13 @@ func (s *Store) SetGameAutoUpdate(gameID string, on bool) error {
 		return err
 	}
 	return nil
+}
+
+// AutoUpdateExclusions lists the games kept out of automatic updates.
+func (s *Store) AutoUpdateExclusions() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.data.AutoUpdateOff))
 }
 
 // PruneAutoUpdateOff forgets the automatic-update exclusions of games that are

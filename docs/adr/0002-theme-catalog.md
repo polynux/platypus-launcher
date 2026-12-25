@@ -2,7 +2,7 @@
 
 - Status: accepted (2026-10-24)
 - Issues: #90 (epic), #91 (inventory), #92 (this ADR), #93 (runtime tokens), #94 (semantic tokens), #95 (Settings testbed), #96 (Dashboard and Library layouts), #89 (bridge trust boundary)
-- Input: `docs/themes/inventory.md`
+- Input: `docs/themes/inventory.md` at commit d8e29ac (its last version; the § numbers of "the inventory" below refer to it)
 
 ## Context
 
@@ -181,14 +181,6 @@ How the accepted decisions landed, without changing them.
   by span instead of splitting equally.
 - Per-view XSDs live at `internal/themes/layouts/<view>.xsd`
   (`LayoutXSDForView`). `layout.xsd` stays as the union for compatibility.
-- Where the open items landed: tokens (#93, #94), Settings testbed (#95),
-  Dashboard layouts (#96), contrast checks (#97), Library blocks and tile
-  variants (#98), game settings variants (#99), shared view chrome (#100),
-  Hero frame (#101), Storage and Plugins blocks (#102), game page blocks
-  (#103), shell navigation (#104), plugin theme assets (#105), authoring
-  docs and example theme (#106), one render path with built-in layouts
-  (#108), tile polish and row spans (#109), validator gaps (#110). Still
-  open: the native renderer (§9).
 - Atlas layout views (issue #116): `activity`, `fixes`, `runners` and
   `downloads` had no layout, so each gets one used by its Atlas
   presentation (`days`, `cards`, `table`, `cards`); the classic

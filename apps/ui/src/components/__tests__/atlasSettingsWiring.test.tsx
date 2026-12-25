@@ -1,8 +1,8 @@
 // Atlas settings wiring (issue #117): the real launcher sections reach the
 // Atlas page as layout blocks, in the same category grouping as today's
 // static page.
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ThemeLayout } from '../../types';
 import { BUILTIN_LAYOUTS } from '../../gen/builtinLayouts';
 

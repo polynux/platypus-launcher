@@ -31,14 +31,14 @@ type Capability struct {
 
 const (
 	rev10  = "1.0"  // capabilities of the first plugin releases
-	rev11  = "1.1"  // parity roadmap (docs/plans/launcher-parity.md §2)
-	rev12  = "1.2"  // cloud saves (docs/plans/steam-cloud-social.md)
-	rev13  = "1.3"  // versions (docs/plans/launcher-parity.md §2.2)
-	rev14  = "1.4"  // verify and move (docs/plans/launcher-parity.md §2.3)
-	rev15  = "1.5"  // install options and DLC (docs/plans/launcher-parity.md §2.1)
-	rev16  = "1.6"  // social: friends and own status (docs/plans/steam-cloud-social.md, "social.*")
-	rev17  = "1.7"  // achievements, playtime and redeem (docs/plans/launcher-parity.md §2.4)
-	rev18  = "1.8"  // family and plugin settings (docs/plans/launcher-parity.md §2.5, Q-OVERLAY)
+	rev11  = "1.1"  // the capability registry (docs/plugins/protocol.md, "Capabilities")
+	rev12  = "1.2"  // cloud saves (docs/plugins/protocol.md, "Cloud saves")
+	rev13  = "1.3"  // versions (docs/plugins/protocol.md, "Versions")
+	rev14  = "1.4"  // verify and move (docs/plugins/protocol.md, "Verify and move")
+	rev15  = "1.5"  // install options and DLC (docs/plugins/protocol.md, "Install options")
+	rev16  = "1.6"  // social: friends and own status (docs/plugins/protocol.md, "Social")
+	rev17  = "1.7"  // achievements, playtime and redeem (docs/plugins/protocol.md, "Achievements, playtime and redeem")
+	rev18  = "1.8"  // family and plugin settings (docs/plugins/protocol.md, "Family", "Plugin settings")
 	rev19  = "1.9"  // chat with friends (docs/plugins/protocol.md, "Chat")
 	rev117 = "1.17" // compatibility facts providers (docs/plugins/protocol.md, "Compat facts")
 	rev111 = "1.11" // terms to accept before an install (docs/plugins/protocol.md, "Terms")

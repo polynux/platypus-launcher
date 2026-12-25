@@ -85,6 +85,11 @@
   },
   "backedUp": "Backed up {{title}}",
   "restored": "Restored {{title}}",
+  "moved": "Moved {{title}}",
+  "verified": "Verified {{title}}",
+  "removed": "Removed {{title}}",
+  "setUp": "Set up {{title}}",
+  "synced": "Synced the Workshop items of {{title}}",
   "atlas": {
     "state": { "paused": "Paused", "queued": "Queued" },
     "queueSub_one": "{{count}} in the queue.",
@@ -112,6 +117,10 @@
     "emptyTitle": "Nothing downloading",
     "emptyBody": "Installs, updates, moves and file checks show up here.",
     "failed": "Failed",
-    "failedPrefix": "Failed: {{error}}"
+    "failedPrefix": "Failed: {{error}}",
+    "backupLeftOut_one": "{{count}} save file left out: a link, or a file Platypus can't read",
+    "backupLeftOut_other": "{{count}} save files left out: links, or files Platypus can't read",
+    "restoreLeftOut_one": "{{count}} file not restored: outside the game's current save folders, or behind a link",
+    "restoreLeftOut_other": "{{count}} files not restored: outside the game's current save folders, or behind a link"
   }
 }

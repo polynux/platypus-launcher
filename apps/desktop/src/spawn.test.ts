@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -15,9 +15,10 @@ import { test } from 'node:test';
 // and sh: the core must stay alive with none of them left in every case. The
 // fifty fds are held by a Python holder (os.set_inheritable), not shell
 // `exec $i>file`, so the setup itself works under any shell.
-test('the core closes inherited fds itself, under dash and sh too', async () => {
+test('the core closes inherited fds itself, under dash and sh too', async (t) => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const dir = mkdtempSync(path.join(tmpdir(), 'platypus-spawn-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const core = path.join(dir, 'platypus-core');
   const filler = path.join(dir, 'filler');
   writeFileSync(filler, 'x');

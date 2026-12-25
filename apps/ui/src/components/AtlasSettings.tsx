@@ -4,7 +4,7 @@
 // Other themes keep the tab dialog/sheet in GameSettingsModal; this file never
 // loads for them.
 import React, { useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import {
   Braces, ChevronDown, Cloud, Cpu, Gauge, GitBranch, Layers, MonitorPlay, Palette, X,
@@ -34,8 +34,6 @@ import { useCompat } from '../lib/useCompat';
 import { coreErrMsg } from '../lib/coreError';
 import { ErrorNotice } from './ErrorNotice';
 import { ExternalLink } from './ExternalLink';
-import { useTranslation as useT } from 'react-i18next';
-import { Trans as TransI18n } from 'react-i18next';
 import type { GameSettingsDraft } from './SettingsModal';
 import type { GameSettingsTab } from '../lib/gameSettingsTabs';
 import { cx } from './ui';
@@ -76,79 +74,8 @@ export function atlasGroups(tabs: GameSettingsTab[]): { level: AtlasLevel; cats:
   ];
 }
 
-/** Where a runner.options field lives. Unknown fields fall into Fixes. */
-export function atlasFieldCategory(fieldId: string): 'compat' | 'performance' | 'display' | 'layers' | 'fixes' | 'env' | 'launch' {
-  switch (fieldId) {
-    case 'runner_id':
-      return 'compat';
-    case 'use_gamemode':
-    case 'use_mangohud':
-    case 'mangohud_preset':
-      return 'performance';
-    case 'use_gamescope':
-    case 'gamescope_resolution':
-    case 'gamescope_rate':
-    case 'gamescope_filter':
-    case 'gamescope_fullscreen':
-    case 'gamescope_borderless':
-    case 'gamescope_grab_cursor':
-    case 'gamescope_hdr':
-    case 'gamescope_vrr':
-    case 'gamescope_wayland':
-    case 'gamescope_w':
-    case 'gamescope_h':
-    case 'gamescope_r':
-    case 'upscaler':
-      return 'display';
-    case 'dx_layer':
-    case 'sync_mode':
-    case 'shader_cache':
-    case 'proton_enable_nvapi':
-    case 'proton_hide_nvidia_gpu':
-    case 'proton_enable_wayland':
-    case 'proton_no_d3d11':
-    case 'proton_no_d3d12':
-    case 'proton_force_large_address_aware':
-    case 'proton_old_gl_string':
-      return 'layers';
-    case 'proton_log':
-    case 'wine_prefix':
-    case 'env_vars':
-      return 'env';
-    case 'launch_arguments':
-    case 'working_dir':
-    case 'gamescope_args':
-      return 'launch';
-    case 'eac_runtime':
-    case 'battleye_runtime':
-    case 'winetricks':
-      return 'fixes';
-    default:
-      return 'fixes';
-  }
-}
-
-/** Every runner field lands in exactly one drawer category (unknowns in Fixes). */
-const ATLAS_KNOWN_FIELDS: ReadonlySet<string> = new Set([
-  'runner_id',
-  'use_gamemode', 'use_mangohud', 'mangohud_preset',
-  'use_gamescope', 'gamescope_resolution', 'gamescope_rate', 'gamescope_filter',
-  'gamescope_fullscreen', 'gamescope_borderless', 'gamescope_grab_cursor',
-  'gamescope_hdr', 'gamescope_vrr', 'gamescope_wayland', 'gamescope_w',
-  'gamescope_h', 'gamescope_r', 'upscaler',
-  'dx_layer', 'sync_mode', 'shader_cache',
-  'proton_enable_nvapi', 'proton_hide_nvidia_gpu', 'proton_enable_wayland',
-  'proton_no_d3d11', 'proton_no_d3d12', 'proton_force_large_address_aware',
-  'proton_old_gl_string',
-  'proton_log', 'wine_prefix', 'env_vars',
-  'launch_arguments', 'working_dir', 'gamescope_args',
-  'eac_runtime', 'battleye_runtime', 'winetricks',
-]);
-/** Fields no drawer category names (future runner flags land in Fixes). */
-export function atlasUnmappedFields(groups: SettingGroup[]): string[] {
-  const ids = groups.flatMap((g) => g.fields.map((f) => f.id));
-  return ids.filter((id) => !ATLAS_KNOWN_FIELDS.has(id));
-}
+/** The runner fields the drawer names; the others show in Fixes. */
+const KNOWN_FIELDS = new Set(['runner_id', 'use_gamemode', 'use_mangohud', 'mangohud_preset', 'use_gamescope', 'gamescope_resolution', 'gamescope_rate', 'gamescope_filter', 'gamescope_fullscreen', 'gamescope_borderless', 'gamescope_grab_cursor', 'gamescope_hdr', 'gamescope_vrr', 'gamescope_wayland', 'gamescope_args', 'gamescope_w', 'gamescope_h', 'gamescope_r', 'upscaler', 'dx_layer', 'sync_mode', 'shader_cache', 'proton_enable_nvapi', 'proton_hide_nvidia_gpu', 'proton_enable_wayland', 'proton_no_d3d11', 'proton_no_d3d12', 'proton_force_large_address_aware', 'proton_old_gl_string', 'proton_log', 'wine_prefix', 'env_vars', 'launch_arguments', 'working_dir', 'eac_runtime', 'battleye_runtime']);
 
 export const ATLAS_ICONS: Record<AtlasCategory, React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
   compat: Cpu,
@@ -166,17 +93,8 @@ export const ATLAS_ICONS: Record<AtlasCategory, React.ComponentType<{ className?
   maintenance: Wrench,
 };
 
-function fieldOf(groups: SettingGroup[], id: string): { group: SettingGroup; field: SettingField } | null {
-  for (const g of groups) for (const f of g.fields) if (f.id === id) return { group: g, field: f };
-  return null;
-}
-
-function savedValue(game: Game, id: string, field?: SettingField | null): boolean | string | number {
-  const raw = (game.settings as unknown as Record<string, unknown>)[id]
-    ?? (game.settings_extra as Record<string, unknown> | undefined)?.[id]
-    ?? '';
-  if (raw === '' || raw === undefined || raw === null) return (field?.default ?? '') as string;
-  return raw as boolean | string | number;
+function fieldOf(groups: SettingGroup[], id: string): SettingField | undefined {
+  return groups.flatMap((g) => g.fields).find((f) => f.id === id);
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +162,7 @@ export function AtlasSSwitch({ label, desc, hint, checked, disabled, busy, onCha
  *  muted description on the left, a 190px sans input and Save on the right.
  *  No faint mono label or mono placeholder like the old field. */
 function AtlasSteamAppIdRow({ game }: { game: Game }) {
-  const { t } = useT('game');
+  const { t } = useTranslation('game');
   const { compat, update } = useCompat(game);
   const userSet = compat?.steam_app_id_source === 'user' ? compat.steam_app_id ?? '' : '';
   const effective = compat?.steam_app_id ?? '';
@@ -279,13 +197,13 @@ function AtlasSteamAppIdRow({ game }: { game: Game }) {
       label={t('game:steamAppId.heading')}
       desc={
         effective ? (
-          <TransI18n
+          <Trans
             i18nKey="game:steamAppId.current"
             values={{ id: effective, source }}
             components={{ a: <ExternalLink href={href} className="text-accent hover:underline" /> }}
           />
         ) : (
-          <TransI18n
+          <Trans
             i18nKey="game:steamAppId.none"
             components={{ a: <ExternalLink href={href} className="text-accent hover:underline" /> }}
           />
@@ -473,7 +391,7 @@ export interface AtlasBodyProps {
 export function AtlasCategoryBody(p: AtlasBodyProps) {
   const { cat, game, groups, shared } = p;
   const { t } = useTranslation(['gameSettings', 'atlas', 'common']);
-  const { draft, setDraft, envRows, setEnvRows, nextRowId, current } = shared;
+  const { draft, setDraft, current } = shared;
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const changeChoice = (key: string, value: boolean | string | number) =>
     set(key as keyof GameSettings, value as never);
@@ -503,9 +421,9 @@ export function AtlasCategoryBody(p: AtlasBodyProps) {
         {runnerFound && !native ? (
           <AtlasSRow
             label={t('atlas:compat.runner')}
-            desc={runnerFound.field.description}
+            desc={runnerFound.description}
           >
-            <AtlasChoiceSelect field={runnerFound.field} value={choiceValue(runnerFound.field)} onChange={(v) => changeChoice('runner_id', v)} />
+            <AtlasChoiceSelect field={runnerFound} value={choiceValue(runnerFound)} onChange={(v) => changeChoice('runner_id', v)} />
           </AtlasSRow>
         ) : native ? (
           <AtlasSRow label={t('atlas:compat.runner')} desc={t('gameSettings:runner.nativeNote')} />
@@ -540,8 +458,8 @@ export function AtlasCategoryBody(p: AtlasBodyProps) {
     return (
       <div>
         <AtlasSSwitch
-          label={gamemode?.field.label ?? 'GameMode'}
-          desc={gamemode?.field.description ?? t('atlas:performance.gamemodeDesc')}
+          label={gamemode?.label ?? 'GameMode'}
+          desc={gamemode?.description ?? t('atlas:performance.gamemodeDesc')}
           checked={!!draft.use_gamemode}
           disabled={!gamemode}
           onChange={() => changeChoice('use_gamemode', !draft.use_gamemode)}
@@ -549,7 +467,7 @@ export function AtlasCategoryBody(p: AtlasBodyProps) {
         <div className="border-b border-hairline last:border-b-0">
           <AtlasSSwitch
             label={t('atlas:performance.mangohud')}
-            desc={mango?.field.description ?? t('atlas:performance.mangohudDesc')}
+            desc={mango?.description ?? t('atlas:performance.mangohudDesc')}
             checked={mangoOn}
             disabled={!mango && legacyMango === undefined}
             onChange={() => {
@@ -559,7 +477,7 @@ export function AtlasCategoryBody(p: AtlasBodyProps) {
           />
           {mango && mangoOn && (
             <div className="flex justify-end pb-3">
-              <AtlasChoiceSelect field={mango.field} value={preset} onChange={(v) => changeChoice('mangohud_preset', v)} />
+              <AtlasChoiceSelect field={mango} value={preset} onChange={(v) => changeChoice('mangohud_preset', v)} />
             </div>
           )}
         </div>
@@ -578,32 +496,32 @@ export function AtlasCategoryBody(p: AtlasBodyProps) {
     return (
       <div>
         <AtlasSSwitch
-          label={scope?.field.label ?? 'Gamescope'}
-          desc={scope?.field.description ?? t('atlas:display.gamescopeDesc')}
+          label={scope?.label ?? 'Gamescope'}
+          desc={scope?.description ?? t('atlas:display.gamescopeDesc')}
           checked={!!draft.use_gamescope}
           disabled={!scope}
           onChange={() => changeChoice('use_gamescope', !draft.use_gamescope)}
         />
         {(res || rate) && (
-          <AtlasSRow label={t('atlas:display.resolution')} desc={res?.field.description}>
+          <AtlasSRow label={t('atlas:display.resolution')} desc={res?.description}>
             <div className="flex gap-2">
-              {res && <AtlasChoiceSelect field={res.field} value={choiceValue(res.field)} onChange={(v) => changeChoice('gamescope_resolution', v)} width={130} />}
-              {rate && <AtlasChoiceSelect field={rate.field} value={choiceValue(rate.field)} onChange={(v) => changeChoice('gamescope_rate', v)} width={110} />}
+              {res && <AtlasChoiceSelect field={res} value={choiceValue(res)} onChange={(v) => changeChoice('gamescope_resolution', v)} width={130} />}
+              {rate && <AtlasChoiceSelect field={rate} value={choiceValue(rate)} onChange={(v) => changeChoice('gamescope_rate', v)} width={110} />}
             </div>
           </AtlasSRow>
         )}
         {up ? (
-          up.field.options && up.field.options.length <= 2 ? (
+          up.options && up.options.length <= 2 ? (
             <AtlasSSwitch
               label={t('atlas:display.upscaler')}
-              desc={`${up.field.description ?? ''} ${t('atlas:display.needsScope')}`}
+              desc={`${up.description ?? ''} ${t('atlas:display.needsScope')}`}
               checked={upOn}
               disabled={!draft.use_gamescope}
               onChange={() => changeChoice('upscaler', upOn ? 'native' : 'fsr1')}
             />
           ) : (
-            <AtlasSRow label={up.field.label} desc={up.field.description}>
-              <AtlasChoiceSelect field={up.field} value={choiceValue(up.field)} onChange={(v) => changeChoice('upscaler', v)} />
+            <AtlasSRow label={up.label} desc={up.description}>
+              <AtlasChoiceSelect field={up} value={choiceValue(up)} onChange={(v) => changeChoice('upscaler', v)} />
             </AtlasSRow>
           )
         ) : null}
@@ -642,16 +560,16 @@ export function AtlasCategoryBody(p: AtlasBodyProps) {
       <div>
         {native && <p className="py-2 text-[12.5px] text-text-body">{t('gameSettings:runner.nativeNote')}</p>}
         {dx && (
-          <AtlasSRow label={dx.field.label} desc={dx.field.description}>
-            <AtlasChoiceSelect field={dx.field} value={choiceValue(dx.field)} onChange={(v) => changeChoice('dx_layer', v)} />
+          <AtlasSRow label={dx.label} desc={dx.description}>
+            <AtlasChoiceSelect field={dx} value={choiceValue(dx)} onChange={(v) => changeChoice('dx_layer', v)} />
           </AtlasSRow>
         )}
         {sync && (
-          <AtlasSRow label={sync.field.label} desc={sync.field.description}>
-            <AtlasChoiceSelect field={sync.field} value={choiceValue(sync.field)} onChange={(v) => changeChoice('sync_mode', v)} />
+          <AtlasSRow label={sync.label} desc={sync.description}>
+            <AtlasChoiceSelect field={sync} value={choiceValue(sync)} onChange={(v) => changeChoice('sync_mode', v)} />
           </AtlasSRow>
         )}
-        {flags.map(({ field }) => (
+        {flags.map((field) => (
           <AtlasSSwitch
             key={field.id}
             label={field.description || field.label}
@@ -669,16 +587,15 @@ export function AtlasCategoryBody(p: AtlasBodyProps) {
     const eac = fieldOf(groups, 'eac_runtime');
     const be = fieldOf(groups, 'battleye_runtime');
     const viaSteam = game.source === 'steam' && !game.executable;
-    const known = new Set(['runner_id', 'use_gamemode', 'use_mangohud', 'mangohud_preset', 'use_gamescope', 'gamescope_resolution', 'gamescope_rate', 'gamescope_filter', 'gamescope_fullscreen', 'gamescope_borderless', 'gamescope_grab_cursor', 'gamescope_hdr', 'gamescope_vrr', 'gamescope_wayland', 'gamescope_args', 'gamescope_w', 'gamescope_h', 'gamescope_r', 'upscaler', 'dx_layer', 'sync_mode', 'shader_cache', 'proton_enable_nvapi', 'proton_hide_nvidia_gpu', 'proton_enable_wayland', 'proton_no_d3d11', 'proton_no_d3d12', 'proton_force_large_address_aware', 'proton_old_gl_string', 'proton_log', 'wine_prefix', 'env_vars', 'launch_arguments', 'working_dir', 'eac_runtime', 'battleye_runtime']);
-    const leftover = groups.flatMap((g) => g.fields).filter((f) => !known.has(f.id));
+    const leftover = groups.flatMap((g) => g.fields).filter((f) => !KNOWN_FIELDS.has(f.id));
     const tricks = draft.winetricks ?? [];
     return (
       <div>
         {eac && (
-          <AtlasSSwitch label={eac.field.label} desc={eac.field.description} checked={!!draft.eac_runtime} disabled={native} onChange={() => set('eac_runtime', !draft.eac_runtime)} />
+          <AtlasSSwitch label={eac.label} desc={eac.description} checked={!!draft.eac_runtime} disabled={native} onChange={() => set('eac_runtime', !draft.eac_runtime)} />
         )}
         {be && (
-          <AtlasSSwitch label={be.field.label} desc={be.field.description} checked={!!draft.battleye_runtime} disabled={native} onChange={() => set('battleye_runtime', !draft.battleye_runtime)} />
+          <AtlasSSwitch label={be.label} desc={be.description} checked={!!draft.battleye_runtime} disabled={native} onChange={() => set('battleye_runtime', !draft.battleye_runtime)} />
         )}
         <div className="py-2">
           <TweaksPanel
@@ -877,7 +794,7 @@ function AtlasEnvBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGroup[]
   return (
     <div>
       {log && (
-        <AtlasSSwitch label={log.field.description || log.field.label} hint={log.field.label} checked={!!draft.proton_log} onChange={() => set('proton_log', !draft.proton_log)} />
+        <AtlasSSwitch label={log.description || log.label} hint={log.label} checked={!!draft.proton_log} onChange={() => set('proton_log', !draft.proton_log)} />
       )}
       <AtlasSRow label={t('gameSettings:launch.prefixKicker')} desc={t('gameSettings:launch.prefixDefault')} wide>
         <div className="flex items-center gap-2">
@@ -890,7 +807,7 @@ function AtlasEnvBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGroup[]
             }}>{t('gameSettings:launch.browse')}</Button>
         </div>
         <div className="mt-2">
-          <PrefixPresets game={game} current={current} dirty={shared.dirty} onApplied={(saved) => shared.applySaved({ ...game.settings, ...saved })} />
+          <PrefixPresets game={game} current={current} dirty={shared.dirty} onApplied={(saved) => { shared.applySaved({ ...game.settings, ...saved }); p.onCustomized(); }} />
         </div>
       </AtlasSRow>
       <AtlasSRow label={t('gameSettings:launch.envKicker')} wide>
@@ -903,7 +820,7 @@ function AtlasEnvBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGroup[]
                   <Input aria-label={t('gameSettings:launch.varNameAria')} aria-invalid={!!err} value={r.key}
                     onChange={(e) => setEnvRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, key: e.target.value } : x)))}
                     placeholder={t('gameSettings:launch.varNamePlaceholder')} spellCheck={false} className="w-[40%] flex-none font-sans text-[13px]" />
-                  <Input aria-label={typeof t === 'function' ? (t('gameSettings:launch.varValueAria', { key: r.key || t('gameSettings:launch.varFallback') }) as string) : r.key} value={r.value}
+                  <Input aria-label={t('gameSettings:launch.varValueAria', { key: r.key || t('gameSettings:launch.varFallback') }) as string} value={r.value}
                     onChange={(e) => setEnvRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, value: e.target.value } : x)))}
                     placeholder={t('gameSettings:launch.varValuePlaceholder')} spellCheck={false} className="min-w-0 flex-1 font-sans text-[13px]" />
                   <Button variant="ghost" size="icon" aria-label={t('gameSettings:launch.removeVar', { key: r.key || t('gameSettings:launch.varFallback') }) as string}
@@ -988,8 +905,8 @@ function AtlasLaunchBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGrou
         </AtlasSRow>
       )}
       {gargs && (
-        <AtlasSRow label={gargs.field.label} desc={gargs.field.description} wide>
-          <Input aria-label={gargs.field.label} value={String(draftRec['gamescope_args'] ?? '')} onChange={(e) => changeChoice('gamescope_args', e.target.value)}
+        <AtlasSRow label={gargs.label} desc={gargs.description} wide>
+          <Input aria-label={gargs.label} value={String(draftRec['gamescope_args'] ?? '')} onChange={(e) => changeChoice('gamescope_args', e.target.value)}
             spellCheck={false} className="w-full font-sans text-[13px]" />
         </AtlasSRow>
       )}

@@ -1,7 +1,7 @@
 // i18n: converted
 // The app shell as a view (issue #104, ADR 0002 answer 4). The shell has one
 // region per shell.navigation value (catalog shell.sidebar, shell.topbar,
-// shell.sourcebar for atlas in #125): the sidebar's parts (inventory §1.2)
+// shell.sourcebar for atlas in #125): the sidebar's parts
 // are blocks each region arranges. The sidebar region is the Sidebar itself,
 // unchanged; the topbar region lays the same blocks out in two rows, with the
 // Tools items in a menu; the sourcebar region is the /22 chrome (D22.jsx):
@@ -18,7 +18,7 @@ import { Button } from './ds/button';
 import { Badge } from './ds/badge';
 import { Input } from './ds/input';
 import { storeLabel } from '../lib/games';
-import { avatarHue, avatarHueStyle } from '../lib/social';
+import { avatarHueStyle } from '../lib/social';
 import { TIER_FILTERS, tierFilterValue } from '../lib/compat';
 import { FriendsSummary } from './FriendsSummary';
 import { PluginLogo } from './PluginLogo';
@@ -27,7 +27,7 @@ import { useVariant } from '../lib/theme';
 import { openCommandPalette } from './CommandPalette';
 import { STATUS_FILTERS, tierOptionLabel, statusOptionLabel, type StatusFilter } from './LibraryView';
 import type { TierFilter } from '../lib/compat';
-import type { Collection, Game, Job, SessionEvent, SocialView, StoreType, View } from '../types';
+import type { Collection, Game, Job, SessionEvent, StoreType, View } from '../types';
 import type { Ownership } from './LibraryView';
 
 type NavKey = 'dashboard' | 'library' | 'downloads' | 'activity' | 'fixes' | 'runners' | 'plugins' | 'storage' | 'settings';
@@ -52,8 +52,6 @@ interface ShellProps extends SidebarProps {
   onNewCollection?: () => void;
   /** The friends side panel is open (the avatar stays marked, #135). */
   friendsOpen?: boolean;
-  /** Banners between the top bar and the library bar (migration, #135). */
-  banner?: React.ReactNode;
   /** Library filter state, owned by App so the library bar and the list share it (#135). */
   tier?: TierFilter;
   onTier?: (v: TierFilter) => void;
@@ -334,12 +332,10 @@ function Topbar(p: ShellProps) {
 // (SourceFooter). Only the library and game views show the library bar;
 // Home and the pages get the full-width body.
 function SourcebarChrome(p: ShellProps) {
-  const { t } = useTranslation(['nav', 'common']);
   const libPage = p.view.name === 'library' || p.view.name === 'game';
   return (
     <div data-region="sourcebar" className="flex-none text-[13.5px]">
       <TopBar p={p} />
-      {p.banner}
       {libPage && <LibraryBar p={p} />}
     </div>
   );

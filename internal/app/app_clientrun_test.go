@@ -42,6 +42,32 @@ func setupEchoClient(t *testing.T, e *fixturesEnv) {
 	e.waitJob(t, j.ID, jobs.StateDone)
 }
 
+// clientWraps counts the commands the runner wrapped for the echo client. The
+// setup's installer is one of them, so a test that waits for a later command
+// counts first.
+func clientWraps(t *testing.T, e *fixturesEnv) int {
+	t.Helper()
+	n := 0
+	for _, rec := range runnerRecords(t, e) {
+		if rec["method"] == "runner.wrap" && rec["game_id"] == stores.ClientGameID("echo") {
+			n++
+		}
+	}
+	return n
+}
+
+// waitClientCommand waits for a client command beyond the first `before`.
+func waitClientCommand(t *testing.T, e *fixturesEnv, before int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for clientWraps(t, e) <= before {
+		if time.Now().After(deadline) {
+			t.Fatal("client command never started running")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func tinyInstallGame() types.Game {
 	return types.Game{ID: stores.GameID("echo", "tiny"), Source: "echo", Store: "echo",
 		StoreAppID: "tiny", Title: "Echo Tiny", Installable: true}
@@ -111,22 +137,13 @@ func TestClientRunCancelKillsCommand(t *testing.T) {
 		"ECHO_CLIENT_RUN_SLEEP": "30",
 	})
 	setupEchoClient(t, e)
+	wraps := clientWraps(t, e)
 	j, err := e.a.InstallGame(tinyInstallGame())
 	if err != nil {
 		t.Fatalf("InstallGame: %v", err)
 	}
 	waitRunning(t, e, j.ID)
-	// The command is up before the cancel lands.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if findWrap(t, e, stores.ClientGameID("echo")) != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("client command never started running")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitClientCommand(t, e, wraps)
 	if err := e.a.CancelJob(j.ID); err != nil {
 		t.Fatalf("CancelJob: %v", err)
 	}
@@ -355,21 +372,13 @@ func TestClientRunPluginExitFailsJob(t *testing.T) {
 		"ECHO_CLIENT_RUN_SLEEP": "30",
 	})
 	setupEchoClient(t, e)
+	wraps := clientWraps(t, e)
 	j, err := e.a.InstallGame(tinyInstallGame())
 	if err != nil {
 		t.Fatalf("InstallGame: %v", err)
 	}
 	waitRunning(t, e, j.ID)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if findWrap(t, e, stores.ClientGameID("echo")) != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("client command never started running")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitClientCommand(t, e, wraps)
 	e.a.failClientRuns("echo")
 	got := e.waitJob(t, j.ID, jobs.StateFailed)
 	if got.ErrorCode != "client.runPluginStopped" || got.ErrorParams["actionFr"] != "l'installation" ||

@@ -17,7 +17,7 @@ import { MonoLabel, Panel, cx } from '../ui';
 import { PluginLogo } from '../PluginLogo';
 import { formatBytes, storeLabel } from '../../lib/games';
 import { formatCount, formatDate, formatPercentValue } from '../../lib/format';
-import { pinLabel } from '../../lib/versions';
+import { pinText } from '../../lib/versions';
 import { ErrorNotice } from '../ErrorNotice';
 import { Input } from '@/components/ds/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ds/select';
@@ -700,7 +700,7 @@ export function InstallationPanel({
     // A game the store lists as installed may have no folder Platypus can name: say so.
     [t('game:installation.folder'), game.install_dir || (game.is_installed ? t('game:installation.unknownFolder') : '—'), game.install_dir || ''],
     [t('game:installation.version'), game.version || '—', game.version || ''],
-    ...(game.pinned ? [[t('game:installation.pinnedTo'), pinLabel(game.pinned), pinLabel(game.pinned)] as [string, React.ReactNode, string]] : []),
+    ...(game.pinned ? [[t('game:installation.pinnedTo'), pinText(t, game.pinned), pinText(t, game.pinned)] as [string, React.ReactNode, string]] : []),
     [t('game:installation.size'), formatBytes(game.size_bytes) || '—', formatBytes(game.size_bytes) || ''],
   ];
   return (

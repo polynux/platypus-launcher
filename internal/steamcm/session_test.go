@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"platypus/internal/depot"
 )
 
 func testToken(steamID uint64) string {
@@ -105,27 +107,31 @@ func withFakeCM(t *testing.T, hook string) {
 	t.Setenv("PLATYPUS_STEAM_CM_SERVER", hook)
 }
 
-func TestExchangeHappyPath(t *testing.T) {
-	f, host := startFake(t)
-	withFakeCM(t, host)
-	_ = f
-	tok, err := Exchange(context.Background(), testToken(76561198))
+// accessToken logs on and trades the refresh token for an access token, the
+// service call these tests make through Dial and Session.Call.
+func accessToken() (string, error) {
+	token := testToken(76561198)
+	s, err := Dial(context.Background(), token)
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
-	if tok == "" {
-		t.Fatal("empty access token")
+	defer s.Close()
+	e := &depot.Enc{}
+	e.Str(1, token)
+	e.Fixed64(2, 76561198)
+	body, err := s.Call("Authentication.GenerateAccessTokenForApp#1", e.Bytes(), 30*time.Second)
+	if err != nil {
+		return "", err
 	}
-	if exp := TokenExpiry(tok); time.Until(exp) < time.Hour-time.Minute {
-		t.Fatalf("token ttl too short: %v", exp)
-	}
+	m, err := depot.Decode(body)
+	return string(m.Bytes(1)), err
 }
 
 func TestExchangeErrorsAreHonest(t *testing.T) {
 	_, host := startFake(t)
 	withFakeCM(t, host)
 	setLogonEresult(t, 27) // Expired
-	_, err := Exchange(context.Background(), testToken(76561198))
+	_, err := accessToken()
 	ce, ok := err.(*CMError)
 	if !ok || !ce.Auth {
 		t.Fatalf("Expired must be auth: %v", err)
@@ -134,13 +140,13 @@ func TestExchangeErrorsAreHonest(t *testing.T) {
 		t.Fatalf("message must name the EResult: %v", err)
 	}
 	setLogonEresult(t, 20) // ServiceUnavailable stays ordinary
-	_, err = Exchange(context.Background(), testToken(76561198))
+	_, err = accessToken()
 	if ce, ok := err.(*CMError); !ok || ce.Auth {
 		t.Fatalf("ServiceUnavailable must NOT be auth: %v", err)
 	}
 	setLogonEresult(t, 1)
 	setServiceEresult(t, 15) // AccessDenied on exchange is not "logged out"
-	_, err = Exchange(context.Background(), testToken(76561198))
+	_, err = accessToken()
 	if ce, ok := err.(*CMError); !ok || ce.Auth {
 		t.Fatalf("AccessDenied on exchange must NOT be auth: %v", err)
 	}
@@ -167,7 +173,7 @@ func TestMultiAndHeartbeat(t *testing.T) {
 	withFakeCM(t, host)
 	setWrapMulti(t, true)
 	setHeartbeat(t, true)
-	if _, err := Exchange(context.Background(), testToken(76561198)); err != nil {
+	if _, err := accessToken(); err != nil {
 		t.Fatalf("multi-wrapped logon: %v", err)
 	}
 	// The fake records the reply when its read loop gets to it; poll
@@ -286,7 +292,7 @@ func TestExchangeAgainstPythonFakeCM(t *testing.T) {
 	}
 	endpoint := "127.0.0.1:" + strings.TrimSpace(string(buf[:n]))
 	withFakeCM(t, endpoint)
-	tok, err := Exchange(context.Background(), testToken(76561198))
+	tok, err := accessToken()
 	if err != nil {
 		t.Fatal(err)
 	}

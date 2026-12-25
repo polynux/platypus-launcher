@@ -23,7 +23,7 @@
   --color-surface-strong: rgba(255, 255, 255, 0.06);
   --color-hairline: rgba(255, 255, 255, 0.07);
   --color-hairline-strong: rgba(255, 255, 255, 0.12);
-  --color-popover: var(--popover);
+  --color-popover: #191410;
   --color-glass: rgba(25, 20, 16, 0.82);
   --color-accent: oklch(82.8% 0.189 84.429);
   --color-accent-strong: oklch(87.9% 0.169 91.605);
@@ -43,28 +43,9 @@
   --color-danger: oklch(63.7% 0.237 25.331);
   --color-focus: oklch(87.9% 0.169 91.605);
 
-  /* Type floor (DESIGN.md §1.4): mono uppercase labels, and body/hints/notes. */
+  /* Type floor (DESIGN.md, "Type"): mono uppercase labels, and body/hints/notes. */
   --text-micro: 0.71875rem; /* 11.5px */
   --text-hint: 0.75rem; /* 12px */
-
-  /* shadcn semantic tokens, mapped onto Platypus's palette so ds/ components inherit the look. */
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
 
   --animate-modal-in: modal-in 150ms ease-out;
   --animate-sheet-in: sheet-in 180ms ease-out;
@@ -79,24 +60,6 @@
 }
 
 :root {
-  --background: #130f0a;
-  --foreground: #ece6da;
-  --card: #191410;
-  --card-foreground: #ece6da;
-  --popover: #191410;
-  --popover-foreground: #ece6da;
-  --primary: #fbbf24;
-  --primary-foreground: #130f0a;
-  --secondary: rgba(255, 255, 255, 0.06);
-  --secondary-foreground: rgba(255, 255, 255, 0.8);
-  --muted: rgba(255, 255, 255, 0.06);
-  --muted-foreground: rgba(255, 255, 255, 0.55);
-  --destructive: #f87171;
-  --border: rgba(255, 255, 255, 0.07);
-  --input: rgba(255, 255, 255, 0.07);
-  --ring: rgba(252, 211, 77, 0.8);
-  --accent-foreground: #130f0a;
-  --radius: 0.75rem;
   /* The background wash of .app-wash. A theme sets it at runtime (lib/theme.ts). */
   --app-wash:
     radial-gradient(1100px 620px at 14% -8%, rgba(150, 96, 58, 0.46), transparent 58%),
@@ -427,24 +390,10 @@
 @property --color-text-body { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.7); }
 @property --color-text-muted { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.55); }
 @property --color-text-faint { syntax: "<color>"; inherits: true; initial-value: #78716c; }
-@property --foreground { syntax: "<color>"; inherits: true; initial-value: #ece6da; }
 @property --color-accent { syntax: "<color>"; inherits: true; initial-value: oklch(82.8% 0.189 84.429); }
 @property --color-accent-strong { syntax: "<color>"; inherits: true; initial-value: oklch(87.9% 0.169 91.605); }
 @property --color-accent-dim { syntax: "<color>"; inherits: true; initial-value: #2f240d; }
 @property --color-on-accent { syntax: "<color>"; inherits: true; initial-value: #130f0a; }
-@property --background { syntax: "<color>"; inherits: true; initial-value: #130f0a; }
-@property --card { syntax: "<color>"; inherits: true; initial-value: #191410; }
-@property --card-foreground { syntax: "<color>"; inherits: true; initial-value: #ece6da; }
-@property --popover { syntax: "<color>"; inherits: true; initial-value: #191410; }
-@property --popover-foreground { syntax: "<color>"; inherits: true; initial-value: #ece6da; }
-@property --primary { syntax: "<color>"; inherits: true; initial-value: #fbbf24; }
-@property --primary-foreground { syntax: "<color>"; inherits: true; initial-value: #130f0a; }
-@property --accent-foreground { syntax: "<color>"; inherits: true; initial-value: #130f0a; }
-@property --secondary { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.06); }
-@property --muted { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.06); }
-@property --muted-foreground { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.55); }
-@property --border { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.07); }
-@property --input { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.07); }
 
 /* The 0.6s fade is on only while a tone is painted, so a theme switch stays
    instant (lib/gameTone.ts adds the class around its own paint). */
@@ -453,9 +402,7 @@
     --color-ground, --color-raised, --color-surface, --color-surface-strong,
     --color-hairline, --color-text, --color-text-body, --color-text-muted,
     --color-text-faint, --color-accent, --color-accent-strong,
-    --color-accent-dim, --color-on-accent, --foreground, --background, --card, --card-foreground, --popover,
-    --popover-foreground, --primary, --primary-foreground, --accent-foreground,
-    --secondary, --muted, --muted-foreground, --border, --input;
+    --color-accent-dim, --color-on-accent;
   transition-duration: 600ms;
   transition-timing-function: ease;
 }

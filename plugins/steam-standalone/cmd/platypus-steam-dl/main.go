@@ -2,7 +2,7 @@
 // plugin, replacing DepotDownloader for installs and logins. It speaks
 // one subcommand per argv:
 //
-//	platypus-steam-dl size|install|update|verify|terms|versions|unlock|auth|cloud|family-running|dlc|workshop|shader
+//	platypus-steam-dl size|install|update|verify|terms|versions|unlock|auth|cloud|family-running|dlc|workshop|shader|redeem
 //
 // The request (app id, branch, dirs, and the refresh token) arrives as one
 // JSON object on stdin — the token never goes in argv (visible in
@@ -31,7 +31,7 @@ import (
 
 func main() {
 	if len(os.Args) != 2 {
-		fatal("error", "usage: platypus-steam-dl size|install|update|verify|terms|versions|unlock|auth|cloud|family-running|dlc|workshop|shader")
+		fatal("error", "usage: platypus-steam-dl size|install|update|verify|terms|versions|unlock|auth|cloud|family-running|dlc|workshop|shader|redeem")
 	}
 	if os.Args[1] == "auth" {
 		if err := runAuth(context.Background()); err != nil {
@@ -79,8 +79,8 @@ func main() {
 		return
 	}
 	// STEAM-12: SIGINT (job.cancel) cancels the context instead of killing
-	// immediately, so DownloadStream aborts and the deferred flusher saves
-	// JobState + staging before exit; the next run fetches only missing.
+	// immediately, so DownloadStream aborts and the staged chunks stay
+	// whole; the next run fetches only the missing ones.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var runErr error
@@ -107,8 +107,10 @@ func main() {
 		runErr = runDLC(ctx, req)
 	case "workshop":
 		runErr = runWorkshop(ctx, req)
+	case "redeem":
+		runErr = runRedeem(ctx, req)
 	default:
-		fatal("error", "usage: platypus-steam-dl size|install|update|verify|terms|versions|unlock|auth|cloud|family-running|dlc|workshop|shader")
+		fatal("error", "usage: platypus-steam-dl size|install|update|verify|terms|versions|unlock|auth|cloud|family-running|dlc|workshop|shader|redeem")
 	}
 	if runErr != nil {
 		var wpe wrongPasswordError
@@ -164,6 +166,8 @@ type request struct {
 	// when the caller already knows the group (the plugin's Web API
 	// fetch does); zero means look it up over the CM.
 	FamilyGroupID uint64 `json:"family_group_id"`
+	// Key is the redeem subcommand's product code. Stdin only, never logged.
+	Key string `json:"key"`
 }
 
 type cmErr struct {

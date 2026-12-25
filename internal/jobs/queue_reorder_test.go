@@ -65,7 +65,7 @@ func TestMoveToFrontPausedJobStartsNextAfterResume(t *testing.T) {
 	first, _ := q.Add(KindInstall, "echo", "g1", "g1", "One", filepath.Join(t.TempDir(), "x"))
 	second, _ := q.Add(KindInstall, "echo", "g2", "g2", "Two", filepath.Join(t.TempDir(), "y"))
 	third, _ := q.Add(KindInstall, "echo", "g3", "g3", "Three", filepath.Join(t.TempDir(), "z"))
-	waitState(t, q, first.ID, StateRunning)
+	waitStarted(t, q, first.ID)
 	if err := q.Pause(context.Background(), third.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestMoveToFrontStaysBehindTheRunningJob(t *testing.T) {
 	b := &fakeBackend{}
 	q, path := newQueue(t, b)
 	paused, _ := q.Add(KindInstall, "echo", "g1", "g1", "One", filepath.Join(t.TempDir(), "x"))
-	waitState(t, q, paused.ID, StateRunning)
+	waitStarted(t, q, paused.ID)
 	if err := q.Pause(context.Background(), paused.ID); err != nil {
 		t.Fatal(err)
 	}

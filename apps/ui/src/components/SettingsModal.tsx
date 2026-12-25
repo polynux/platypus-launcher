@@ -4,7 +4,6 @@ import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import { Copy, Trash2, X } from 'lucide-react';
 import type { Game, GameSettings, PrefixPreset, PrefixShare, ProtonVersion, RunnerEnv, SettingGroup as SchemaGroup } from '../types';
-import { Modal } from './Modal';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ds/select';
 import { Button } from '@/components/ds/button';
 import { Input } from '@/components/ds/input';
@@ -14,21 +13,18 @@ import { LauncherApi } from '../effect/runtime';
 import { WINETRICKS_VERBS, envKeyError, envToRows, rowsToEnv, steamLaunchOptions, type EnvRow } from '../lib/settings';
 import { RunnerChoices } from './RunnerChoices';
 
-interface Props {
+interface GeneralProps {
   game: Game;
   runners: ProtonVersion[];
   onClose: () => void;
   onSave: (s: GameSettings) => Promise<void>; // i18n:allow: Promise return type, not user-facing text
   onCopied: () => void;
-}
-
-interface GeneralProps extends Props {
   /** Reports whether there are unsaved edits, so the owner can keep Esc and click-outside inert. */
   onDirty?: (dirty: boolean) => void;
-  /** Inside a tab of the game settings: no title row or close button of its own. */
-  embedded?: boolean;
-  /** The game's executable changed (or its bit did): the library should reload. */
+  /** The core changed the game (its executable or bit, a preset's settings): the library should reload. */
   onChanged?: () => void;
+  /** The draft the settings dialog owns and shares between its tabs. */
+  draftState: GameSettingsDraft;
 }
 
 /** Sentinel value of the prefix picker: the game's own prefix (""), since Radix forbids ''. */
@@ -92,8 +88,7 @@ function SettingGroup({ label, heading = true, children }: { label: string; head
 /** One shared draft of a game's settings (issue #59): Suggested tweaks and
  *  General's Advanced section edit the same object, so a save from either
  *  tab writes the merged current values and never a stale copy over the
- *  other tab's changes. The dialog owns it; GeneralSettings uses it when
- *  given, else falls back to its own (the standalone dialog). */
+ *  other tab's changes. The dialog owns it. */
 export interface GameSettingsDraft {
   draft: GameSettings;
   setDraft: React.Dispatch<React.SetStateAction<GameSettings>>;
@@ -183,12 +178,10 @@ export function useGameSettingsDraft(game: Game): GameSettingsDraft {
 }
 
 /** The launcher's own settings for one game (runner, wrappers, env…): the form
- *  of the "General" tab, and of the standalone settings dialog. */
-export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDirty, embedded, onChanged, draftState }: GeneralProps & { draftState?: GameSettingsDraft }) {
+ *  of the "General" tab. */
+export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDirty, onChanged, draftState }: GeneralProps) {
   const { t } = useTranslation(['gameSettings', 'common']);
-  const fallback = useGameSettingsDraft(game);
-  const shared = draftState ?? fallback;
-  const { draft, setDraft, envRows, setEnvRows, nextRowId, current, dirty, markClean, applySaved } = shared;
+  const { draft, setDraft, envRows, setEnvRows, nextRowId, current, dirty, markClean, applySaved } = draftState;
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const [preview, setPreview] = useState<{ cmd?: string; err?: string }>({});
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setDraft((d) => ({ ...d, [k]: v }));
@@ -285,18 +278,6 @@ export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDi
 
   return (
     <div className="@container">
-      {!embedded && (
-        <div className="mb-6 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-[20px] font-extrabold tracking-tight">{t('gameSettings:modal.heading')}</h2>
-            <div className="font-mono text-hint text-text-muted">{game.title}</div>
-          </div>
-          <Button variant="neutral" size="icon" onClick={onClose} aria-label={t('common:close')} className="size-8">
-            <X className="size-4" />
-          </Button>
-        </div>
-      )}
-
       {isSteamClient && (
         <div className="mb-6 rounded-2xl bg-info/[0.07] p-4 ring-1 ring-info/25">
           <p className="text-[12.5px] leading-relaxed text-sky-100/85">
@@ -455,7 +436,7 @@ export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDi
                   game={game}
                   current={current}
                   dirty={dirty}
-                  onApplied={(saved) => applySaved({ ...game.settings, ...saved })}
+                  onApplied={(saved) => { applySaved({ ...game.settings, ...saved }); onChanged?.(); }}
                 />
               </div>
             )}
@@ -798,17 +779,5 @@ export function CustomProgram({ game, detected, runMode, onRunMode, onChanged }:
         </div>
       )}
     </SettingGroup>
-  );
-}
-
-/** The standalone dialog around the general settings (the game page's own tab
- *  shell uses GeneralSettings directly). */
-export function SettingsModal(p: Props) {
-  const { t } = useTranslation('gameSettings');
-  const [dirty, setDirty] = useState(false);
-  return (
-    <Modal label={t('gameSettings:modal.title', { title: p.game.title })} onClose={p.onClose} dismissable={!dirty} size="xl">
-      <GeneralSettings {...p} onDirty={setDirty} />
-    </Modal>
   );
 }

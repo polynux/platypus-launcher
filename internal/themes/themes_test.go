@@ -335,12 +335,12 @@ func TestTokenValueGrammar(t *testing.T) {
 }
 
 func TestFontStacks(t *testing.T) {
-	got, err := fontStack(`"JetBrains Mono" , monospace`)
+	got, err := (&Theme{}).fontStackCustom(`"JetBrains Mono" , monospace`)
 	if err != nil || got != `"JetBrains Mono", monospace` {
 		t.Fatalf("fontStack = %q, %v", got, err)
 	}
 	for _, v := range []string{`"Comic Sans"`, `Hanken Grotesk`, `url(font.woff2)`, ``} {
-		if _, err := fontStack(v); err == nil {
+		if _, err := (&Theme{}).fontStackCustom(v); err == nil {
 			t.Errorf("fontStack(%q) accepted", v)
 		}
 	}

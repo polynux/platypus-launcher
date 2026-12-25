@@ -29,69 +29,6 @@ Every name below comes from `internal/themes.Catalog`. A theme that names anythi
 | --- | --- | --- | --- | --- |
 | `game-tone` | `off`, `accent`, `whole` | `off` | `1.0` | — |
 
-## `dashboard.top`
-
-- since: `1.0`
-- kind: `region`
-
-## `dashboard.main`
-
-- since: `1.0`
-- kind: `region`
-
-## `dashboard.side`
-
-- since: `1.0`
-- kind: `region`
-
-## `dashboard.bottom`
-
-- since: `1.0`
-- kind: `region`
-
-## `dashboard.hero`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `dashboard.welcome`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `dashboard.empty`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `dashboard.continue`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `dashboard.waiting`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
-
-## `dashboard.recent`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
-
-## `dashboard.activity`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-- attrs: `limit` (int 1..50)
-
 ## `view-header`
 
 - since: `1.0`
@@ -158,57 +95,6 @@ Every name below comes from `internal/themes.Catalog`. A theme that names anythi
 | --- | --- | --- | --- | --- |
 | `navigation` | `sidebar`, `topbar`, `sourcebar` | `sidebar` | `1.0` | — |
 
-## `shell.sidebar`
-
-- since: `1.0`
-- kind: `region`
-
-## `shell.topbar`
-
-- since: `1.0`
-- kind: `region`
-
-## `shell.sourcebar`
-
-- since: `1.0`
-- kind: `region`
-
-## `shell.nav`
-
-- since: `1.0`
-- kind: `block`
-- region: `sidebar`
-
-## `shell.tools`
-
-- since: `1.0`
-- kind: `block`
-- region: `sidebar`
-
-## `shell.collections`
-
-- since: `1.0`
-- kind: `block`
-- region: `sidebar`
-
-## `shell.sources`
-
-- since: `1.0`
-- kind: `block`
-- region: `sidebar`
-
-## `shell.store`
-
-- since: `1.0`
-- kind: `block`
-- region: `sidebar`
-
-## `shell.footer`
-
-- since: `1.0`
-- kind: `block`
-- region: `sidebar`
-
 ## `game-tile`
 
 - since: `1.0`
@@ -248,106 +134,6 @@ Every name below comes from `internal/themes.Catalog`. A theme that names anythi
 | --- | --- | --- | --- | --- |
 | `presentation` | `grid`, `list-detail` | `grid` | `1.0` | — |
 
-## `library.top`
-
-- since: `1.0`
-- kind: `region`
-
-## `library.main`
-
-- since: `1.0`
-- kind: `region`
-
-## `library.side`
-
-- since: `1.0`
-- kind: `region`
-
-## `library.bottom`
-
-- since: `1.0`
-- kind: `region`
-
-## `library.header`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `library.title`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `library.mode`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `library.search`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `library.chips`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `library.filters`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `library.warnings`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `library.empty`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `library.last-played`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-
-## `library.all-titles`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-
-## `library.activity`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-- attrs: `limit` (int 1..50)
-
-## `library.recent`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-
-## `library.table`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-
 ## `hero`
 
 - since: `1.0`
@@ -369,98 +155,6 @@ Every name below comes from `internal/themes.Catalog`. A theme that names anythi
 | `chips` | `glass`, `solid` | `solid` | `1.0` | `hero.chips` |
 | `logo` | `title`, `logo` | `title` | `1.0` | — |
 
-## `dashboard.attention`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `game.heading`
-
-- since: `1.0`
-- kind: `block`
-- region: `hero`
-
-## `game.actions`
-
-- since: `1.0`
-- kind: `block`
-- region: `hero`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `storage.top`
-
-- since: `1.0`
-- kind: `region`
-
-## `storage.main`
-
-- since: `1.0`
-- kind: `region`
-
-## `storage.side`
-
-- since: `1.0`
-- kind: `region`
-
-## `storage.header`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `storage.drives`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `storage.games`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `plugins.top`
-
-- since: `1.0`
-- kind: `region`
-
-## `plugins.main`
-
-- since: `1.0`
-- kind: `region`
-
-## `plugins.side`
-
-- since: `1.0`
-- kind: `region`
-
-## `plugins.header`
-
-- since: `1.0`
-- kind: `block`
-- region: `top`
-
-## `plugins.store`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `plugins.data`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `plugins.builtin`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
 ## `game`
 
 - since: `1.0`
@@ -468,112 +162,6 @@ Every name below comes from `internal/themes.Catalog`. A theme that names anythi
 | axis | values | default | since | inherits |
 | --- | --- | --- | --- | --- |
 | `structure` | `sections`, `tabs` | `sections` | `1.0` | — |
-
-## `game.hero`
-
-- since: `1.0`
-- kind: `region`
-
-## `game.main`
-
-- since: `1.0`
-- kind: `region`
-
-## `game.side`
-
-- since: `1.0`
-- kind: `region`
-
-## `game.bottom`
-
-- since: `1.0`
-- kind: `region`
-
-## `game.back`
-
-- since: `1.0`
-- kind: `block`
-- region: `hero`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `game.outside`
-
-- since: `1.0`
-- kind: `block`
-- region: `hero`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `game.note`
-
-- since: `1.0`
-- kind: `block`
-- region: `hero`
-
-## `game.media`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `game.about`
-
-- since: `1.0`
-- kind: `block`
-- region: `main`
-
-## `game.achievements-progress`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-
-## `game.achievements`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-
-## `game.activity`
-
-- since: `1.0`
-- kind: `block`
-- region: `bottom`
-
-## `game.compat`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
-
-## `game.crash`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
-
-## `game.status`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
-
-## `game.collections`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
-
-## `game.installation`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
-
-## `game.copies`
-
-- since: `1.0`
-- kind: `block`
-- region: `side`
 
 ## `dashboard`
 
@@ -665,278 +253,181 @@ Every name below comes from `internal/themes.Catalog`. A theme that names anythi
 | --- | --- | --- | --- | --- |
 | `style` | `card`, `pill` | `card` | `1.1` | — |
 
-## `activity.top`
-
-- since: `1.2`
-- kind: `region`
-
-## `activity.main`
-
-- since: `1.2`
-- kind: `region`
-
-## `activity.header`
-
-- since: `1.2`
-- kind: `block`
-- region: `top`
-
-## `activity.filter`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-
-## `activity.days`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-
-## `fixes.top`
-
-- since: `1.2`
-- kind: `region`
-
-## `fixes.main`
-
-- since: `1.2`
-- kind: `region`
-
-## `fixes.header`
-
-- since: `1.2`
-- kind: `block`
-- region: `top`
-
-## `fixes.cards`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `runners.top`
-
-- since: `1.2`
-- kind: `region`
-
-## `runners.main`
-
-- since: `1.2`
-- kind: `region`
-
-## `runners.header`
-
-- since: `1.2`
-- kind: `block`
-- region: `top`
-
-## `runners.default`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `runners.installed`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `runners.available`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `downloads.top`
-
-- since: `1.2`
-- kind: `region`
-
-## `downloads.main`
-
-- since: `1.2`
-- kind: `region`
-
-## `downloads.header`
-
-- since: `1.2`
-- kind: `block`
-- region: `top`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `downloads.queue`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `downloads.finished`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.main`
-
-- since: `1.2`
-- kind: `region`
-
-## `settings.language`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.tray`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.theme`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.appearance`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.folders`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.prefixes`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.cleanup`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.backups`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.cloud`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.ratings`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.artwork`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.gameinfo`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.chat`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `settings.notices`
-
-- since: `1.2`
-- kind: `block`
-- region: `main`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `library-header.bar`
-
-- since: `1.2`
-- kind: `region`
-
-## `library-header.sub`
-
-- since: `1.2`
-- kind: `region`
-
-## `library-header.title`
-
-- since: `1.2`
-- kind: `block`
-- region: `bar`
-
-## `library-header.mode`
-
-- since: `1.2`
-- kind: `block`
-- region: `bar`
-
-## `library-header.search`
-
-- since: `1.2`
-- kind: `block`
-- region: `bar`
-
-## `library-header.sort`
-
-- since: `1.2`
-- kind: `block`
-- region: `bar`
-
-## `library-header.filters`
-
-- since: `1.2`
-- kind: `block`
-- region: `bar`
-
-## `library-header.warnings`
-
-- since: `1.2`
-- kind: `block`
-- region: `sub`
-- required: yes (a layout that leaves it out still gets it, with a warning)
-
-## `library-header.chips`
-
-- since: `1.2`
-- kind: `block`
-- region: `sub`
-
+## Regions and blocks per view
+
+A layout that leaves a required block out still gets it, with a warning.
+
+### `dashboard`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.0` |
+| `main` | region |  |  |  | `1.0` |
+| `side` | region |  |  |  | `1.0` |
+| `bottom` | region |  |  |  | `1.0` |
+| `hero` | block | `top` |  |  | `1.0` |
+| `welcome` | block | `top` |  |  | `1.0` |
+| `empty` | block | `top` |  |  | `1.0` |
+| `continue` | block | `main` |  |  | `1.0` |
+| `waiting` | block | `side` |  |  | `1.0` |
+| `recent` | block | `side` |  |  | `1.0` |
+| `activity` | block | `bottom` |  | `limit` (int 1..50) | `1.0` |
+| `attention` | block | `top` |  |  | `1.0` |
+
+### `shell`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `sidebar` | region |  |  |  | `1.0` |
+| `topbar` | region |  |  |  | `1.0` |
+| `sourcebar` | region |  |  |  | `1.0` |
+| `nav` | block | `sidebar` |  |  | `1.0` |
+| `tools` | block | `sidebar` |  |  | `1.0` |
+| `collections` | block | `sidebar` |  |  | `1.0` |
+| `sources` | block | `sidebar` |  |  | `1.0` |
+| `store` | block | `sidebar` |  |  | `1.0` |
+| `footer` | block | `sidebar` |  |  | `1.0` |
+
+### `library`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.0` |
+| `main` | region |  |  |  | `1.0` |
+| `side` | region |  |  |  | `1.0` |
+| `bottom` | region |  |  |  | `1.0` |
+| `header` | block | `top` |  |  | `1.0` |
+| `title` | block | `main` |  |  | `1.0` |
+| `mode` | block | `main` |  |  | `1.0` |
+| `search` | block | `main` |  |  | `1.0` |
+| `chips` | block | `main` |  |  | `1.0` |
+| `filters` | block | `main` |  |  | `1.0` |
+| `warnings` | block | `top` | yes |  | `1.0` |
+| `empty` | block | `top` |  |  | `1.0` |
+| `last-played` | block | `bottom` |  |  | `1.0` |
+| `all-titles` | block | `bottom` |  |  | `1.0` |
+| `activity` | block | `bottom` |  | `limit` (int 1..50) | `1.0` |
+| `recent` | block | `bottom` |  |  | `1.0` |
+| `table` | block | `bottom` |  |  | `1.0` |
+
+### `game`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `heading` | block | `hero` |  |  | `1.0` |
+| `actions` | block | `hero` | yes |  | `1.0` |
+| `hero` | region |  |  |  | `1.0` |
+| `main` | region |  |  |  | `1.0` |
+| `side` | region |  |  |  | `1.0` |
+| `bottom` | region |  |  |  | `1.0` |
+| `back` | block | `hero` | yes |  | `1.0` |
+| `outside` | block | `hero` | yes |  | `1.0` |
+| `note` | block | `hero` |  |  | `1.0` |
+| `media` | block | `main` |  |  | `1.0` |
+| `about` | block | `main` |  |  | `1.0` |
+| `achievements-progress` | block | `bottom` |  |  | `1.0` |
+| `achievements` | block | `bottom` |  |  | `1.0` |
+| `activity` | block | `bottom` |  |  | `1.0` |
+| `compat` | block | `side` |  |  | `1.0` |
+| `crash` | block | `side` |  |  | `1.0` |
+| `status` | block | `side` |  |  | `1.0` |
+| `collections` | block | `side` |  |  | `1.0` |
+| `installation` | block | `side` |  |  | `1.0` |
+| `copies` | block | `side` |  |  | `1.0` |
+
+### `storage`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.0` |
+| `main` | region |  |  |  | `1.0` |
+| `side` | region |  |  |  | `1.0` |
+| `header` | block | `top` |  |  | `1.0` |
+| `drives` | block | `main` |  |  | `1.0` |
+| `games` | block | `main` |  |  | `1.0` |
+
+### `plugins`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.0` |
+| `main` | region |  |  |  | `1.0` |
+| `side` | region |  |  |  | `1.0` |
+| `header` | block | `top` |  |  | `1.0` |
+| `store` | block | `main` | yes |  | `1.0` |
+| `data` | block | `main` |  |  | `1.0` |
+| `builtin` | block | `main` |  |  | `1.0` |
+
+### `activity`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.2` |
+| `main` | region |  |  |  | `1.2` |
+| `header` | block | `top` |  |  | `1.2` |
+| `filter` | block | `main` |  |  | `1.2` |
+| `days` | block | `main` |  |  | `1.2` |
+
+### `fixes`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.2` |
+| `main` | region |  |  |  | `1.2` |
+| `header` | block | `top` |  |  | `1.2` |
+| `cards` | block | `main` | yes |  | `1.2` |
+
+### `runners`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.2` |
+| `main` | region |  |  |  | `1.2` |
+| `header` | block | `top` |  |  | `1.2` |
+| `default` | block | `main` | yes |  | `1.2` |
+| `installed` | block | `main` | yes |  | `1.2` |
+| `available` | block | `main` | yes |  | `1.2` |
+
+### `downloads`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `top` | region |  |  |  | `1.2` |
+| `main` | region |  |  |  | `1.2` |
+| `header` | block | `top` | yes |  | `1.2` |
+| `queue` | block | `main` | yes |  | `1.2` |
+| `finished` | block | `main` | yes |  | `1.2` |
+
+### `settings`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `main` | region |  |  |  | `1.2` |
+| `language` | block | `main` | yes |  | `1.2` |
+| `tray` | block | `main` | yes |  | `1.2` |
+| `theme` | block | `main` | yes |  | `1.2` |
+| `appearance` | block | `main` | yes |  | `1.2` |
+| `folders` | block | `main` | yes |  | `1.2` |
+| `prefixes` | block | `main` | yes |  | `1.2` |
+| `cleanup` | block | `main` | yes |  | `1.2` |
+| `backups` | block | `main` | yes |  | `1.2` |
+| `cloud` | block | `main` | yes |  | `1.2` |
+| `ratings` | block | `main` | yes |  | `1.2` |
+| `artwork` | block | `main` | yes |  | `1.2` |
+| `gameinfo` | block | `main` | yes |  | `1.2` |
+| `chat` | block | `main` | yes |  | `1.2` |
+| `notices` | block | `main` | yes |  | `1.2` |
+
+### `library-header`
+
+| name | kind | region | required | attrs | since |
+| --- | --- | --- | --- | --- | --- |
+| `bar` | region |  |  |  | `1.2` |
+| `sub` | region |  |  |  | `1.2` |
+| `title` | block | `bar` |  |  | `1.2` |
+| `mode` | block | `bar` |  |  | `1.2` |
+| `search` | block | `bar` |  |  | `1.2` |
+| `sort` | block | `bar` |  |  | `1.2` |
+| `filters` | block | `bar` |  |  | `1.2` |
+| `warnings` | block | `sub` | yes |  | `1.2` |
+| `chips` | block | `sub` |  |  | `1.2` |

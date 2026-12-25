@@ -32,7 +32,7 @@ func (f *fakeWikiSource) Lookup(ctx context.Context, appID string) (WikiRecord, 
 	return rec, nil
 }
 
-func newWikiService(t *testing.T, online *bool) (*Service, *fakeWikiSource, *clock, string) {
+func newWikiService(t *testing.T) (*Service, *fakeWikiSource, *clock, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "cache.json")
 	cache, err := OpenCache(path)
@@ -43,7 +43,7 @@ func newWikiService(t *testing.T, online *bool) (*Service, *fakeWikiSource, *clo
 	src := &fakeWikiSource{pages: map[string]WikiRecord{
 		"900101": {Title: "Example Horror Game", DRM: []string{"Steam"}, Removed: []RemovedDRM{{Name: "Denuvo", Date: "2023-04-10"}}},
 	}}
-	s := &Service{Cache: cache, Wiki: src, Online: func() bool { return *online }, Now: ck.now, FirstWait: time.Second}
+	s := &Service{Cache: cache, Wiki: src, Now: ck.now, FirstWait: time.Second}
 	return s, src, ck, path
 }
 
@@ -64,8 +64,7 @@ func settle(t *testing.T, s *Service, key string) {
 }
 
 func TestWikiFirstLookWaitsForTheAnswerThenCaches(t *testing.T) {
-	on := true
-	s, src, _, _ := newWikiService(t, &on)
+	s, src, _, _ := newWikiService(t)
 	a, ok := s.WikiPage(context.Background(), "900101")
 	if !ok || !a.Found || a.Record.Title != "Example Horror Game" || a.Stale {
 		t.Fatalf("first answer %+v ok %v", a, ok)
@@ -76,8 +75,7 @@ func TestWikiFirstLookWaitsForTheAnswerThenCaches(t *testing.T) {
 }
 
 func TestWikiHitIsKeptAMonthAndMissAWeek(t *testing.T) {
-	on := true
-	s, src, ck, _ := newWikiService(t, &on)
+	s, src, ck, _ := newWikiService(t)
 	ctx := context.Background()
 	s.WikiPage(ctx, "900101")
 	s.WikiPage(ctx, "42") // no page
@@ -106,27 +104,24 @@ func TestWikiHitIsKeptAMonthAndMissAWeek(t *testing.T) {
 	}
 }
 
-func TestWikiOfflineServesTheCacheAndAsksNothing(t *testing.T) {
-	on := true
-	s, src, ck, _ := newWikiService(t, &on)
+func TestWikiCacheOnlyServesTheCacheAndAsksNothing(t *testing.T) {
+	s, src, ck, _ := newWikiService(t)
 	s.WikiPage(context.Background(), "900101")
-	on = false
 	ck.add(90 * 24 * time.Hour)
-	a, ok := s.WikiPage(context.Background(), "900101")
+	a, ok := s.WikiPageCacheOnly("900101")
 	if !ok || !a.Found || !a.Stale || a.Record.Removed[0].Date != "2023-04-10" {
 		t.Fatalf("offline answer %+v ok %v", a, ok)
 	}
-	if src.calls.Load() != 1 {
-		t.Fatalf("%d asks while offline, want the one from before", src.calls.Load())
-	}
-	if _, ok := s.WikiPage(context.Background(), "42"); ok {
+	if _, ok := s.WikiPageCacheOnly("42"); ok {
 		t.Fatal("offline with nothing saved must give no answer")
+	}
+	if len(s.refreshing) != 0 || src.calls.Load() != 1 {
+		t.Fatalf("%d asks while offline, want the one from before", src.calls.Load())
 	}
 }
 
 func TestWikiFailureCoolsDownAndIsNotAskedAgainAtOnce(t *testing.T) {
-	on := true
-	s, src, ck, _ := newWikiService(t, &on)
+	s, src, ck, _ := newWikiService(t)
 	src.err = errors.New("PCGamingWiki answered 429")
 	if _, ok := s.WikiPage(context.Background(), "900101"); ok {
 		t.Fatal("a failed lookup with nothing saved is no answer")
@@ -145,14 +140,13 @@ func TestWikiFailureCoolsDownAndIsNotAskedAgainAtOnce(t *testing.T) {
 }
 
 func TestWikiAnswerSurvivesARestart(t *testing.T) {
-	on := true
-	s, src, _, path := newWikiService(t, &on)
+	s, src, _, path := newWikiService(t)
 	s.WikiPage(context.Background(), "900101")
 	reopened, err := OpenCache(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2 := &Service{Cache: reopened, Wiki: src, Online: func() bool { return false }, Now: s.Now}
+	s2 := &Service{Cache: reopened, Wiki: src, Now: s.Now}
 	a, ok := s2.WikiPage(context.Background(), "900101")
 	if !ok || a.Record.Title != "Example Horror Game" || src.calls.Load() != 1 {
 		t.Fatalf("after restart %+v ok %v, asks %d", a, ok, src.calls.Load())
@@ -160,8 +154,7 @@ func TestWikiAnswerSurvivesARestart(t *testing.T) {
 }
 
 func TestWikiRejectsNonNumericAppIDWithoutAsking(t *testing.T) {
-	on := true
-	s, src, _, _ := newWikiService(t, &on)
+	s, src, _, _ := newWikiService(t)
 	if _, ok := s.WikiPage(context.Background(), "Example Puzzle Game"); ok || src.calls.Load() != 0 {
 		t.Fatalf("title used as AppID: ok %v asks %d", ok, src.calls.Load())
 	}

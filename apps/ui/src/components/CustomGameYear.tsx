@@ -1,7 +1,7 @@
 // i18n: converted
 // A sideloaded game's release year (issue #35), shared by the tab dialog and
 // the atlas drawer. Empty clears it back to unknown.
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import type { Game } from '../types';

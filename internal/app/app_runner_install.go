@@ -288,7 +288,6 @@ func (a *App) runCoreRunnerInstall(ctx context.Context, j types.Job) {
 		a.jobs.Fail(j.Source, j.ID, err)
 		return
 	}
-	a.noteNetSuccess()
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: "done", Bytes: 1, Total: 1})
 	a.jobs.Notify(j.Source, "job.done", plugins.JobUpdate{JobID: j.ID})
 }

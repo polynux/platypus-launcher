@@ -88,6 +88,7 @@ func offlineApp(t *testing.T, hits *atomic.Int64) (*App, types.Game) {
 	a.jobs = q
 	a.cloud = cloudsync.New(cloudsync.Options{
 		Backend: cloudBackend{a}, Settings: trust, StatePath: filepath.Join(root, "cloud.json"),
+		Online: a.netOnline,
 	})
 	t.Cleanup(func() { a.cloud.Shutdown(5 * time.Second) })
 	a.sessions = session.NewTracker(func(types.SessionEvent) {})
@@ -122,8 +123,8 @@ func TestCloudSkippedWhileOffline(t *testing.T) {
 	a.net.ObserveError(&net.OpError{Op: "dial", Err: errors.New("no route")}, "127.0.0.1:9")
 	g := echoGame(t, a)
 	push, msg, blocked := a.cloudBeforeLaunch(g, false)
-	if blocked || push != nil {
-		t.Fatalf("blocked %v, push %v: offline must skip the cloud step", blocked, push)
+	if blocked || push == nil {
+		t.Fatalf("blocked %v, push %v: offline skips the check, not the push after the exit", blocked, push)
 	}
 	if msg.Message != "cloud saves not checked: offline" || msg.Code != "launch.cloudOffline" {
 		t.Fatalf("note = %+v", msg)
@@ -185,14 +186,14 @@ func TestLaunchSideloadedGameWhileOffline(t *testing.T) {
 func TestLaunchBoundWhileOnline(t *testing.T) {
 	t.Parallel()
 	a, _ := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "pending"})
-	a.net = netstate.New() // online: the check runs, bounded by cloudLaunchTimeout
+	a.net = netstate.New() // online: the check runs, bounded by DefaultLaunchTimeout
 	g := echoGame(t, a)
 	start := time.Now()
 	_, _, blocked := a.cloudBeforeLaunch(g, false)
 	if blocked {
 		t.Fatal("a pending cloud must sync, not block")
 	}
-	if time.Since(start) > cloudLaunchTimeout+10*time.Second {
+	if time.Since(start) > cloudsync.DefaultLaunchTimeout+10*time.Second {
 		t.Fatal("the pre-launch cloud check ran past its bound")
 	}
 }

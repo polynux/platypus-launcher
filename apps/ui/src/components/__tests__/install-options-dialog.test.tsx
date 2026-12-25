@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -37,6 +36,8 @@ vi.mock('../../effect/runtime', () => ({
 
 import { InstallOptionsDialog } from '../InstallOptionsDialog';
 import { formatBytes } from '../../lib/games';
+import { applyTheme } from '../../lib/theme';
+import { DEFAULT_THEME } from '../../gen/defaultTheme';
 
 const MiB = 1024 * 1024;
 
@@ -293,5 +294,43 @@ describe('InstallOptionsDialog install location', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(api.getGameOptions).toHaveBeenCalledTimes(1);
     expect(api.getInstallSize).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The Atlas game settings show the add-ons inside their own page: no dialog
+// frame, so the dialog's footer isn't there to save them.
+describe('add-ons embedded in the Atlas game settings', () => {
+  it('can be applied or undone without closing the settings around them', async () => {
+    applyTheme(DEFAULT_THEME);
+    const onClose = vi.fn();
+    api.getGameOptions.mockResolvedValue(options());
+    api.getInstallFreeSpace.mockResolvedValue(100 * MiB);
+    api.getInstallSize.mockResolvedValue(0);
+    api.updateGameWithOptions.mockResolvedValue({ id: 'j' });
+    render(<InstallOptionsDialog embedded game={game({ is_installed: true })} plugin={plugin} mode="update" onClose={onClose} onChanged={() => {}} onNotify={() => {}} />);
+    const apply = () => screen.getByRole('button', { name: 'Apply' });
+    const addOn = await ready();
+    fireEvent.click(addOn);
+    expect(apply()).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(apply()).toBeDisabled();
+    expect(api.updateGameWithOptions).not.toHaveBeenCalled();
+    fireEvent.click(addOn);
+    fireEvent.click(apply());
+    await waitFor(() => expect(api.updateGameWithOptions).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apply()).toBeDisabled()); // what was applied is the new start
+
+    // Cancel also takes back the first of the two clicks a removal needs.
+    const soundtrack = screen.getByLabelText('Soundtrack');
+    fireEvent.click(soundtrack);
+    fireEvent.click(apply());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(soundtrack);
+    fireEvent.click(apply());
+    await new Promise((r) => setTimeout(r, 20)); // a queued update would have gone out by now
+    expect(api.updateGameWithOptions).toHaveBeenCalledTimes(1);
+    fireEvent.click(apply());
+    await waitFor(() => expect(api.updateGameWithOptions).toHaveBeenCalledTimes(2));
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

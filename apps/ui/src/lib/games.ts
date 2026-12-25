@@ -1,5 +1,5 @@
 import type { Game, GameSettings, CloudEvent, Job, ProtonVersion } from '../types';
-import { formatBytes as formatBytesLocale, formatLastPlayed } from './format';
+import { formatBytes as formatBytesLocale } from './format';
 import i18n from './i18n';
 import { ratingBadge } from './compat';
 
@@ -94,21 +94,9 @@ export function isPluginGame(g: Game): boolean {
   return g.source !== 'steam' && g.source !== 'custom' && g.source !== '';
 }
 
-export function greeting(d = new Date()): string {
-  const h = d.getHours();
-  if (h < 5) return 'Up late';
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
 /** Hours played, one decimal, or undefined when Steam has no record. */
 export function hoursPlayed(g: Game): number | undefined {
   return g.playtime_minutes ? Math.round(g.playtime_minutes / 6) / 10 : undefined;
-}
-
-export function lastPlayedLabel(g: Game, now = Date.now()): string | undefined {
-  return formatLastPlayed(g.last_played_at, now);
 }
 
 /** Relative "ago" for the atlas list rows (issue #128), mirroring `ago()` in
@@ -135,8 +123,15 @@ export function byRecent(a: Game, b: Game): number {
   return (b.last_played_at ?? 0) - (a.last_played_at ?? 0);
 }
 
-/** Merge a fresh backend scan into the current list (FE-5). Edited settings
- *  are kept across rescans like before; `fix_info` is carried over too
+/** Take the settings the core has saved. The copy on screen only stands for a
+ *  game the core has none for: the core also writes settings on its own (a
+ *  prefix pin, a preset), and a save sends the whole object back. */
+export function mergeSavedSettings(prev: Game[], saved: Record<string, GameSettings>): Game[] {
+  return prev.map((g) => (saved[g.id] ? { ...g, settings: { ...g.settings, ...saved[g.id] } } : g));
+}
+
+/** Merge a fresh backend scan into the current list (FE-5). Saved settings
+ *  win (see mergeSavedSettings); `fix_info` is carried over from the old list
  *  so curated recipes and Deck verdicts survive a rescan.
  *  Fresh backend `fix_info`, when present, wins. */
 export function mergeRescannedGames(
@@ -146,8 +141,8 @@ export function mergeRescannedGames(
 ): Game[] {
   const edited = new Map(prev.map((x) => [x.id, x.settings]));
   const fixById = new Map(prev.map((x) => [x.id, x.fix_info]));
-  return next.map((x) => {
-    const s = edited.get(x.id) ?? (saved[x.id] ? { ...x.settings, ...saved[x.id] } : undefined);
+  return mergeSavedSettings(next, saved).map((x) => {
+    const s = saved[x.id] ? undefined : edited.get(x.id);
     const fix = x.fix_info ?? fixById.get(x.id);
     const withSettings = s ? { ...x, settings: s } : x;
     return fix && !withSettings.fix_info ? { ...withSettings, fix_info: fix } : withSettings;

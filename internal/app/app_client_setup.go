@@ -265,13 +265,6 @@ func (a *App) SetupClient(source string, confirmed bool) (types.Job, error) {
 		name+" client", prefix, confirmed)
 }
 
-// ClientSetupJob returns the client's setup job while one holds it (queued,
-// running or paused), so the UI can show "Setting up <client>…" instead of
-// another setup button.
-func (a *App) ClientSetupJob(source string) (types.Job, bool) {
-	return a.jobs.Holding(stores.ClientGameID(source), jobs.KindClientSetup)
-}
-
 // noteWineSession records a running wine-client launch (gameID → source), so
 // SetupClient refuses while the client runs. Cleared when the session ends.
 func (a *App) noteWineSession(gameID, source string) {

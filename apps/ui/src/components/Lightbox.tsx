@@ -31,9 +31,8 @@ export function toMediaItems(images: string[], videos?: { url: string; thumbnail
  *  videos play click-to-play (controls, muted, never autoplay with sound).
  *  Keyboard arrows move, Esc closes; wheel and touch swipes move too. Focus
  *  moves into the dialog on open and returns on close. */
-export function Lightbox({ images, items, index, alt, onIndex, onClose }: {
-  images?: string[];
-  items?: MediaItem[];
+export function Lightbox({ items, index, alt, onIndex, onClose }: {
+  items: MediaItem[];
   index: number;
   alt: string;
   onIndex: (i: number) => void;
@@ -42,8 +41,7 @@ export function Lightbox({ images, items, index, alt, onIndex, onClose }: {
   const root = useRef<HTMLDivElement>(null);
   const touchX = useRef<number | null>(null);
   const { t } = useTranslation('common');
-  const list: MediaItem[] = items ?? (images ?? []).map((src) => ({ kind: 'image' as const, src }));
-  const n = list.length;
+  const n = items.length;
   const go = (d: number) => onIndex((index + d + n) % n);
   const [failed, setFailed] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -96,7 +94,7 @@ export function Lightbox({ images, items, index, alt, onIndex, onClose }: {
   );
 
   const nav = 'absolute z-10 h-11 w-11 rounded-full bg-black/60 text-white/85 ring-1 ring-white/15 hover:bg-black/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300';
-  const cur = list[index];
+  const cur = items[index];
   const label = cur
     ? cur.kind === 'video'
       ? t('common:lightbox.video', { alt, index: index + 1 }) + (cur.title ? t('common:lightbox.videoTitle', { title: cur.title }) : '')

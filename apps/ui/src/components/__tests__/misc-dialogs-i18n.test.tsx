@@ -1,10 +1,9 @@
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import i18n from '../../lib/i18n';
 import { RedeemDialog } from '../RedeemDialog';
-import { Lightbox } from '../Lightbox';
+import { Lightbox, toMediaItems } from '../Lightbox';
 import { TermsDialog } from '../TermsDialog';
 import { LegalSection } from '../LegalSection';
 import { ErrorNotice } from '../ErrorNotice';
@@ -77,7 +76,7 @@ describe('misc dialogs live language switching', () => {
 
   it('re-renders the lightbox in French without a reload', async () => {
     render(
-      <Lightbox images={['https://example.com/1.jpg']} index={0} alt="Echo Tiny" onIndex={() => {}} onClose={() => {}} />,
+      <Lightbox items={toMediaItems(['https://example.com/1.jpg'])} index={0} alt="Echo Tiny" onIndex={() => {}} onClose={() => {}} />,
     );
     expect(screen.getByRole('dialog', { name: 'Echo Tiny media viewer' })).toBeInTheDocument();
     expect(screen.getByLabelText('Close viewer')).toBeInTheDocument();

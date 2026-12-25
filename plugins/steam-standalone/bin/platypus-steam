@@ -34,8 +34,6 @@ import urllib.parse
 import urllib.request
 import zlib
 
-import sys
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import steam_cm  # the CM session module, next to this file
 
@@ -76,6 +74,18 @@ LOCALES = {
         "settings_shader_desc": "Fetch the Steam shader pre-caching buckets into shadercache/ after each install or update. Multi-GB for big games; replayed locally when Steam's replay tool is available, so launches find warm driver caches.",
         "region_auto": "Automatic",
         "dlc_label": "Add-ons",
+        "redeem_failed": "Couldn't redeem the code",
+        "redeem_not_sent": "Couldn't reach Steam, so the code wasn't sent. Try again.",
+        "redeem_granted": "Steam accepted the code. Refresh the library if the game doesn't show up.",
+        "redeem_unconfirmed": "Steam didn't confirm the code. Check your Steam library before trying it again.",
+        "redeem_owned": "You already own this on Steam.",
+        "redeem_country": "This code can't be used in your country.",
+        "redeem_bad": "Steam doesn't recognise this code. Check it for typing mistakes.",
+        "redeem_used": "This code has already been used.",
+        "redeem_base": "This code needs the base game, which isn't in your Steam library.",
+        "redeem_wallet": "This looks like a Steam Wallet or gift card code: redeem it on the Steam website.",
+        "redeem_limit": "Too many attempts. Wait a while, then try again.",
+        "redeem_other": "Steam refused the code (reason {detail}).",
     },
     "fr": {
         "mode_none": "Mode de lancement : sans Steamworks — fonctionne directement, entièrement sans Steam.",
@@ -92,6 +102,18 @@ LOCALES = {
         "settings_shader_desc": "Récupère les paquets de précompilation des shaders dans shadercache/ après chaque installation ou mise à jour. Plusieurs Go pour les gros jeux ; rejoués localement quand l'outil de replay de Steam est disponible, pour des caches pilotes chauds au lancement.",
         "region_auto": "Automatique",
         "dlc_label": "Extensions",
+        "redeem_failed": "Impossible d'activer le code",
+        "redeem_not_sent": "Impossible de joindre Steam : le code n'a pas été envoyé. Réessayez.",
+        "redeem_granted": "Steam a accepté le code. Actualisez la bibliothèque si le jeu n'apparaît pas.",
+        "redeem_unconfirmed": "Steam n'a pas confirmé le code. Vérifiez votre bibliothèque Steam avant de réessayer.",
+        "redeem_owned": "Vous possédez déjà ce contenu sur Steam.",
+        "redeem_country": "Ce code ne peut pas être utilisé dans votre pays.",
+        "redeem_bad": "Steam ne reconnaît pas ce code. Vérifiez la saisie.",
+        "redeem_used": "Ce code a déjà été utilisé.",
+        "redeem_base": "Ce code nécessite le jeu de base, absent de votre bibliothèque Steam.",
+        "redeem_wallet": "Ce code semble être un code de porte-monnaie ou de carte-cadeau Steam : utilisez-le sur le site de Steam.",
+        "redeem_limit": "Trop de tentatives. Patientez avant de réessayer.",
+        "redeem_other": "Steam a refusé le code (motif {detail}).",
     },
 }
 
@@ -517,7 +539,7 @@ def migrate_token(token, account):
 # sharing one session.
 qr_lock = threading.Lock()
 qr_start_lock = threading.Lock()
-qr_proc = {"proc": None, "rc": None, "ready": None}
+qr_proc = {"proc": None, "ready": None}
 qr_art = {"text": None}                      # latest block-art, for auth.status
 qr_state = {"state": "idle", "error": None}  # idle|pending|ok|failed
 
@@ -607,10 +629,9 @@ def start_qr_login():
                             qr_art["text"] = msg["qr_art"]
                         ready.set()
                 elif t == "result":
-                    rc = _reap(mine)
+                    _reap(mine)
                     if ours():
                         with qr_lock:
-                            qr_proc["rc"] = rc
                             qr_state.update(state="ok", error=None)
                             qr_proc["proc"] = None
                         ready.set()
@@ -620,10 +641,9 @@ def start_qr_login():
                         pass
                     return
                 elif t == "error":
-                    rc = _reap(mine)
+                    _reap(mine)
                     if ours():
                         with qr_lock:
-                            qr_proc["rc"] = rc
                             qr_state.update(state="failed", error=msg.get("message") or "login failed")
                             qr_proc["proc"] = None
                         ready.set()
@@ -632,10 +652,9 @@ def start_qr_login():
             # EOF without a result: the binary died. Reap it, and only
             # fail the shared state when this helper is still the owner —
             # a superseded helper must never touch it.
-            rc = _reap(mine)
+            _reap(mine)
             if ours():
                 with qr_lock:
-                    qr_proc["rc"] = rc
                     if qr_state["state"] == "pending":
                         qr_state.update(state="failed",
                                         error="the login helper ended without logging in")
@@ -662,7 +681,6 @@ def start_qr_login():
 def stop_qr_login():
     with qr_lock:
         proc = qr_proc.pop("proc", None)
-        qr_proc["rc"] = None
         qr_state.update(state="idle", error=None)
         qr_art["text"] = None
         ready = qr_proc.pop("ready", None)
@@ -2032,7 +2050,7 @@ def family_reset_account():
     on logout and when a new account logs in, so one account's in-use
     list or warnings never leak into another's. Bumps the generation: a
     fetch started before the switch doesn't write the cache."""
-    global family_cache, family_generation, family_warned, family_borrow_seen
+    global family_cache, family_generation
     with family_lock:
         family_cache = None
         family_generation += 1
@@ -2301,9 +2319,8 @@ def drop_beta_password(app, channel):
 
 def drop_refused_password(app, req, branch=""):
     """Drop the stored beta password when Steam refused the one this
-    install tried: the explicit branch_password when set, else the stored
-    one for the channel. An explicitly typed password that failed leaves
-    the store alone, and so does a channel that sent nothing. The compare
+    install tried for the channel. A stored password that changed since
+    stays, and so does the one of a channel that sent nothing. The compare
     and the delete hold installed_lock together, so a concurrent unlock
     can't slip a new secret between them."""
     channel = branch
@@ -2316,7 +2333,7 @@ def drop_refused_password(app, req, branch=""):
     if not channel or channel == "public":
         return
     sent = req.get("branch_passwords") or {}
-    tried = req.get("branch_password") or sent.get(channel)
+    tried = sent.get(channel)
     if tried is None:
         return
     with installed_lock:
@@ -2339,11 +2356,6 @@ def dl_request(params, extra=None):
         raise RPCError(tr("need_login"), CODE_AUTH_REQUIRED)
     req = {"refresh_token": token, "app_id": int(params["id"]),
            "branch": params.get("branch") or "public"}
-    # A password-protected beta branch. Stdin only, like the token: never
-    # argv, never logged.
-    pw = params.get("branchPassword") or params.get("branch_password")
-    if pw:
-        req["branch_password"] = pw
     # A version target (protocol 1.3): the channel, build, typed manifests
     # or install-history reference the downloader resolves against PICS.
     # Stored beta passwords ride along keyed by branch; the downloader uses
@@ -2358,8 +2370,9 @@ def dl_request(params, extra=None):
         elif stored and not channel:
             req["branch_passwords"] = dict(stored)
     # A branch naming no target (the DLC catalog on a beta channel): the
-    # stored password unlocks it when no password was typed.
-    if params.get("branch") and params["branch"] != "public" and not pw and not params.get("target"):
+    # stored password unlocks it. Stdin only, like the token: never argv,
+    # never logged.
+    if params.get("branch") and params["branch"] != "public" and not params.get("target"):
         stored = (beta_passwords().get(str(params["id"])) or {})
         if params["branch"] in stored:
             req["branch_passwords"] = {params["branch"]: stored[params["branch"]]}
@@ -3102,6 +3115,36 @@ def owned_games():
         raise RPCError(f"Steam Web API is unreachable: {e}")
 
 
+# Steam's EPurchaseResultDetail values that get their own text.
+REDEEM_REFUSALS = {9: "redeem_owned", 13: "redeem_country", 14: "redeem_bad",
+                   15: "redeem_used", 24: "redeem_base", 50: "redeem_wallet",
+                   53: "redeem_limit"}
+
+
+def redeem_submit(params):
+    """Registers a product code on the account (protocol 1.7, issue #202).
+    The code goes to the helper on stdin and is never logged."""
+    code = params.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise RPCError("invalid params: code is required", -32602)
+    result = dl_run("redeem", dl_request({"id": 0}, {"key": code.strip()}),
+                    label=tr("redeem_failed"))
+    outcome = result.get("outcome")
+    if outcome == "not-sent":
+        log("warning", "redeem: %s" % result.get("reason"))
+        raise RPCError(tr("redeem_not_sent"))
+    if outcome == "refused":
+        detail = result.get("detail")
+        if detail in REDEEM_REFUSALS:
+            raise RPCError(tr(REDEEM_REFUSALS[detail]))
+        raise RPCError(result.get("message") or tr("redeem_other", detail=detail))
+    if outcome != "granted":
+        raise RPCError(tr("redeem_unconfirmed"))
+    with _dlc_lock:
+        _dlc_cache.clear()  # the code may have been for an add-on
+    return {"message": tr("redeem_granted"), "titles": result.get("titles") or []}
+
+
 def playtime_list(_params):
     data = owned_games()
     games = (data.get("response") or {}).get("games") or []
@@ -3276,25 +3319,18 @@ def workshop_subscriptions(app, session):
     return out
 
 
-def workshop_details(app, ids, session=None):
+def workshop_details(app, ids, session):
     """Published file details by id, batched. An item Steam no longer returns
     (delisted, private) is simply absent."""
     ids = [i for i in dict.fromkeys(str(x) for x in ids if x)]
     if not ids:
         return {}
-    own = session is None
-    if own:
-        session = cm_workshop_session()
-    try:
-        out = {}
-        for start in range(0, len(ids), WORKSHOP_PAGE):
-            for d in session.published_file_details(int(app), ids[start:start + WORKSHOP_PAGE]):
-                if d.get("id"):
-                    out[d["id"]] = d
-        return out
-    finally:
-        if own:
-            session.logoff()
+    out = {}
+    for start in range(0, len(ids), WORKSHOP_PAGE):
+        for d in session.published_file_details(int(app), ids[start:start + WORKSHOP_PAGE]):
+            if d.get("id"):
+                out[d["id"]] = d
+    return out
 
 
 def workshop_placement(app):
@@ -3710,11 +3746,8 @@ def verify_version(app):
         # dl_request adds the stored password for the target's channel.
         return {"target": target}
     if channel:
-        version = {"branch": channel}
-        stored = (beta_passwords().get(app) or {})
-        if channel in stored:
-            version["branchPassword"] = stored[channel]
-        return version
+        # dl_request adds the stored password for the branch.
+        return {"branch": channel}
     return {}
 
 
@@ -3863,23 +3896,20 @@ def start_job(params, kind):
     write_job_meta(job_id, {"app": app, "kind": kind, "dir": game_dir, "installDir": install_dir})
     os.makedirs(game_dir, exist_ok=True)
     dl_kind = "update" if kind == "update" else "install"
-    version = {k: params[k] for k in ("branch", "branchPassword", "branch_password", "target") if params.get(k)}
+    version = {"target": params["target"]} if params.get("target") else {}
     version["dlc"] = dlc_selection
     # The global download speed cap (protocol 1.21, issue #207): the core
     # sends it to plugins that speak 1.21. Absent means unlimited.
     if params.get("downloadLimit"):
         version["downloadLimit"] = int(params["downloadLimit"])
-    if kind == "update" and "target" not in version and "branch" not in version:
+    if kind == "update" and "target" not in version:
         # An unpinned game stays on the channel it was installed from
         # (like the Steam client), never silently back to public. The
-        # stored password unlocks it; without one the downloader refuses
-        # with the locked-branch error.
+        # stored password (dl_request adds it) unlocks it; without one the
+        # downloader refuses with the locked-branch error.
         channel = (load_state("installed.json", {}).get(app) or {}).get("channel") or ""
         if channel:
             version["branch"] = channel
-            stored = (beta_passwords().get(app) or {})
-            if channel in stored and "branchPassword" not in version and "branch_password" not in version:
-                version["branchPassword"] = stored[channel]
     threading.Thread(target=follow_install, args=(job_id, app, game_dir, dl_kind, version), daemon=True).start()
     return {}
 
@@ -3985,7 +4015,7 @@ def shader_dir_for(game_dir, app):
 
 def shader_staging_drop(app):
     """Delete the helper's shader staging for an app: jobs/shader-<app>-*
-    checkpoints and chunk dirs. The shader download runs after the install
+    chunk dirs, and the .json files older builds left. The shader download runs after the install
     is recorded, so a canceled run's staging outlives the plugin job id
     whose discard must clean it (that id only names the job's own files)."""
     app = str(app or "")
@@ -4856,11 +4886,8 @@ def game_details(params):
 
 # --- uninstall -------------------------------------------------------------
 
-def follow_uninstall(job_id, app, ev=None):
-    if ev is not None:
-        ev.wait(0.5)
-    else:
-        time.sleep(0.1)
+def follow_uninstall(job_id, app, ev):
+    ev.wait(0.5)
     with jobs_lock:
         job = jobs.get(job_id, {})
         if job.get("canceled"):
@@ -4934,7 +4961,7 @@ def job_cancel(params):
 
 
 # --- discarding a canceled job's data ---------------------------------------
-# Staging lives under $PLATYPUS_PLUGIN_DATA/jobs/<jobId>.{json,chunks} (written by
+# Staging lives under $PLATYPUS_PLUGIN_DATA/jobs/<jobId>.chunks (written by
 # platypus-steam-dl); start_job also leaves <jobId>.meta.json with the folder the
 # job installs into, so job.discard knows what to delete after a restart.
 
@@ -5021,7 +5048,8 @@ def job_discard(params):
     # A canceled shader run's staging (jobs/shader-<app>-*) outlives the
     # plugin job id, so it drops here rather than with the job's own files.
     shader_staging_drop(params.get("id", meta.get("app")))
-    # Staging: only these three names under jobs/, built from the validated id.
+    # Staging: only these names under jobs/, built from the validated id (older
+    # builds also wrote <jobId>.json).
     base = jobs_dir()
     shutil.rmtree(os.path.join(base, job_id + ".chunks"), ignore_errors=True)
     for suffix in (".json", ".json.new", ".meta.json"):
@@ -5417,10 +5445,10 @@ def initialize(params):
                 "1.19" if "1.19" in offered else
                 "1.18" if "1.18" in offered else
                 "1.17" if "1.17" in offered else "1.14")
-    return {"name": "Steam (standalone)", "version": "0.32.0", "api": API,
+    return {"name": "Steam (standalone)", "version": "0.33.1", "api": API,
             "protocol": protocol,
             "capabilities": ["library", "install", "launch", "auth", "discard", "save-context", "terms", "versions", "family",
-                             "verify", "achievements", "playtime", "cloud-saves", "social", "chat", "settings", "install-options", "workshop"],
+                             "verify", "achievements", "playtime", "cloud-saves", "social", "chat", "settings", "install-options", "workshop", "redeem"],
             # Password branches unlock through their private-beta section,
             # proven live on real Steam (Valheim public-test, No Man's Sky
             # experimental: unlock, section gids, manifest code + download).
@@ -5662,6 +5690,7 @@ METHODS = {
     "game.relocated": game_relocated,
     "achievements.list": achievements_list,
     "playtime.list": playtime_list,
+    "redeem.submit": redeem_submit,
     "workshop.list": workshop_list,
     "workshop.sync": start_workshop,
     "versions.list": versions_list,

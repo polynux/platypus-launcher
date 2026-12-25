@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { Lightbox } from '../Lightbox';
+import { Lightbox, toMediaItems } from '../Lightbox';
 
 const imgs = ['a.png', 'b.png', 'c.png'];
 
@@ -11,7 +11,7 @@ function Harness() {
   return (
     <>
       <button onClick={() => setOpen(true)}>open</button>
-      {open && <Lightbox images={imgs} index={i} alt="Game" onIndex={setI} onClose={() => setOpen(false)} />}
+      {open && <Lightbox items={toMediaItems(imgs)} index={i} alt="Game" onIndex={setI} onClose={() => setOpen(false)} />}
     </>
   );
 }

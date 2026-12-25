@@ -820,6 +820,11 @@ func (s *Session) checkHandshake(t *testing.T) {
 		t.Fatalf("initialize: %v", err)
 	}
 
+	// The plugin's own version, when it gives one, is its manifest's.
+	if init.Version != "" && init.Version != p.Manifest.Version {
+		t.Fatalf("initialize says version %s, the manifest %s", init.Version, p.Manifest.Version)
+	}
+
 	// Negotiation: the pick is a version both sides speak. A plugin that
 	// predates negotiation leaves it out and is taken at the highest common one.
 	if init.Protocol != "" {

@@ -306,3 +306,23 @@ func TestMoveNeedsAnInstalledGameFromAPlugin(t *testing.T) {
 		t.Fatal("a game from another source was moved")
 	}
 }
+
+// A move core does itself reaches the activity feed like one a plugin does.
+func TestCoreMoveIsRecordedInTheActivityFeed(t *testing.T) {
+	t.Setenv("ECHO_OFF", "move")
+	e := maintenanceEnv(t, protocol14, maintenanceCaps)
+	game := e.installedTiny(t)
+	parent := filepath.Join(t.TempDir(), "Elsewhere")
+	mustDir(t, parent)
+	j, err := e.a.MoveGame(game, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitJobDone(t, j.ID)
+	for _, r := range e.a.ListActivity(0, 50) {
+		if r.Kind == jobs.KindMove && r.GameID == game.ID {
+			return
+		}
+	}
+	t.Fatalf("no move in the feed: %+v", e.a.ListActivity(0, 50))
+}

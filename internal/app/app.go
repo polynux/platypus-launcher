@@ -24,7 +24,6 @@ import (
 	"platypus/internal/dataplug"
 	"platypus/internal/jobs"
 	"platypus/internal/ledger"
-	"platypus/internal/migrate"
 	"platypus/internal/netstate"
 	"platypus/internal/onlineart"
 	"platypus/internal/paths"
@@ -178,9 +177,6 @@ type App struct {
 	// effective locale is setting else system list else English.
 	localeMu    sync.Mutex
 	systemLangs []string
-	// migration is what the Hydra→Platypus data move did at startup
-	// (internal/migrate); MigrationNotice shows it once (issue #14).
-	migration migrate.Report
 	// savebk backs up game saves (issue #42); nil until startup sets it
 	// up, and in tests that don't need it (every method tolerates nil).
 	savebk *savebackup.Service
@@ -248,12 +244,8 @@ type Options struct {
 	Home       string
 }
 
-// NewApp creates a new App application struct
-func NewApp() *App {
-	return NewAppWithOptions(Options{})
-}
-
-// NewAppWithOptions is NewApp with explicit folders (issue #41).
+// NewAppWithOptions creates the App; folders left empty in o take their
+// defaults (issue #41).
 func NewAppWithOptions(o Options) *App {
 	a := &App{data: dataplug.NewRegistry(), host: stderrHost{}}
 	a.optHome = o.Home
@@ -262,10 +254,7 @@ func NewAppWithOptions(o Options) *App {
 	a.optPluginsDir = o.PluginsDir
 	a.stores = stores.NewRegistry(a.pluginStores)
 	a.net = netstate.New()
-	a.net.OnTransition(func(online bool) {
-		snap := a.net.Snapshot()
-		a.host.Emit("netstate", types.NetState{Online: snap.Online, Since: snap.Since})
-	})
+	a.net.OnTransition(func(bool) { a.emitNetState() })
 	return a
 }
 
@@ -328,10 +317,7 @@ func (a *App) startup(ctx context.Context) {
 	// while one is (issue #44).
 	if a.net == nil {
 		a.net = netstate.New()
-		a.net.OnTransition(func(online bool) {
-			snap := a.net.Snapshot()
-			a.host.Emit("netstate", types.NetState{Online: snap.Online, Since: snap.Since})
-		})
+		a.net.OnTransition(func(bool) { a.emitNetState() })
 	}
 	a.net.SetClientConnected(true)
 	a.stats.changed = func() { a.host.Emit("playtime") }
@@ -362,8 +348,6 @@ func (a *App) startup(ctx context.Context) {
 		}
 	})
 
-	// Before anything opens a data file: the previous data folder moves to
-	// its new name, and the paths stored in it follow (internal/migrate).
 	// Folders come from internal/paths once (issue #41); explicit Options
 	// win over the environment.
 	resolved := paths.Resolve()
@@ -378,7 +362,6 @@ func (a *App) startup(ctx context.Context) {
 		if a.optCacheDir == "" {
 			resolved.CacheDir = fresh.CacheDir
 		}
-		resolved.ConfigDir = fresh.ConfigDir
 	}
 	if a.optDataDir != "" {
 		resolved.DataDir = a.optDataDir
@@ -395,12 +378,6 @@ func (a *App) startup(ctx context.Context) {
 	a.optDataDir = resolved.DataDir
 	a.optCacheDir = resolved.CacheDir
 	a.optPluginsDir = resolved.PluginsDir
-	if home := resolved.Home; home != "" {
-		a.migration = migrate.Run(home, migrate.Options{
-			Info: func(format string, args ...any) { a.host.Infof(format, args...) },
-			Warn: func(format string, args ...any) { a.host.Warnf(format, args...) },
-		})
-	}
 	dataDir := resolved.DataDir
 	a.dataDir = dataDir
 	a.compatFacts = openCompatFactsCache(filepath.Join(dataDir, "compat-facts-cache.json"))
@@ -509,9 +486,6 @@ func (a *App) startup(ctx context.Context) {
 	// SetSystemLanguages); until then the setting alone decides the locale
 	// plugins start with.
 	a.plugins.SetLocale(a.Locale())
-	if a.stores != nil {
-		a.stores.SetLocale(a.Locale())
-	}
 	a.migrateRunnerSettings(ctx)
 	a.startCloud(ctx, dataDir)
 	a.startSavebackups(ctx)
@@ -529,7 +503,9 @@ func (a *App) startup(ctx context.Context) {
 
 // shutdown stops games Platypus started directly and every store plugin.
 // Steam-launched games belong to the Steam client and keep running. Running
-// installs stay "running" in jobs.json and resume on the next start.
+// installs stay "running" in jobs.json and resume on the next start. Games
+// get their usual grace to save and quit, so this can take a while: the shell
+// waits CLOSE_GRACE_MS (apps/desktop/src/core.ts) before it kills the core.
 func (a *App) shutdown(ctx context.Context) {
 	if a.net != nil {
 		a.net.SetClientConnected(false)
@@ -548,8 +524,8 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.sessions != nil {
 		a.sessions.StopAll()
 	}
-	// Sessions still open belong to games the shutdown just killed (or to
-	// Steam games that keep running): close them at their last heartbeat so
+	// Sessions still open belong to games whose end wasn't recorded yet (or
+	// to Steam games that keep running): close them at their last heartbeat so
 	// the next start finds nothing dangling. A crash skips this and Open
 	// recovers them instead.
 	if a.playlog != nil {
