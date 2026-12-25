@@ -99,7 +99,7 @@ func TestDiscardParamsRefuseVerifyAndMove(t *testing.T) {
 	games := t.TempDir()
 	for _, kind := range []string{jobs.KindVerify, jobs.KindMove} {
 		j := types.Job{ID: "j", Kind: kind, Source: "echo", InstallDir: filepath.Join(games, "echo")}
-		if _, err := discardParams(j, games); err == nil {
+		if _, err := discardParamsFor(j, games, t.TempDir()); err == nil {
 			t.Errorf("%s produced discard params", kind)
 		}
 	}
