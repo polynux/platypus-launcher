@@ -50,7 +50,8 @@ if [ "$kind" = "data" ]; then
     esac
     if [ -f "$src/$d" ]; then
       mkdir -p "$dest/$(dirname "$d")"
-      cp "$src/$d" "$dest/$d.new" && mv -f "$dest/$d.new" "$dest/$d"
+      cp "$src/$d" "$dest/$d.new"
+      mv -f "$dest/$d.new" "$dest/$d"
     fi
   done
   case "$theme_rel" in
@@ -59,7 +60,8 @@ if [ "$kind" = "data" ]; then
     *)
       if [ -f "$src/$theme_rel" ]; then
         mkdir -p "$dest/$(dirname "$theme_rel")"
-        cp "$src/$theme_rel" "$dest/$theme_rel.new" && mv -f "$dest/$theme_rel.new" "$dest/$theme_rel"
+        cp "$src/$theme_rel" "$dest/$theme_rel.new"
+        mv -f "$dest/$theme_rel.new" "$dest/$theme_rel"
       fi
       # The theme file's layouts/, assets/ and fonts/ travel with it, next to
       # it: a theme may live in a subfolder, and its own folders may nest.
@@ -71,15 +73,18 @@ if [ "$kind" = "data" ]; then
         ( cd "$src/$dir" && find . -type f ) | while IFS= read -r f; do
           f=${f#./}
           mkdir -p "$dest/$dir/$(dirname "$f")"
-          cp "$src/$dir/$f" "$dest/$dir/$f.new" && mv -f "$dest/$dir/$f.new" "$dest/$dir/$f"
+          cp "$src/$dir/$f" "$dest/$dir/$f.new"
+          mv -f "$dest/$dir/$f.new" "$dest/$dir/$f"
         done
       done
       ;;
   esac
-  cp "$src/plugin.json" "$dest/plugin.json.new" && mv -f "$dest/plugin.json.new" "$dest/plugin.json"
+  cp "$src/plugin.json" "$dest/plugin.json.new"
+  mv -f "$dest/plugin.json.new" "$dest/plugin.json"
   if [ -n "$icon_rel" ] && [ -f "$src/$icon_rel" ]; then
     mkdir -p "$dest/$(dirname "$icon_rel")"
-    cp "$src/$icon_rel" "$dest/$icon_rel.new" && mv -f "$dest/$icon_rel.new" "$dest/$icon_rel"
+    cp "$src/$icon_rel" "$dest/$icon_rel.new"
+    mv -f "$dest/$icon_rel.new" "$dest/$icon_rel"
   fi
   trap - EXIT INT TERM
   echo "installed $name in $dest"
@@ -148,7 +153,8 @@ for f in "$src/$exec_dir"/*; do
   [ -f "$f" ] || continue
   new="$dest/$exec_dir/$base.new"
   mkdir -p "$dest/$exec_dir"
-  cp "$f" "$new" && mv -f "$new" "$dest/$exec_dir/$base"
+  cp "$f" "$new"
+  mv -f "$new" "$dest/$exec_dir/$base"
 done
 if [ -d "$dest/$exec_dir" ]; then
   for f in "$dest/$exec_dir"/*; do
@@ -170,8 +176,10 @@ fi
 # plugin: the core serves it locally to the UI.
 if [ -n "$icon_rel" ] && [ -f "$src/$icon_rel" ]; then
   mkdir -p "$dest/$(dirname "$icon_rel")"
-  cp "$src/$icon_rel" "$dest/$icon_rel.new" && mv -f "$dest/$icon_rel.new" "$dest/$icon_rel"
+  cp "$src/$icon_rel" "$dest/$icon_rel.new"
+  mv -f "$dest/$icon_rel.new" "$dest/$icon_rel"
 fi
-cp "$src/plugin.json" "$dest/plugin.json.new" && mv -f "$dest/plugin.json.new" "$dest/plugin.json"
+cp "$src/plugin.json" "$dest/plugin.json.new"
+mv -f "$dest/plugin.json.new" "$dest/plugin.json"
 trap - EXIT INT TERM
 echo "installed $name in $dest"
