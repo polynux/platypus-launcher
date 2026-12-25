@@ -47,12 +47,12 @@ afterEach(async () => { cleanup(); await i18n.changeLanguage('en'); });
 describe('files a save backup or restore left out', () => {
   it('shows the note of a finished job in Downloads, in both languages', async () => {
     const jobs = [job({ id: 'a', leftover: BACKUP_NOTE }), job({ id: 'b', kind: 'restore', leftover: RESTORE_NOTE })];
-    render(<AtlasDownloads jobs={jobs} games={[game]} onAction={noop} onClear={noop} onOpenGame={noop} />);
+    render(<AtlasDownloads jobs={jobs} games={[game]} onAction={noop} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />);
     expect(screen.getByText(/^Backed up\. 3 save files left out/)).toBeInTheDocument();
     expect(screen.getByText(/^Restored\. 1 file not restored/)).toBeInTheDocument();
     cleanup();
     await i18n.changeLanguage('fr');
-    render(<DownloadsView jobs={jobs} onAction={noop} onClear={noop} onOpenGame={noop} />);
+    render(<DownloadsView jobs={jobs} onAction={noop} onPauseAll={noop} onResumeAll={noop} onClear={noop} onOpenGame={noop} />);
     expect(screen.getByText(/3 fichiers de sauvegarde laissés de côté/)).toBeInTheDocument();
     expect(screen.getByText(/1 fichier non restauré/)).toBeInTheDocument();
   });

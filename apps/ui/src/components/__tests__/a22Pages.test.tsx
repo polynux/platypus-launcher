@@ -220,6 +220,8 @@ describe('a22 downloads', () => {
           mkGame('sub', { title: 'Subnautica' }),
         ]}
         onAction={onAction}
+        onPauseAll={noop}
+        onResumeAll={noop}
         onClear={noop}
         onOpenGame={noop}
       />,

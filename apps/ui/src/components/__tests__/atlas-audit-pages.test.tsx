@@ -162,7 +162,7 @@ describe('finding 5: card Play buttons match the hero button', () => {
 describe('finding 7: downloads recent rows', () => {
   const dlProps = (jobs: Job[]) => ({
     jobs, games: [mkGame('civ', { title: 'Civ VII' }), mkGame('sub', { title: 'Subnautica' })],
-    onAction: () => {}, onClear: () => {}, onOpenGame: () => {},
+    onAction: () => {}, onPauseAll: () => {}, onResumeAll: () => {}, onClear: () => {}, onOpenGame: () => {},
   });
 
   it('shows an empty track for a queued or paused job with no progress yet, a full pulse only while running', () => {
@@ -233,7 +233,7 @@ describe('finding 7: downloads recent rows', () => {
 
 describe('finding 8: downloads empty states', () => {
   it('says something else than the empty title when there is nothing at all', () => {
-    render(<AtlasDownloads jobs={[]} games={[]} onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />);
+    render(<AtlasDownloads jobs={[]} games={[]} onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />);
     expect(screen.getAllByText('Nothing downloading')).toHaveLength(1);
     expect(screen.getByText('Installs, updates, moves and file checks show up here.')).toBeInTheDocument();
     // With no jobs at all the subtitle would repeat the empty body: it is gone.
@@ -245,7 +245,7 @@ describe('finding 8: downloads empty states', () => {
       <AtlasDownloads
         jobs={[mkJob({ id: 'a', game_id: 'civ', kind: 'install', state: 'done' })]}
         games={[mkGame('civ', { title: 'Civ VII' })]}
-        onAction={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
+        onAction={() => {}} onPauseAll={() => {}} onResumeAll={() => {}} onClear={() => {}} onOpenGame={() => {}} />,
     );
     expect(screen.getByText('Nothing in the queue.')).toBeInTheDocument();
     expect(screen.queryByText('Nothing downloading')).toBeNull();

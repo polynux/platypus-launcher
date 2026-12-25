@@ -1320,6 +1320,8 @@ export function AppContent() {
             jobs={jobs}
             games={games}
             onAction={jobAction}
+            onPauseAll={() => { Effect.runPromise(LauncherApi.pauseAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}
+            onResumeAll={() => { Effect.runPromise(LauncherApi.resumeAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}
             onClear={() => {
               // Optimistic clear so the button feels instant even when the
               // next jobs event is slow (FE-9); reconcile afterwards.
