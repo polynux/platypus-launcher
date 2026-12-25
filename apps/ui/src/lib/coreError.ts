@@ -5,6 +5,7 @@
 // `errors:<code>` is in the catalog it renders translated with its params,
 // otherwise the English message shows as before. Plain errors are unchanged.
 import i18n from './i18n';
+import type { Notice } from '../types';
 
 /** The translatable payload of a core error. */
 export interface CoreErrorData {
@@ -36,6 +37,13 @@ export function coreErrorDataOf(e: unknown): CoreErrorData | null {
  *  (session events, launch notices, job errors), its own text otherwise. */
 export function codedText(message: string, code?: string, params?: Record<string, string>): string {
   return code && i18n.exists(`errors:${code}`) ? i18n.t(`errors:${code}`, params ?? {}) : message;
+}
+
+/** A core notice as display text, with the sentence said after it. */
+export function noticeText(n: Notice): string {
+  // An unknown code shows the message, which holds both sentences already.
+  if (!n.then || !n.code || !i18n.exists(`errors:${n.code}`)) return codedText(n.message, n.code, n.params);
+  return `${codedText(n.message, n.code, n.params)} · ${noticeText(n.then)}`;
 }
 
 /** A core error as display text: the catalog entry for a coded error, the

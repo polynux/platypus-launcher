@@ -8,7 +8,7 @@ import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
 import { LauncherApi, onCloud } from '../effect/runtime';
 import { cloudNotice } from '../lib/cloud';
-import { codedText, coreErrMsg } from '../lib/coreError';
+import { coreErrMsg, noticeText } from '../lib/coreError';
 
 type Notify = (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
 
@@ -68,7 +68,7 @@ export function CloudSavesHost({
   const game = games.find((g) => g.id === pending.gameId);
   const { title } = pending;  const run = (op: Effect.Effect<Notice, Error>) => {
     close();
-    Effect.runPromise(op).then((m) => m.message && notifyRef.current(codedText(m.message, m.code, m.params), 'busy')).catch((e) => notifyRef.current(coreErrMsg(e), 'err'));
+    Effect.runPromise(op).then((m) => m.message && notifyRef.current(noticeText(m), 'busy')).catch((e) => notifyRef.current(coreErrMsg(e), 'err'));
   };
 
   // Every action needs the game itself. One that left the library gets a

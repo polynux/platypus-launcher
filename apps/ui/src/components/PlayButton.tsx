@@ -34,7 +34,7 @@ export function PlayButton(p: PlayButtonProps) {
   const state = p.session?.state;
   const stopping = state === 'stopping';
   const clientStatus = p.session?.client_status;
-  const clientName = p.session?.message?.split(' is ')[0] || 'Steam';
+  const clientName = p.session?.params?.client || 'Steam';
   const clientAction = clientStatus?.state === 'updating' ? t('game:play.client.updating')
     : clientStatus?.state === 'shaders' ? t('game:play.client.shaders')
       : clientStatus?.state === 'downloading' ? t('game:play.client.downloading')

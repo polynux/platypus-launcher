@@ -42,6 +42,18 @@ function run(dir) {
   }
 }
 
+function runGo(dir, source) {
+  const go = path.join(dir, 'go');
+  mkdirSync(go, { recursive: true });
+  writeFileSync(path.join(go, 'a.go'), source);
+  try {
+    execFileSync(process.execPath, [script, '--locales', path.join(dir, 'locales'), '--src', path.join(dir, 'src'), '--go', go], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return { exit: 0, stderr: '' };
+  } catch (err) {
+    return { exit: err.status ?? 1, stderr: (err.stderr ?? '').toString() };
+  }
+}
+
 describe('i18n:check', () => {
   it('fails on keys used in code but missing from en', () => {
     const dir = fixture({
@@ -110,5 +122,30 @@ describe('i18n:check', () => {
     expect(r.exit).toBe(1);
     expect(r.stderr).toMatch(/missing key in en: errors:game\.gone \(core code\)/);
     expect(r.stderr).toMatch(/missing key in fr: errors:game\.gone \(core code\)/);
+  });
+
+  const notices = (fr) => fixture({
+    locales: { 'en/errors.json': { launch: { asked: 'Asked' } }, 'fr/errors.json': fr },
+    src: { 'f.ts': 'const a = 1;\n' },
+  });
+
+  it('reads the codes of core notices', () => {
+    const ok = notices({ launch: { asked: 'Demandé' } });
+    expect(runGo(ok, 'package x\nvar n = types.NewNotice(\n\t"launch.asked", "Asked", nil)\nfunc NewNotice(code, message string) {}\n').exit).toBe(0);
+    const r = runGo(notices({ launch: {} }), 'package x\nvar n = types.NewNotice("launch.asked", "Asked", nil)\nvar m = types.NewNotice("launch.typo", "Asked", nil)\n');
+    expect(r.exit).toBe(1);
+    expect(r.stderr).toMatch(/missing key in fr: errors:launch\.asked/);
+    expect(r.stderr).toMatch(/missing key in en: errors:launch\.typo/);
+  });
+
+  it('refuses a notice code it cannot read', () => {
+    const dir = notices({ launch: { asked: 'Demandé' } });
+    for (const line of ['types.NewNotice(code, "Asked", nil)', 'types.Notice{Message: "Asked", Code: "launch.typo"}', 'types.Notice{\n\tMessage: "Asked",\n\tCode:    "launch.asked",\n}']) {
+      const r = runGo(dir, `package x\nvar n = ${line}\n`);
+      expect(r.exit, line).toBe(1);
+      expect(r.stderr).toMatch(/needs types\.NewNotice/);
+    }
+    // A code taken from an apperr error is checked where that error is made.
+    expect(runGo(dir, 'package x\nvar n = types.Notice{Message: m, Code: apperr.CodeOf(err)}\n').exit).toBe(0);
   });
 });

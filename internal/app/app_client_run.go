@@ -237,10 +237,10 @@ func (a *App) failClientRuns(source string) {
 		if p, ok := a.plugins.Plugin(source); ok {
 			name = p.Manifest.Name
 		}
-		a.sessions.Note(game, types.Notice{
-			Message: name + "'s plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it.",
-			Code:    "session.unfollowed", Params: map[string]string{"client": name},
-		})
+		a.sessions.Note(game, types.NewNotice("session.unfollowed",
+			name+"'s plugin stopped: Platypus can't tell when the game ends. Press Stop once you've quit it.",
+			map[string]string{"client": name}))
+
 	}
 	live := a.clientRunJobs(source)
 	for _, j := range live {

@@ -1479,7 +1479,7 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (type
 	opts := []session.StartOption{session.WithStopHook(p.stopHook())}
 	push, note, blocked := a.cloudBeforeLaunch(game, anyway)
 	if blocked {
-		return types.Notice{Message: note}, nil
+		return note, nil
 	}
 	opts = append(opts, push.options()...)
 	// The session hooks run in order: the cloud push first, the save backup
@@ -1494,13 +1494,8 @@ func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (type
 		push.abandon()
 		return types.Notice{}, err
 	}
-	started := types.Notice{Message: fmt.Sprintf("Started %s (PID %d)", game.Title, pid), Code: "launch.started",
-		Params: map[string]string{"title": game.Title, "pid": strconv.Itoa(pid)}}
-	if note != "" {
-		started.Message += " · " + note
-		started.Code, started.Params["note"] = "launch.startedNote", note
-	}
-	return started, nil
+	return types.NewNotice("launch.started", fmt.Sprintf("Started %s (PID %d)", game.Title, pid),
+		map[string]string{"title": game.Title, "pid": strconv.Itoa(pid)}).With(note), nil
 }
 
 // startClient runs the command that asks the store's client to start the game
@@ -1577,8 +1572,8 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		go giveUp()
 		return failed(apperr.New("game.running", fmt.Sprintf("%s is already running", game.Title), map[string]string{"title": game.Title}))
 	}
-	return types.Notice{Message: "Asked " + cl.Client + " to start " + game.Title, Code: "launch.asked",
-		Params: map[string]string{"client": cl.Client, "title": game.Title}}, nil
+	return types.NewNotice("launch.asked", "Asked "+cl.Client+" to start "+game.Title,
+		map[string]string{"client": cl.Client, "title": game.Title}), nil
 }
 
 // clientRunFind follows a game an isolated client run reports over its

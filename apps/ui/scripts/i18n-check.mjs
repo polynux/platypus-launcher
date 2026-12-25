@@ -147,10 +147,18 @@ function walkGo(dir, files = []) {
 }
 
 const goCodes = new Set();
+let badNotices = 0;
 for (const dir of goDirs) {
   for (const f of walkGo(dir)) {
     const src = readFileSync(f, 'utf8');
-    for (const m of src.matchAll(/apperr\.(?:New|Wrap)\("([A-Za-z0-9.]+)"/g)) goCodes.add(m[1]);
+    for (const m of src.matchAll(/(?:apperr\.(?:New|Wrap)|\bNewNotice)\(\s*"([A-Za-z0-9.]+)"/g)) goCodes.add(m[1]);
+    // A notice's code must be readable here: written out in NewNotice, never
+    // passed as a variable nor set in a Notice literal.
+    for (const m of src.matchAll(/(func )?\bNewNotice\((?!\s*")|Notice\{[^{}]*\bCode:\s*"/g)) {
+      if (m[1]) continue;
+      console.error(`${path.relative(repoRoot, f)}: a coded notice needs types.NewNotice("the.code", …) with the code written out`);
+      badNotices++;
+    }
   }
 }
 for (const code of goCodes) used.add(`errors:${code}`);
@@ -230,6 +238,10 @@ for (const lang of langs.sort()) {
   console.log(`locale ${lang}: ${have}/${total} keys (${pct}%)`);
 }
 
+if (badNotices > 0) {
+  console.error(`i18n:check failed: ${badNotices} notice code(s) it can't read`);
+  process.exit(1);
+}
 if (missing > 0) {
   console.error(`i18n:check failed: ${missing} missing key(s) in en`);
   process.exit(1);

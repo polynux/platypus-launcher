@@ -189,7 +189,7 @@ func TestPreLaunchPullsThenTheExitPushes(t *testing.T) {
 	g := echoGame(t, a)
 	push, msg, blocked := a.cloudBeforeLaunch(g, false)
 	if blocked || push == nil {
-		t.Fatalf("blocked %v (%s), push %v", blocked, msg, push)
+		t.Fatalf("blocked %v (%s), push %v", blocked, msg.Message, push)
 	}
 	info := a.GetCloudInfo(g)
 	if info.Status == nil || info.Status.Counts.Download != 0 || info.Status.Counts.Upload != 1 || info.Status.State != types.CloudStatePending {
@@ -225,8 +225,8 @@ func TestPreLaunchConflictBlocksUntilResolved(t *testing.T) {
 	a, ev := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "conflict2"})
 	g := echoGame(t, a)
 	push, msg, blocked := a.cloudBeforeLaunch(g, false)
-	if !blocked || push != nil || msg == "" {
-		t.Fatalf("a conflict must block the launch: blocked %v, %q", blocked, msg)
+	if !blocked || push != nil || msg.Message == "" {
+		t.Fatalf("a conflict must block the launch: blocked %v, %q", blocked, msg.Message)
 	}
 	e := ev.find(types.CloudEvPrompt)
 	if e == nil || e.Prompt != types.CloudPromptConflict || e.Status == nil || len(e.Status.Conflicts) != 2 {
@@ -262,8 +262,8 @@ func TestOfflineAsksAndLaunchAnywayLaunches(t *testing.T) {
 	t.Parallel()
 	a, ev := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "offline"})
 	g := echoGame(t, a)
-	if _, msg, blocked := a.cloudBeforeLaunch(g, false); !blocked || msg == "" {
-		t.Fatalf("blocked %v %q", blocked, msg)
+	if _, msg, blocked := a.cloudBeforeLaunch(g, false); !blocked || msg.Message == "" {
+		t.Fatalf("blocked %v %q", blocked, msg.Message)
 	}
 	if e := ev.find(types.CloudEvPrompt); e == nil || e.Prompt != types.CloudPromptOffline {
 		t.Fatalf("%+v", e)
@@ -284,8 +284,8 @@ func TestLaunchWithoutAKnownFolderSkipsTheSyncAndSaysSo(t *testing.T) {
 	if blocked || push != nil {
 		t.Fatalf("blocked %v, push %v", blocked, push)
 	}
-	if note == "" {
-		t.Fatal("the skipped sync wasn't reported")
+	if note.Message == "" || note.Code != "launch.cloudSkipped" {
+		t.Fatalf("the skipped sync wasn't reported, or not coded: %+v", note)
 	}
 	if info := a.cloudInfo(g); info.Skipped == "" {
 		t.Fatal("the cloud saves tab doesn't say the sync is skipped")

@@ -735,11 +735,30 @@ type SessionEvent struct {
 // Notice is a sentence the core tells the user that isn't an error, in a
 // translatable form like internal/apperr's errors: Message is the English
 // text (logs, older shells), Code names it in the UI's errors catalog and
-// Params carries its values.
+// Params carries its values. Make a coded one with NewNotice.
 type Notice struct {
 	Message string            `json:"message"`
 	Code    string            `json:"code,omitempty"`
 	Params  map[string]string `json:"params,omitempty"`
+	// Then is a second sentence said with this one; Message holds both in
+	// English already.
+	Then *Notice `json:"then,omitempty"`
+}
+
+// NewNotice makes a coded notice. The code is written out here, at the call:
+// "bun run i18n:check" reads it, and fails when a catalog lacks it.
+func NewNotice(code, message string, params map[string]string) Notice {
+	return Notice{Message: message, Code: code, Params: params}
+}
+
+// With says then after n, or n alone when then is empty.
+func (n Notice) With(then Notice) Notice {
+	if then.Message == "" {
+		return n
+	}
+	n.Message += " · " + then.Message
+	n.Then = &then
+	return n
 }
 
 // ClientStatus describes work performed by a store client before the game starts.

@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Search, Settings, Square, Ticket } from 'lucide-react';
+import { codedText } from '../lib/coreError';
 import { cx, clock, APP_VERSION } from './ui';
 import { Button } from './ds/button';
 import { Badge } from './ds/badge';
@@ -289,7 +290,7 @@ export function Sidebar(p: SidebarProps) {
           return (
             <div
               key={e.game_id}
-              title={e.message}
+              title={e.message && codedText(e.message, e.code, e.params)}
               className={cx('flex items-center gap-2 rounded-xl px-3 py-2 ring-1', running ? 'bg-emerald-400/[0.08] ring-emerald-300/25' : 'bg-accent-strong/[0.07] ring-accent-strong/25')}
             >
               <span className={cx('h-2 w-2 flex-none rounded-full', running ? 'bg-emerald-400' : 'animate-pulse bg-accent-strong')} />

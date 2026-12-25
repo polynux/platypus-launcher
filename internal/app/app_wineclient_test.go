@@ -348,7 +348,7 @@ func TestWineClientSetupAndLaunch(t *testing.T) {
 		t.Errorf("launch notice = %+v, want the coded launch.asked", msg)
 	}
 	if !strings.Contains(msg.Message, "Echo client") {
-		t.Fatalf("launch message = %q, want the client named", msg)
+		t.Fatalf("launch message = %q, want the client named", msg.Message)
 	}
 	ev := waitSessionState(t, e, wineGame().ID, "running")
 	if ev.PID == 0 {

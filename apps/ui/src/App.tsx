@@ -53,7 +53,7 @@ import { loadTheme } from './lib/theme';
 import { LibrarySkeleton } from './components/LibrarySkeleton';
 import { useNetState } from './components/useNetState';
 import { errorToastParts } from './lib/plainError';
-import { codedText, coreErrMsg } from './lib/coreError';
+import { codedText, coreErrMsg, noticeText } from './lib/coreError';
 import { Toaster } from './components/ds/sonner';
 import { Modal } from './components/Modal';
 import { useVariant } from './lib/theme';
@@ -523,7 +523,7 @@ export function AppContent() {
     if (launchingId || sessions[game.id]) return;
     setLaunchingId(game.id);
     Effect.runPromise(LauncherApi.launchGame(game))
-      .then((res) => notify(codedText(res.message, res.code, res.params) || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => notify(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => notify(coreErrMsg(err), 'err'))
       .finally(() => setLaunchingId(null));
   };
@@ -535,7 +535,7 @@ export function AppContent() {
     if (launchingId || sessions[game.id]) return;
     setLaunchingId(game.id);
     Effect.runPromise(LauncherApi.launchWithArgs(game, kind, connect, lobbyId))
-      .then((res) => notify(codedText(res.message, res.code, res.params) || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => notify(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
       .catch((err) => notify(coreErrMsg(err), 'err'))
       .finally(() => setLaunchingId(null));
   };

@@ -204,8 +204,8 @@ const cloudLaunchTimeout = 5 * time.Second
 
 // cloudBeforeLaunch syncs a game's cloud saves before Platypus starts it. anyway
 // is the user's "launch anyway" for this launch only. blocked means the launch
-// waits for the user (msg says on what); otherwise sync, when not nil, registers
-// the post-exit push. When the launch goes on without a sync, msg says why, if
+// waits for the user (note says on what); otherwise sync, when not nil, registers
+// the post-exit push. When the launch goes on without a sync, note says why, if
 // the game has cloud saves at all (a note, not a question).
 //
 // Offline is never in the way: while offline cloud.status is skipped and the
@@ -214,10 +214,10 @@ const cloudLaunchTimeout = 5 * time.Second
 // (the bound ran out, or the machine went offline during the check) proceeds
 // with the same note. Anything else (a conflict, the store client running)
 // still waits for the user: only the network never blocks.
-func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch, msg string, blocked bool) {
+func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch, note types.Notice, blocked bool) {
 	g, ok := a.cloudGame(game)
 	if !ok {
-		return nil, "", false
+		return nil, types.Notice{}, false
 	}
 	folder, err := a.currentFolder(game)
 	if err != nil {
@@ -226,7 +226,7 @@ func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch
 	}
 	game.InstallDir = folder
 	if !a.netOnline() {
-		return nil, "cloud saves not checked: offline", false
+		return nil, cloudOffline(), false
 	}
 	prefix, err := a.gamePrefix(game)
 	if err != nil {
@@ -238,23 +238,30 @@ func (a *App) cloudBeforeLaunch(game types.Game, anyway bool) (sync *cloudLaunch
 	d := a.cloud.BeforeLaunch(ctx, g, cc, anyway)
 	if !d.Proceed {
 		if d.Prompt == types.CloudPromptOffline && (ctx.Err() != nil || !a.netOnline()) {
-			return nil, "cloud saves not checked: offline", false
+			return nil, cloudOffline(), false
 		}
 		if d.Message != "" {
-			return nil, d.Message, true
+			return nil, types.Notice{Message: d.Message}, true
 		}
-		return nil, "Waiting for your choice about " + game.Title + "'s cloud saves", true
+		return nil, types.NewNotice("launch.cloudChoice", "Waiting for your choice about "+game.Title+"'s cloud saves",
+			map[string]string{"title": game.Title}), true
 	}
 	if !d.Sync {
-		return nil, "", false
+		return nil, types.Notice{}, false
 	}
 	job := a.cloud.Launching(g, cc)
-	return &cloudLaunch{a: a, g: g, job: job}, "", false
+	return &cloudLaunch{a: a, g: g, job: job}, types.Notice{}, false
 }
 
-// cloudSkipNote is why a launch goes without a cloud sync, in words for the user.
-func cloudSkipNote(err error) string {
-	return "cloud saves not synced: " + err.Error()
+func cloudOffline() types.Notice {
+	return types.NewNotice("launch.cloudOffline", "cloud saves not checked: offline", nil)
+}
+
+// cloudSkipNote is why a launch goes without a cloud sync, in words for the
+// user: the error follows in its own translation when it has one.
+func cloudSkipNote(err error) types.Notice {
+	return types.NewNotice("launch.cloudSkipped", "cloud saves not synced", nil).
+		With(types.Notice{Message: err.Error(), Code: apperr.CodeOf(err), Params: apperr.ParamsOf(err)})
 }
 
 // cloudInfo is the game page's view of the game's cloud saves.

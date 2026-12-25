@@ -660,6 +660,7 @@ export namespace types {
     message: string;
     code?: string;
     params?: Record<string, string>;
+    then?: types.Notice | null;
   }
 
   export interface OptionGroup {
