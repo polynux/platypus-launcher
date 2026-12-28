@@ -248,8 +248,8 @@ type LaunchSpec struct {
 }
 
 // LaunchChoices answers game.launchChoices (protocol 1.28): a game's launch
-// entries (DirectX 11 or 12, single- or multiplayer) and the id of the one the
-// store starts by default (the first when Default is empty).
+// entries (DirectX 11 or 12, single- or multiplayer) and the id of the one a
+// launch without a choice starts (empty when it starts none of them).
 type LaunchChoices struct {
 	Choices []LaunchChoice `json:"choices"`
 	Default string         `json:"default,omitempty"`

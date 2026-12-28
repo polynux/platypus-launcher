@@ -122,14 +122,15 @@ installed before 0.34.0 gets them from the update check of the library listing.
 `game.launchChoices` (protocol 1.28) answers from that record, without a network
 call, the entries this install can start: for its OS (`oslist`), this machine
 (`osarch`), its beta branch (`betakey`) and its add-ons (`ownsdlc`), and whose
-program is on disk. Steam's default is the entry of type `default`, else the
-first one with no type. The picked entry starts with its own executable,
+program is on disk, Steam's own default first (the entry of type `default`, else
+the first one with no type). The picked entry starts with its own executable,
 arguments and working folder.
 
 With no pick, the game starts as before: the executable the plugin found in the
-folder, with no arguments, which is not always the one of Steam's default
-entry. A game in client mode lists nothing: the Steam client starts it, and asks
-by itself.
+folder, with no arguments. Only the entry that starts exactly that is marked as
+the `default`, whatever Steam's is; often there is none (every entry has
+arguments, say). A game in client mode lists nothing: the Steam client starts
+it, and asks by itself.
 
 ## Redeem a code
 

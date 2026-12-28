@@ -2028,8 +2028,10 @@ game.launchSpec    { id, ..., choice? }    -> LaunchSpec
   bytes) names the entry for good: Platypus saves it, so it must mean the same
   entry after an update or a restart. `label` is the store's own text, `detail`
   an optional hint the store gives ("DirectX 12", "64-bit"). `default` is the
-  entry the store starts by itself; without it, the first one. List only the
-  entries this install can start on this machine. Platypus reads the first 50.
+  entry a launch without `choice` starts, exactly; leave it out when that
+  launch starts none of them (it adds no arguments, say, and every entry has
+  some). List only the entries this install can start on this machine, the one
+  to suggest first: Platypus reads the first 50, and moves `default` before them.
 - **Answer from what the plugin already knows.** The user waits on Play:
   Platypus asks at every launch, gives it 5 seconds, and starts the game without
   asking when there is no answer. No network call, and an empty list when

@@ -19,7 +19,7 @@ type LaunchChooser interface {
 }
 
 // LaunchChoices asks the plugin for the game's launch entries, the store's
-// default first. Fewer than two usable entries are none: there is nothing to
+// default first when it names one. Fewer than two usable entries are none: there is nothing to
 // ask. So is an executable of the user's own, which replaces them all, and a
 // plugin older than 1.28, which is never asked.
 func (s *Plugin) LaunchChoices(ctx context.Context, game types.Game) (types.LaunchChoices, error) {
@@ -53,11 +53,13 @@ func normalizeChoices(res plugins.LaunchChoices) types.LaunchChoices {
 	if len(out.Choices) < 2 {
 		return types.LaunchChoices{}
 	}
-	if i := slices.IndexFunc(out.Choices, func(c types.LaunchChoice) bool { return c.ID == out.Default }); i > 0 {
+	switch i := slices.IndexFunc(out.Choices, func(c types.LaunchChoice) bool { return c.ID == out.Default }); {
+	case i < 0:
+		out.Default = "" // a launch without a choice starts none of them
+	case i > 0:
 		def := out.Choices[i]
 		out.Choices = slices.Insert(slices.Delete(out.Choices, i, i+1), 0, def)
 	}
-	out.Default = out.Choices[0].ID
 	return out
 }
 

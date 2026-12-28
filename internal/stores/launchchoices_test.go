@@ -20,10 +20,10 @@ func TestNormalizeChoices(t *testing.T) {
 		"one":             {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a}, Default: "a"}, types.LaunchChoices{}},
 		"one, twice":      {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, a, {Label: "no id"}}}, types.LaunchChoices{}},
 		"default first":   {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}, Default: "b"}, types.LaunchChoices{Choices: []types.LaunchChoice{outB, outA}, Default: "b"}},
-		"no default":      {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}}, types.LaunchChoices{Choices: []types.LaunchChoice{outA, outB}, Default: "a"}},
-		"unknown default": {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}, Default: "z"}, types.LaunchChoices{Choices: []types.LaunchChoice{outA, outB}, Default: "a"}},
+		"no default":      {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}}, types.LaunchChoices{Choices: []types.LaunchChoice{outA, outB}}},
+		"unknown default": {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}, Default: "z"}, types.LaunchChoices{Choices: []types.LaunchChoice{outA, outB}}},
 		"no label": {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, {ID: "c"}}},
-			types.LaunchChoices{Choices: []types.LaunchChoice{outA, {ID: "c", Label: "c"}}, Default: "a"}},
+			types.LaunchChoices{Choices: []types.LaunchChoice{outA, {ID: "c", Label: "c"}}}},
 	} {
 		if got := normalizeChoices(tc.in); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: %+v, want %+v", name, got, tc.want)

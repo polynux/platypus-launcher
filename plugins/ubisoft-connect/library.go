@@ -1049,7 +1049,7 @@ type launchChoicesAnswer struct {
 }
 
 // launchChoices lists the client's launch entries of a game (protocol 1.28)
-// from the kept library, the first one its default. An entry with no name
+// from the kept library, in its order. An entry with no name
 // goes by the game's title; when none has one (a library kept before 0.7.0,
 // until the client answers it again) there is nothing to tell them apart by,
 // and none is listed.
@@ -1073,7 +1073,11 @@ func launchChoices(p params) (any, error) {
 		}
 		ans.Choices = append(ans.Choices, launchChoice{strconv.Itoa(e.Index), label})
 	}
-	ans.Default = strconv.Itoa(g.firstExe())
+	// Without a choice the hidden client gets the first entry and the visible
+	// one index 0: the default is an entry when both mean the same.
+	if g.firstExe() == 0 {
+		ans.Default = "0"
+	}
 	return ans, nil
 }
 

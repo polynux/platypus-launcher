@@ -3,6 +3,7 @@ package steam_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -76,9 +77,9 @@ func TestSteamLaunchChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []types.LaunchChoice{{ID: "1", Label: "Play (DX12)"}, {ID: "0", Label: "Standalone Game", Detail: "game.exe"}}
-	if !slices.Equal(c.Choices, want) || c.Default != "1" {
-		t.Fatalf("launch choices = %+v, want %+v, Steam's default first", c, want)
+	want := []types.LaunchChoice{{ID: "0", Label: "Standalone Game", Detail: "game.exe"}, {ID: "1", Label: "Play (DX12)"}}
+	if !slices.Equal(c.Choices, want) || c.Default != "0" {
+		t.Fatalf("launch choices = %+v, want %+v, what a launch without a choice starts as the default", c, want)
 	}
 
 	exe := filepath.Join(game.InstallDir, "game.exe")
@@ -104,7 +105,7 @@ func TestSteamLaunchChoices(t *testing.T) {
 
 	// What is installed decides: the beta branch, the add-on.
 	e.setInstalledEntry("4321", func(ig map[string]any) { ig["channel"], ig["dlc"] = "beta", []string{"100"} })
-	if got := e.choiceIDs(t, game); !slices.Equal(got, []string{"1", "0", "5", "6"}) {
+	if got := e.choiceIDs(t, game); !slices.Equal(got, []string{"0", "1", "5", "6"}) {
 		t.Errorf("on the beta branch with the add-on: %v", got)
 	}
 	// The Steam client asks by itself.
@@ -118,6 +119,51 @@ func TestSteamLaunchChoices(t *testing.T) {
 	}
 }
 
+// The default is the entry a launch without a choice starts, and no other:
+// "the store's choice" must never name one it wouldn't start.
+func TestSteamLaunchChoicesDefault(t *testing.T) {
+	e := setup(t)
+	game := e.installWithEntries(t)
+	exe := filepath.Join(game.InstallDir, "game.exe")
+	entry := func(id, exe, args, dir string) map[string]any {
+		return map[string]any{"id": id, "executable": exe, "arguments": args, "workingdir": dir}
+	}
+	if err := os.WriteFile(filepath.Join(game.InstallDir, "other.exe"), []byte("MZ"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "game")
+	if err := os.Symlink(game.InstallDir, link); err != nil {
+		t.Fatal(err)
+	}
+	other := entry("9", "other.exe", "", "")
+	for name, tc := range map[string]struct {
+		recorded string
+		entries  []any
+		want     string
+	}{
+		"same program":              {exe, []any{other, entry("1", "GAME.exe", "", "")}, "1"},
+		"same program, by a link":   {filepath.Join(link, "game.exe"), []any{other, entry("1", "game.exe", "", "")}, "1"},
+		"another program":           {exe, []any{other, entry("1", "data/extra00.bin", "", "")}, ""},
+		"only with arguments":       {exe, []any{entry("0", "game.exe", "-dx11", ""), entry("1", "game.exe", "-dx12", "")}, ""},
+		"one of them without":       {exe, []any{entry("0", "game.exe", "-dx12", ""), entry("1", "game.exe", "", "")}, "1"},
+		"in another working folder": {exe, []any{other, entry("1", "game.exe", "", "data")}, ""},
+	} {
+		e.setInstalledEntry("4321", func(ig map[string]any) { ig["executable"], ig["launch"] = tc.recorded, tc.entries })
+		var raw struct {
+			Choices []struct{ ID string } `json:"choices"`
+			Default *string               `json:"default"`
+		}
+		if err := e.call("game.launchChoices", map[string]any{"id": "4321"}, &raw); err != nil || len(raw.Choices) != 2 {
+			t.Fatalf("%s: %+v, %v", name, raw, err)
+		}
+		if tc.want == "" && raw.Default != nil {
+			t.Errorf("%s: default %q, want none", name, *raw.Default)
+		} else if tc.want != "" && (raw.Default == nil || *raw.Default != tc.want) {
+			t.Errorf("%s: %+v, want the default %q", name, raw, tc.want)
+		}
+	}
+}
+
 // A game installed before 0.34.0 has no entries on record: nothing to ask,
 // until the library's update check reads them.
 func TestSteamLaunchChoicesOfAnOlderInstall(t *testing.T) {
@@ -128,7 +174,7 @@ func TestSteamLaunchChoicesOfAnOlderInstall(t *testing.T) {
 		t.Fatalf("without a record: %v", got)
 	}
 	e.library()
-	if got := e.choiceIDs(t, game); !slices.Equal(got, []string{"1", "0"}) {
+	if got := e.choiceIDs(t, game); !slices.Equal(got, []string{"0", "1"}) {
 		t.Fatalf("after the update check: %v", got)
 	}
 }

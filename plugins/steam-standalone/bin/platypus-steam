@@ -4724,6 +4724,9 @@ def launch_choices(params):
         raise RPCError("invalid params: id is required", -32602)
     ig = load_state("installed.json", {}).get(app) or {}
     entries = [] if ig.get("mode") == "client" else launch_entries(ig)
+    # Steam's default first: the entry of type "default", else one with no type.
+    steams = next((e["id"] for kind in (("default",), ("", "none")) for e in entries if e["type"] in kind), "")
+    entries.sort(key=lambda e: e["id"] != steams)
     choices = []
     for e in entries:
         choice = {"id": e["id"], "label": e["description"]}
@@ -4731,9 +4734,16 @@ def launch_choices(params):
             choice["label"] = ig.get("title") or f"App {app}"
             choice["detail"] = " ".join([os.path.basename(e["exe"])] + e["args"])
         choices.append(choice)
-    # Steam's default is the entry of type "default", else one with no type.
-    default = next((e["id"] for kind in (("default",), ("", "none")) for e in entries if e["type"] in kind), "")
-    return {"choices": choices, "default": default or (entries[0]["id"] if entries else "")}
+    answer = {"choices": choices}
+    # The default is what a launch without a choice starts, which may not be
+    # Steam's: the recorded executable, with no arguments, in its own folder.
+    # An entry that starts anything else isn't it, and then there is none.
+    recorded = ig.get("executable") or ""
+    plain = (os.path.realpath(recorded), os.path.realpath(os.path.dirname(recorded)))
+    for e in entries:
+        if not e["args"] and (os.path.realpath(e["exe"]), os.path.realpath(e["cwd"])) == plain:
+            answer["default"] = e["id"]
+    return answer
 
 
 def launch_spec(params):
