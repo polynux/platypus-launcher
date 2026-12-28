@@ -107,26 +107,29 @@ func descendants(root int) []int {
 }
 
 // gameProcesses finds the game in a client run: the processes below run whose
-// Windows programs are all in dir, and those programs' file names. Parent
-// links can't tell the game from the client: Wine gives every process it
-// starts to the namespace's init. A file name the client's side uses too is
-// left out, so that closing by name never reaches the client.
-func gameProcesses(run int, dir string) (pids []int, programs []string) {
+// Windows programs are all in its folder, and those programs' file names.
+// Parent links can't tell the game from the client: Wine gives every process
+// it starts to the namespace's init. A file name that a running program of the
+// client's or of Wine's has too is left out, so that closing by name never
+// reaches them.
+func gameProcesses(run int, game *ClientGame) (pids []int, programs []string) {
 	var theirs []string
 	for _, pid := range descendants(run) {
 		var names []string
-		game := true
+		outside := false
 		for _, exe := range windowsPrograms(pid) {
-			names = append(names, filepath.Base(exe))
-			game = game && strings.HasPrefix(exe, dir+"/")
+			if strings.HasPrefix(exe, game.Dir+"/") {
+				names = append(names, filepath.Base(exe))
+				continue
+			}
+			outside = true
+			if clientOrWine(exe, game.ClientDir) {
+				theirs = append(theirs, filepath.Base(exe))
+			}
 		}
-		switch {
-		case len(names) == 0:
-		case game:
+		if len(names) > 0 && !outside {
 			pids = append(pids, pid)
 			programs = append(programs, names...)
-		default:
-			theirs = append(theirs, names...)
 		}
 	}
 	slices.Sort(programs)
@@ -134,6 +137,14 @@ func gameProcesses(run int, dir string) (pids []int, programs []string) {
 		return slices.ContainsFunc(theirs, func(their string) bool { return strings.EqualFold(their, name) })
 	})
 	return pids, programs
+}
+
+// clientOrWine says whether a program outside the game's folder is the
+// client's, or one of Wine's own: in its build (…/x86_64-windows) or in the
+// prefix's Windows folder. Any other may be a helper of the game's.
+func clientOrWine(exe, clientDir string) bool {
+	return strings.HasPrefix(exe, clientDir+"/") || strings.HasSuffix(filepath.Dir(exe), "-windows") ||
+		strings.Contains(strings.ToLower(exe), "/drive_c/windows/")
 }
 
 // windowsPrograms lists the .exe files pid has in memory: Wine maps the

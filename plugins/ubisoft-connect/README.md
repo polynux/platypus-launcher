@@ -145,7 +145,9 @@ session as after any game: it syncs the saves, and the plugin asks it to quit
 (step 4). When the client doesn't report the session's end within 30 s after
 that, or within 4 s when no process is the game's (the user just quit it, say),
 the run ends with the game in it, as for "Forcer l'arrêt", and the saves aren't
-synced.
+synced. A helper the game started from another folder (Common Files, say) is
+neither closed nor killed: it isn't told from the client's own. If it outlives
+the client, the run's bound on what a client leaves ends it (5 minutes).
 
 Before a start, while the client isn't running and no wineserver holds the
 prefix (5 s grace), the prefix is prepared: Wine settings in `user.reg`

@@ -103,7 +103,7 @@ type entry struct {
 	runGiveUp func()
 	// clientGame tells the game of such a run from its client; nil when
 	// stopping it ends the run (WithClientGame).
-	clientGame *clientGame
+	clientGame *ClientGame
 }
 
 func NewTracker(emit Emit) *Tracker {

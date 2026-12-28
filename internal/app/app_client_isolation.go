@@ -164,11 +164,11 @@ func (a *App) clientGameStop(game types.Game, cl *stores.ClientLaunch, client *e
 	if err != nil || strings.HasPrefix(exe, dir+string(filepath.Separator)) {
 		return nil
 	}
-	return session.WithClientGame(dir, cl.Client, func(programs []string) {
+	return session.WithClientGame(session.ClientGame{Dir: dir, ClientDir: filepath.Dir(exe), Client: cl.Client, Close: func(programs []string) {
 		if err := a.closeWindows(run, client, client.Args[:wine], programs); err != nil {
 			a.warnf("stop %s: asking its windows to close: %v", game.ID, err)
 		}
-	})
+	}})
 }
 
 // closeWindows asks the windows of an isolated run's programs to close, like

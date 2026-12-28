@@ -63,23 +63,24 @@ func WithClientRun(exited <-chan struct{}, stop func(force bool), giveUp func())
 	return func(e *entry) { e.runExited, e.runStop, e.runGiveUp = exited, stop, giveUp }
 }
 
-// clientGame is what tells a game from the client that runs it (WithClientGame).
-type clientGame struct {
-	dir    string
-	client string
-	close  func(programs []string)
+// ClientGame is what tells a game from the client that runs it (WithClientGame).
+type ClientGame struct {
+	Dir       string // the game's install folder, symlinks resolved
+	ClientDir string // the client's own folder, symlinks resolved
+	Client    string // the client's name, for the user
+	// Close asks the windows of these programs (file names) to close.
+	Close func(programs []string)
 }
 
 // WithClientGame makes a stop close the game of a client run (WithClientRun),
 // not the run: the client stays up to finish, syncing the saves say, and quits
-// as after any game. The game's processes are those whose program is in dir,
-// its install folder with symlinks resolved. closeWindows asks the windows of
-// these programs (file names) to close, so the game can save; what still runs
-// after the grace period is killed. The run is ended as without this option
-// when the client doesn't report the end: within noGameWait when no process is
-// the game's, else within clientEndWait.
-func WithClientGame(dir, client string, closeWindows func(programs []string)) StartOption {
-	return func(e *entry) { e.clientGame = &clientGame{dir, client, closeWindows} }
+// as after any game. The game's processes are those whose program is in its
+// folder. Their windows are asked to close, so the game can save; what still
+// runs after the grace period is killed. The run is ended as without this
+// option when the client doesn't report the end: within noGameWait when no
+// process is the game's, else within clientEndWait.
+func WithClientGame(game ClientGame) StartOption {
+	return func(e *entry) { e.clientGame = &game }
 }
 
 // WithSessionLog attaches an output log to the launch (a wine-client
@@ -156,10 +157,10 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 	if first {
 		var note types.Notice
 		if game != nil && pid != 0 && !force {
-			if pids, _ := gameProcesses(pid, game.dir); len(pids) > 0 {
+			if pids, _ := gameProcesses(pid, game); len(pids) > 0 {
 				note = types.NewNotice("session.clientFinishing",
-					"The game is closing, then "+game.client+" finishes in the background (syncing your saves, for example), which can take a few minutes. A forced stop cuts that short too.",
-					map[string]string{"client": game.client})
+					"The game is closing, then "+game.Client+" finishes in the background (syncing your saves, for example), which can take a few minutes. A forced stop cuts that short too.",
+					map[string]string{"client": game.Client})
 			}
 		}
 		t.setMessage(gameID, note)
@@ -228,12 +229,12 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 	// that seconds later, and may be syncing the saves already.
 	giveUp := time.Now().Add(noGameWait)
 	for time.Now().Before(giveUp) {
-		pids, programs := gameProcesses(run, game.dir)
+		pids, programs := gameProcesses(run, game)
 		switch {
 		case len(pids) == 0:
 		case kill.IsZero():
 			if len(programs) > 0 {
-				game.close(programs)
+				game.Close(programs)
 			}
 			kill = time.Now().Add(t.grace)
 			giveUp = kill.Add(t.clientEnd)

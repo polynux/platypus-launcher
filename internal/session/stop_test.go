@@ -406,7 +406,7 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 type clientGameRun struct {
 	root, client, game int
 	launcher           int    // the game's other program
-	games              string // the game's folder
+	dir, games         string // the client's folder, and the game's in it
 	saved, synced      string // files the game and the client write
 	find               func() int
 }
@@ -428,7 +428,7 @@ func startClientGameRun(t *testing.T, gameScript string, reports time.Duration) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := clientGameRun{games: filepath.Join(dir, "client", "games", "My Game"),
+	r := clientGameRun{dir: filepath.Join(dir, "client"), games: filepath.Join(dir, "client", "games", "My Game"),
 		saved: filepath.Join(dir, "saved"), synced: filepath.Join(dir, "synced")}
 	if err := os.MkdirAll(r.games, 0o755); err != nil {
 		t.Fatal(err)
@@ -436,8 +436,12 @@ func startClientGameRun(t *testing.T, gameScript string, reports time.Duration) 
 	upc := filepath.Join(dir, "client", "upc.exe")
 	helper := filepath.Join(dir, "client", "Helper.exe")
 	program := filepath.Join(r.games, "Game.exe")
-	theirName := filepath.Join(r.games, "helper.exe") // the client has one too
-	for _, exe := range []string{upc, helper, program, theirName} {
+	theirName := filepath.Join(r.games, "helper.exe")         // the client has one too
+	outside := filepath.Join(dir, "Common Files", "Game.exe") // the game's, elsewhere
+	if err := os.MkdirAll(filepath.Dir(outside), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, exe := range []string{upc, helper, program, theirName, outside} {
 		if err := os.WriteFile(exe, shell, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -452,6 +456,7 @@ func startClientGameRun(t *testing.T, gameScript string, reports time.Duration) 
 	body := "'" + program + "' -c \"echo \\$\\$ > " + dir + "/game.pid; " + strings.ReplaceAll(gameScript, "$SAVED", r.saved) + "; " + wait + "\" &\n" +
 		"'" + theirName + "' -c 'echo $$ > " + dir + "/launcher.pid; trap \"exit 0\" TERM; " + wait + "' &\n" +
 		"'" + helper + "' -c '" + wait + "' &\n" +
+		"'" + outside + "' -c '" + wait + "' &\n" +
 		"while [ ! -s " + dir + "/game.pid ]; do sleep 0.01; done\n" +
 		"'" + upc + "' -c 'echo $$ > " + dir + "/client.pid; " + watch + wait + "' &\n" +
 		"wait\n"
@@ -487,10 +492,10 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 	tr.SetLogDir(t.TempDir())
 	tr.grace, tr.clientEnd = grace, clientEnd
 	closes := make(chan []string, 4)
-	if !tr.WatchClient("cg", "Ubisoft Connect", r.find, time.Minute, WithClientGame(r.games, "Ubisoft Connect", func(programs []string) {
+	if !tr.WatchClient("cg", "Ubisoft Connect", r.find, time.Minute, WithClientGame(ClientGame{Dir: r.games, ClientDir: r.dir, Client: "Ubisoft Connect", Close: func(programs []string) {
 		closes <- programs
 		_ = syscall.Kill(r.game, syscall.SIGTERM)
-	})) {
+	}})) {
 		t.Fatal("WatchClient refused")
 	}
 	rec.waitState(t, "running", 5*time.Second)
@@ -511,7 +516,8 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 
 // Stopping the game of a client run closes the game, which saves, and leaves
 // the client up to sync (#195). The client is asked nothing, not even by a
-// program name the game shares with it.
+// program name the game shares with it; a name it shares with a helper of its
+// own in another folder doesn't keep the game from being asked.
 func TestStopClosesTheGameNotItsClientRun(t *testing.T) {
 	r := startClientGameRun(t, "trap 'echo y > $SAVED; exit 0' TERM", 0)
 	stopping, asked, _ := stopClientGameRun(t, r, 5*time.Second, 10*time.Second)
@@ -533,6 +539,24 @@ func TestStopClosesTheGameNotItsClientRun(t *testing.T) {
 	}
 	if !alive(r.client) || !alive(r.root) {
 		t.Fatal("the stop ended the client with the game")
+	}
+}
+
+func TestClientOrWine(t *testing.T) {
+	const client = "/p/drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
+	for exe, want := range map[string]bool{
+		client + "/upc.exe":                                         true,
+		client + "/cef/UplayWebCore.exe":                            true,
+		"/p/drive_c/windows/system32/services.exe":                  true,
+		"/p/drive_c/Windows/explorer.exe":                           true,
+		"/opt/GE-Proton/files/lib/wine/x86_64-windows/explorer.exe": true,
+		client + " Extras/Game.exe":                                 false,
+		"/p/drive_c/Program Files (x86)/Common Files/Anti/Game.exe": false,
+		"/mnt/games/Other/Game.exe":                                 false,
+	} {
+		if got := clientOrWine(exe, client); got != want {
+			t.Errorf("clientOrWine(%q) = %v, want %v", exe, got, want)
+		}
 	}
 }
 
