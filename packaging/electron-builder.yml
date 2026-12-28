@@ -11,13 +11,14 @@ productName: Platypus
 artifactName: Platypus-${version}-${arch}.${ext}
 # The static AppImage runtime: the default one needs libfuse2, which Ubuntu
 # 24.04+ and Fedora don't install, and its desktop entry always passes
-# --no-sandbox. AppRun adds it only where user namespaces are blocked, and the
-# shell then says so (apps/desktop/src/sandbox.ts).
+# --no-sandbox. Our AppRun adds it only where user namespaces are blocked, and
+# the shell then says so (apps/desktop/src/sandbox.ts).
 toolsets:
   appimage: 1.0.3
 directories:
   app: apps/desktop
-  output: packaging/dist
+  # package.mjs moves it to packaging/dist once everything is built.
+  output: packaging/stage/dist
 files:
   - dist/**
   - package.json
@@ -36,6 +37,9 @@ extraResources:
 extraFiles:
   - from: LICENSE
     to: LICENSE
+  # Over electron-builder's own, in the AppImage.
+  - from: packaging/AppRun
+    to: AppRun
 asar: true
 linux:
   target:

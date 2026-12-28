@@ -4,6 +4,7 @@
 // PLATYPUS_CONFIG_DIR (else PLATYPUS_DATA_DIR) points at an absolute path,
 // userData moves to a `platypus-shell` subfolder of it, so a packager's
 // redirected config/data carries the window state too. Call before app.ready.
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 function absDir(v: string | undefined): string | undefined {
@@ -20,10 +21,10 @@ export function resolveUserData(env: NodeJS.ProcessEnv, def: string): string {
 /** Undoes, in place, what the AppImage's AppRun and runtime put in the
  * environment. Everything Platypus starts inherits it, and a game, a plugin
  * or the user's browser must not search the AppImage's own library folder
- * (LD_LIBRARY_PATH) first. Without APPDIR (not an AppImage) nothing changes. */
-export function dropAppImageEnv(env: NodeJS.ProcessEnv): void {
-  const dir = env.APPDIR;
-  if (!dir) return;
+ * (LD_LIBRARY_PATH) first. The AppImage is known by the AppRun next to the
+ * executable: only its runtime sets APPDIR, an unpacked AppRun doesn't. */
+export function dropAppImageEnv(env: NodeJS.ProcessEnv, dir: string, exists: (p: string) => boolean = existsSync): void {
+  if (!exists(path.join(dir, 'AppRun'))) return;
   for (const name of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
     const rest = (env[name] ?? '').split(':').filter((p) => p !== '' && p !== dir && !p.startsWith(dir + '/'));
     if (rest.length > 0) env[name] = rest.join(':');

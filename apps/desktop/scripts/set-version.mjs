@@ -26,4 +26,11 @@ function replace(file, edits) {
 
 replace('package.json', [[/"version": "[^"]*"/, `"version": "${version}"`]]);
 replace('packaging/arch/PKGBUILD', [[/^pkgver=.*$/m, `pkgver=${version}`], [/^pkgrel=.*$/m, 'pkgrel=1']]);
-console.log(`» version ${version}. Next: bun run package, then bun run package:arch (checksum and .SRCINFO).`);
+// What makepkg --printsrcinfo derives from those two.
+replace('packaging/arch/.SRCINFO', [
+  [/^\tpkgver = .*$/m, `\tpkgver = ${version}`],
+  [/^\tpkgrel = .*$/m, '\tpkgrel = 1'],
+  [/^\tprovides = platypus-launcher=.*$/m, `\tprovides = platypus-launcher=${version}`],
+  [/\/v[\d.]+\/Platypus-[\d.]+-x64/, `/v${version}/Platypus-${version}-x64`],
+]);
+console.log(`» version ${version}. Next: bun run package, then bun run package:arch (checksums).`);

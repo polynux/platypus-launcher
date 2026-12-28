@@ -67,7 +67,8 @@ function uiStale() {
     if (!s.isDirectory()) return s.mtimeMs > at;
     return readdirSync(p).some((name) => newer(path.join(p, name)));
   };
-  const inputs = ['src', 'public', 'index.html', 'package.json', 'vite.config.ts', 'tsconfig.json'];
+  // The root package.json holds the version the UI shows.
+  const inputs = ['src', 'public', 'index.html', 'package.json', 'vite.config.ts', 'tsconfig.json', '../../package.json'];
   return inputs.map((p) => path.join(frontend, p)).some((p) => existsSync(p) && newer(p));
 }
 

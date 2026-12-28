@@ -32,7 +32,7 @@
     "package": "node apps/desktop/scripts/package.mjs",
     "package:smoke": "node apps/desktop/scripts/smoke.mjs",
     "package:arch": "bash packaging/arch/build.sh",
-    "package:check": "bun run package && bun run package:smoke && bun run package:arch",
+    "package:check": "bun run package --check && bun run package:smoke && bun run package:arch",
     "set-version": "node apps/desktop/scripts/set-version.mjs"
   },
   "trustedDependencies": [

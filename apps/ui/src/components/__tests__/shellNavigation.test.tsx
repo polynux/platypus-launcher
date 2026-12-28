@@ -11,6 +11,7 @@ import 'vitest-axe/extend-expect';
 import { Shell } from '../Shell';
 import { TooltipProvider } from '../ds/tooltip';
 import i18n from '../../lib/i18n';
+import { version } from '../../../../../package.json';
 
 const shellState = vi.hoisted(() => ({ navigation: 'sidebar' }));
 vi.mock('../../lib/theme', () => ({ useVariant: (axis: string) => axis === 'shell.navigation' ? shellState.navigation : 'page' }));
@@ -533,7 +534,7 @@ describe('sourcebar activity footer (issue #125)', () => {
     expect(container.querySelector('[data-region="sourcebar-footer"]')?.className).toMatch(/h-7/);
     expect(screen.getByText(/Library scanned/)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/Offline/);
-    expect(screen.getByText(/^Platypus \d+\.\d+\.\d+$/)).toBeInTheDocument();
+    expect(screen.getByText(`Platypus ${version}`)).toBeInTheDocument();
     (expect(await axe(container)) as any).toHaveNoViolations();
   });
 

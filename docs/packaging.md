@@ -13,6 +13,11 @@ bun run package:arch   # the Arch package from that tar.gz (needs podman)
 bun run package:check  # all three
 ```
 
+`package` needs Go, bun, node ≥ 22, `python3` (it reads the plugin manifests and
+zips the plugins) and one `bun install`. It checks for them before it builds
+anything, and `package:check` checks for Xvfb and podman too. A build that
+fails leaves the artifacts already in `packaging/dist` alone.
+
 | File in `packaging/dist` | What it is |
 |---|---|
 | `Platypus-<version>-x86_64.AppImage` | the app, for every distribution |
@@ -23,8 +28,9 @@ bun run package:check  # all three
 The smoke test (`apps/desktop/scripts/smoke.mjs`) starts the app on an empty
 home. It fails unless the page gets an answer from the core, the bundled
 plugins install and are ready, the versions match, the AppImage's environment
-stays out of the core, SIGTERM quits cleanly, and every plugin zip installs
-unapproved. `package:arch` runs it again on the installed Arch package.
+stays out of the core (mounted, or unpacked and started by hand), the Chromium
+sandbox is on wherever the system allows it and the notice shows elsewhere,
+SIGTERM quits cleanly, and the five plugin zips install unapproved. `package:arch` runs it again on the installed Arch package.
 
 ## Version
 
@@ -32,8 +38,8 @@ The root `package.json` holds the app's only version, `major.minor.patch`. The
 UI footer, the shell, the core (its first log line and its `initialize`
 answer) and the file names take it from there at build time. A core built any
 other way says `dev`. The PKGBUILD needs its own copy, so
-`bun run set-version 0.3.0` writes both, and a desktop test fails when the
-PKGBUILD or `.SRCINFO` disagrees. Plugins keep their own version in
+`bun run set-version 0.3.0` writes both, with `.SRCINFO`, and a desktop test
+fails when the PKGBUILD or `.SRCINFO` disagrees. Plugins keep their own version in
 `plugin.json`, and the two protocols (core, plugins) keep theirs.
 
 ### Release
@@ -52,7 +58,7 @@ running `package:arch` changes it; `git checkout packaging/arch` drops that.
 
 ## What the host must have
 
-**AppImage.** A desktop with GTK 3, NSS, ALSA and Mesa's GBM, `bash`, and FUSE
+**AppImage.** A desktop with GTK 3, NSS, ALSA and Mesa's GBM, and FUSE
 to mount itself (`fusermount3`, or `fusermount`; no libfuse2). Without FUSE:
 `--appimage-extract-and-run`. Checked on bare Ubuntu 24.04 and Fedora 45
 containers with only those libraries added.
@@ -84,14 +90,19 @@ user's files. It needs unprivileged user namespaces, or a setuid-root helper.
 - **AppImage where user namespaces work** (Arch, Fedora, most others): on.
 - **AppImage where they are blocked** (Ubuntu 24.04+ through AppArmor, some
   hardened kernels): an AppImage can hold neither a setuid file nor an AppArmor
-  profile, and Chromium refuses to start without one of the two. Its `AppRun`
-  tests `unshare -Ur true` and adds `--no-sandbox` only when that fails.
-  Platypus then shows a notice, in the user's language, before anything else:
-  what is lost, the sysctl that brings it back, and Quit (the default) or
-  Continue, with "don't ask again" (`no-sandbox-accepted` in the shell's
-  folder).
-- **tar.gz run by hand:** Chromium stops with an error in the terminal where
-  user namespaces are blocked. Use the AppImage there.
+  profile, and Chromium refuses to start without one of the two. `packaging/AppRun`
+  runs `platypus-core userns-probe`, which tries to create a user namespace and
+  use its powers, and adds `--no-sandbox` only when that fails. It asks our own
+  binary because AppArmor answers per program: the system's `unshare` can be
+  allowed while Platypus is not. Platypus then shows a notice, in the user's
+  language, before anything else: what is lost, the sysctl that brings it back,
+  and Quit (the default) or Continue, with "don't ask again"
+  (`no-sandbox-accepted` in the shell's folder). The next sandboxed start
+  forgets that answer, so a system that blocks the sandbox again asks again.
+- **tar.gz run by hand:** start `./AppRun`, which does the same. `./platypus`
+  stops with an error in the terminal where user namespaces are blocked.
+
+`--no-sandbox` covers the whole process, embedded store pages included.
 
 The trade-off: refusing to start would be safer, but would leave the default
 download unusable on stock Ubuntu; starting without a word would hide a real
@@ -99,9 +110,9 @@ loss of protection. So the user decides.
 
 What the AppImage can't carry is the AppArmor profile (#223): a profile names a
 fixed path and an AppImage mounts itself on a new one each time. The same block
-stops the isolated store client runs, which then fall back or are refused.
-`AppRun`'s test runs `unshare`, not Platypus, so it would still fail with a
-profile for Platypus alone: #223 has to deal with that too.
+stops the isolated store client runs, which then fall back or are refused. A
+profile (#223) has to name `platypus-core` as well as `platypus`: `AppRun` asks
+the first on behalf of the second.
 
 ## Arch package
 
@@ -122,7 +133,10 @@ repackages the release tar.gz. Why that one:
 
 namcap reports no error. Its warnings are expected: static Go binaries (no PIE,
 RELRO or stripping), Chromium's own link flags, the setuid sandbox helper, and
-`xdg-utils`, which is run rather than linked.
+two dependencies it can't see used: `xdg-utils` is run, and Electron loads
+`libnotify` when it first notifies. Of the other libraries Electron loads that
+way, `libpulse` and `libva` are `optdepends`, and the rest come with the
+`depends`.
 
 ## Desktop integration
 

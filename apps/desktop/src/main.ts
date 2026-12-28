@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, protocol, screen, session, shell, Tray, type IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import rootPackage from '../../../package.json' with { type: 'json' };
 import { createChatNotifier, validNotifyMessage } from './chatNotify.ts';
 import { Core, errorData } from './core.ts';
 import { isMethodAllowed, notAllowedMessage } from './allowlist.ts';
@@ -8,7 +9,7 @@ import { approvalDetail, approvalMessage, runApproveGate, testApproveAnswer, typ
 import { resolveShellLanguage, shellText } from './locale.ts';
 import { resolvePaths } from './paths.ts';
 import { restoreWindow, TrayState, type TrayGame } from './tray.ts';
-import { acceptNoSandbox, appArmorBlocks } from './sandbox.ts';
+import { acceptNoSandbox, appArmorBlocks, forgetNoSandbox } from './sandbox.ts';
 import { coreEnv, dropAppImageEnv, resolveUserData } from './userdata.ts';
 import { APP_ORIGIN, csp, isAppURL, isArtPath, safePath, staticFile, webURL } from './security.ts';
 import { isReloadOrInspect } from './shortcuts.ts';
@@ -17,7 +18,7 @@ import { StoreViews } from './storeview.ts';
 import { clampState, DEFAULT_STATE, loadState, saveState } from './window-state.ts';
 
 // Before anything starts a child: the core, or the desktop's link opener.
-dropAppImageEnv(process.env);
+dropAppImageEnv(process.env, path.dirname(app.getPath('exe')));
 
 // Where things are: next to the app in production, the repo build outputs in
 // development. run.mjs and the tests override with the environment.
@@ -376,7 +377,8 @@ function registerIPC(): void {
       const result = await core.call(method, args);
       if (!pageReady) {
         pageReady = true;
-        console.log(`Platypus ${app.getVersion()} ready (core ${core.info.version})`);
+        // Not app.getVersion(): run unpackaged, that is Electron's.
+        console.log(`Platypus ${rootPackage.version} ready (core ${core.info.version})`);
       }
       return { ok: true, result };
     } catch (err) {
@@ -469,13 +471,15 @@ function registerStoreIPC(stores: StoreViews): void {
 
 /** The native notice for a run without Chromium's sandbox (sandbox.ts). */
 async function askNoSandbox(): Promise<{ accepted: boolean; remember: boolean }> {
+  const message = shellText(shellLang, 'noSandboxMessage');
+  console.warn(message);
   const r = await dialog.showMessageBox({
     type: 'warning',
     buttons: [shellText(shellLang, 'noSandboxContinue'), shellText(shellLang, 'noSandboxQuit')],
     defaultId: 1,
     cancelId: 1,
     title: shellText(shellLang, 'noSandboxTitle'),
-    message: shellText(shellLang, 'noSandboxMessage'),
+    message,
     detail: shellText(shellLang, appArmorBlocks() ? 'noSandboxDetailAppArmor' : 'noSandboxDetail'),
     checkboxLabel: shellText(shellLang, 'noSandboxRemember'),
   });
@@ -634,9 +638,13 @@ void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   // Nothing in the page asks for a permission (camera, notifications...); refuse them all.
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  if (app.isPackaged && app.commandLine.hasSwitch('no-sandbox') && !(await acceptNoSandbox(app.getPath('userData'), askNoSandbox))) {
-    app.exit(0);
-    return;
+  if (app.isPackaged) {
+    if (!app.commandLine.hasSwitch('no-sandbox')) {
+      forgetNoSandbox(app.getPath('userData'));
+    } else if (!(await acceptNoSandbox(app.getPath('userData'), askNoSandbox))) {
+      app.exit(0);
+      return;
+    }
   }
   try {
     core = await startCore();
