@@ -1,7 +1,9 @@
 package jobs
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -172,7 +174,9 @@ func TestAutoUpdateWaitsForRunningGame(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Games", "echo")
 	var running atomic.Bool
 	running.Store(true)
-	q.SetWaits(func(j types.Job) bool { return j.Auto && j.GameID == "p.echo.tiny" && running.Load() })
+	q.SetWaits(func(j types.Job) (bool, *types.Notice) {
+		return j.Auto && j.GameID == "p.echo.tiny" && running.Load(), nil
+	})
 	up, err := q.AddAuto("echo", "p.echo.tiny", "tiny", "Tiny", dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +208,61 @@ func TestAutoUpdateWaitsForRunningGame(t *testing.T) {
 	}
 }
 
+// The list says what a queued job waits for as soon as a claim makes it wait,
+// and stops saying so at Wake, with no scheduling pass in between: another
+// source's job may be running, or the library scan the claim came from.
+func TestWaitingReasonIsSentWithTheClaim(t *testing.T) {
+	sent := make(chan []types.Job, 100)
+	path := filepath.Join(t.TempDir(), "jobs.json")
+	q, err := Open(path, &fakeBackend{}, func(l []types.Job) { sent <- l }) // never run: nothing else sends
+	if err != nil {
+		t.Fatal(err)
+	}
+	var taken atomic.Bool
+	reason := types.Notice{Code: "client.refreshing", Message: "Reading Echo's library"}
+	q.SetWaits(func(j types.Job) (bool, *types.Notice) {
+		if j.Source != "echo" || !taken.Load() {
+			return false, nil
+		}
+		return true, &reason
+	})
+	for _, source := range []string{"echo", "gog"} {
+		if _, err := q.Add(KindInstall, source, "p."+source+".1", "1", "Game", t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// until reads the lists sent until the job of echo waits for want.
+	until := func(what string, want *types.Notice) {
+		t.Helper()
+		for {
+			select {
+			case l := <-sent:
+				if len(l) != 2 || l[0].Waiting != want {
+					continue
+				}
+				if l[1].Waiting != nil {
+					t.Fatalf("%s: the other source's job waits for %+v", what, l[1].Waiting)
+				}
+				return
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s: no list sent with the reason %v", what, want)
+			}
+		}
+	}
+	until("queued", nil)
+	q.WhileIdle("echo", func() { taken.Store(true) })
+	until("claimed", &reason)
+	if got := q.List()[0].Waiting; got != &reason {
+		t.Fatalf("List says the job waits for %+v", got)
+	}
+	taken.Store(false)
+	q.Wake()
+	until("over", nil)
+	if raw, err := os.ReadFile(path); err != nil || strings.Contains(string(raw), "waiting") {
+		t.Fatalf("saved queue = %s (%v), want no reason in it", raw, err)
+	}
+}
+
 // A claim on a source and a running job of it never cross: the claim finds the
 // job running, or the job waits for what was claimed, while other sources'
 // jobs run. A job that is only queued doesn't stop a claim: it waits too.
@@ -211,7 +270,7 @@ func TestWhileIdle(t *testing.T) {
 	q, _ := newQueue(t, &fakeBackend{})
 	dir := filepath.Join(t.TempDir(), "Games")
 	var taken atomic.Bool
-	q.SetWaits(func(j types.Job) bool { return j.Source == "echo" && taken.Load() })
+	q.SetWaits(func(j types.Job) (bool, *types.Notice) { return j.Source == "echo" && taken.Load(), nil })
 	added := make(chan types.Job)
 	if !q.WhileIdle("echo", func() {
 		go func() {

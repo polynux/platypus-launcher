@@ -146,9 +146,13 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 // jobWaits keeps a queued job waiting: an automatic update while its game
 // runs (issue #209), and any job of a plugin while its client reads the
 // library (protocol 1.27). That refresh is never cut short for it: a client
-// killed while it signs in can lose the session the user saved.
-func (a *App) jobWaits(j types.Job) bool {
-	return j.Auto && a.isRunning(j.GameID) || a.clientRunKind(j.Source) == kindRefresh
+// killed while it signs in can lose the session the user saved. The notice
+// tells the user about the refresh, from the moment it holds the client.
+func (a *App) jobWaits(j types.Job) (bool, *types.Notice) {
+	if a.clientRunKind(j.Source) == kindRefresh {
+		return true, a.readingNotice(j.Source)
+	}
+	return j.Auto && a.isRunning(j.GameID), nil
 }
 
 // startInstallLike calls game.install/game.update/game.uninstall and either
