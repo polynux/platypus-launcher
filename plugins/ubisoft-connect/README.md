@@ -114,8 +114,8 @@ path is the folder the client reported.
 
 Those executables are the game's launch entries (protocol 1.28, "Launch
 choices": "Singleplayer", "Multiplayer", a safe mode): `game.launchChoices`
-lists them under the client's own names, by index, the first one as the default
-when it is index 0 (what both clients below start without a pick).
+lists them under the client's own names, by index. The default is the entry the
+client below that a launch would use starts without a pick, when it is listed.
 The hidden client gets the picked one as `myExeIndex`, the visible one as
 `uplay://launch/<id>/<index>`, and there the game is found by the executable at
 that position in the plaintext catalogue. With no pick, or one the client no

@@ -45,8 +45,8 @@ func TestStage1LaunchChoice(t *testing.T) {
 			fc.state("r1", "closed", "")
 
 			got := choices(t, sess, "111")
-			if want := []plugins.LaunchChoice{{ID: "2", Label: "Prince of Persia Sands of Time"}, {ID: "3", Label: "Safe mode"}}; !slices.Equal(got.Choices, want) || got.Default != "" {
-				t.Fatalf("game.launchChoices = %+v, want %+v and no default: the visible client would start index 0", got, want)
+			if want := []plugins.LaunchChoice{{ID: "2", Label: "Prince of Persia Sands of Time"}, {ID: "3", Label: "Safe mode"}}; !slices.Equal(got.Choices, want) || got.Default != "2" {
+				t.Fatalf("game.launchChoices = %+v, want %+v and the first as the default, which the hidden client starts", got, want)
 			}
 			if got := choices(t, sess, "635"); got.Choices == nil || len(got.Choices) != 0 {
 				t.Errorf("a game with no executables listed: %+v", got)
@@ -98,10 +98,18 @@ func TestVisibleLaunchChoice(t *testing.T) {
 	plantCaches(t, prefix, [][]byte{configRecord(565, 0, yaml)}, 565)
 	plantInstalls(t, prefix, map[string]string{"565": `C:\Ubisoft\AC4`})
 	call(t, sess, "client.setup", map[string]any{"prefix": prefix, "jobId": ""}, nil)
-	plantKept(t, sess, prefix, `{"id":"565","title":"Black Flag","state":3,"exes":[{"index":0,"name":"Singleplayer"},{"index":1,"name":"Multiplayer"},{"index":2},{"index":3,"name":"Benchmark"}]}`)
+	const blackFlag = `{"id":"565","title":"Black Flag","state":3,"exes":[{"index":0,"name":"Singleplayer"},{"index":1,"name":"Multiplayer"},{"index":2},{"index":3,"name":"Benchmark"}]}`
+	plantKept(t, sess, prefix, blackFlag)
 	if got := choices(t, sess, "565"); len(got.Choices) != 4 || got.Choices[2].Label != "Black Flag" || got.Default != "0" {
 		t.Errorf("game.launchChoices = %+v, want four, the nameless one under the game's title, and the first as the default", got)
 	}
+	// The visible client starts index 0 without a pick, wherever it is listed.
+	plantKept(t, sess, prefix, `{"id":"1","title":"A","state":3,"exes":[{"index":3,"name":"Benchmark"},{"index":0,"name":"Game"}]},`+
+		`{"id":"2","title":"B","state":3,"exes":[{"index":2,"name":"Game"},{"index":3,"name":"Safe mode"}]}`)
+	if a, b := choices(t, sess, "1"), choices(t, sess, "2"); a.Default != "0" || b.Default != "" || len(b.Choices) != 2 {
+		t.Errorf("defaults %q and %q (%+v), want index 0, and none where it isn't listed", a.Default, b.Default, b)
+	}
+	plantKept(t, sess, prefix, blackFlag)
 	for choice, want := range map[string][2]string{
 		"":  {"uplay://launch/565/0", "AC4BFSP.exe"},
 		"0": {"uplay://launch/565/0", "AC4BFSP.exe"},
