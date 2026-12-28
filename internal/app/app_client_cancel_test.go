@@ -279,6 +279,43 @@ func TestCancelStopsTheClient(t *testing.T) {
 	}
 }
 
+// The shutdown waits for a cancel from the moment it asks the plugin, which can
+// take its time to answer.
+func TestShutdownWaitsForACancelUnderWay(t *testing.T) {
+	c := newQuittingClient(t)
+	e := quittingEnv(t, wineClientVerifyManifest, echoIsolation, c)
+	runs := directRuns(t, e, c.script())
+	setupEchoClient(t, e)
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	<-runs
+	var pid int
+	if err := e.a.plugins.Call(t.Context(), "echo", "pid", nil, &pid); err != nil {
+		t.Fatal(err)
+	}
+	_ = syscall.Kill(pid, syscall.SIGSTOP)
+	defer func() { _ = syscall.Kill(pid, syscall.SIGCONT) }()
+	canceled, waited := make(chan error, 1), make(chan struct{})
+	go func() { canceled <- e.a.CancelJob(j.ID) }()
+	time.Sleep(200 * time.Millisecond) // job.cancel is on its way
+	go func() { e.a.clientQuits.Wait(); close(waited) }()
+	select {
+	case <-waited:
+		t.Fatal("nothing waits for a cancel the plugin still has to answer")
+	case <-time.After(300 * time.Millisecond):
+	}
+	_ = syscall.Kill(pid, syscall.SIGCONT)
+	if err := <-canceled; err != nil {
+		t.Fatalf("CancelJob: %v", err)
+	}
+	<-waited
+	if e.a.clientRuns.active(j.ID) {
+		t.Error("the canceled job's client still runs")
+	}
+}
+
 // Closing the app doesn't wait for a client that quits: it is stopped.
 func TestShutdownStopsAQuittingClient(t *testing.T) {
 	c := newQuittingClient(t)
@@ -294,6 +331,9 @@ func TestShutdownStopsAQuittingClient(t *testing.T) {
 	e.a.shutdown(context.Background())
 	if syscall.Kill(run.Process.Pid, 0) == nil || time.Since(start) > 10*time.Second {
 		t.Errorf("the shutdown took %v and left the client up, or waited for it", time.Since(start))
+	}
+	if e.a.quitBegins() {
+		t.Error("a cancel after the shutdown's wait would outlive it")
 	}
 }
 
@@ -333,6 +373,44 @@ func TestAutomaticUpdateWaitsForTheClient(t *testing.T) {
 	wantQueued(t, e, "while the client still syncs", auto.ID)
 	_ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
 	nextRun(t, e, runs, auto.ID)
+}
+
+// A visible client left open after its job ended holds the plugin's next jobs
+// until the user quits it, and the notice says so. While its job runs, or when
+// the client is hidden, there is nothing for the user to do.
+func TestJobBehindAClientLeftOpen(t *testing.T) {
+	for _, visible := range []bool{true, false} {
+		env := map[string]string{"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_DONE_MS": "600"}
+		if !visible {
+			env["ECHO_ISOLATION"] = echoIsolation
+		}
+		var checks atomic.Int32
+		e := fixturesAppWith(t, env, wineClientVerifyManifest, true)
+		e.a.isolationCheck = func() error { checks.Add(1); return nil }
+		directRuns(t, e, "")
+		setupEchoClient(t, e)
+		first, err := e.a.InstallGame(tinyInstallGame())
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitRunning(t, e, first.ID)
+		next, err := e.a.jobs.Add(jobs.KindInstall, "echo", stores.GameID("echo", "slow"), "slow", "Echo Slow", filepath.Join(e.root, "Games", "echo"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for !e.a.clientRunHolding("echo") {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if why := jobNow(e, next.ID).Waiting; why == nil || why.Code != "client.finishing" {
+			t.Errorf("visible %v: waiting while the first job runs = %+v, want client.finishing", visible, why)
+		}
+		e.waitJob(t, first.ID, jobs.StateDone)
+		time.Sleep(100 * time.Millisecond)
+		want := map[bool]string{true: "client.quitFirst", false: "client.finishing"}[visible]
+		if got := jobNow(e, next.ID); got.State != jobs.StateQueued || got.Waiting == nil || got.Waiting.Code != want || got.Waiting.Params["client"] != "Echo" {
+			t.Errorf("visible %v: waiting behind the client left open = %s %+v, want %s", visible, got.State, got.Waiting, want)
+		}
+	}
 }
 
 // What a launch's client run learnt (that the game needs an update first, say)

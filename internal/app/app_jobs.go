@@ -158,9 +158,7 @@ func (a *App) jobWaits(j types.Job) (bool, *types.Notice) {
 		return true, a.readingNotice(j.Source)
 	}
 	if a.clientRunHolding(j.Source) || a.bridges.open(j.Source, true) {
-		name := a.clientName(j.Source)
-		n := types.NewNotice("client.finishing", fmt.Sprintf("Waiting for %s to finish its last operation", name), map[string]string{"client": name})
-		return true, &n
+		return true, a.finishingNotice(j.Source)
 	}
 	return j.Auto && (a.isRunning(j.GameID) || a.wineClientRunning(j.Source) || a.bridges.open(j.Source, false)), nil
 }
