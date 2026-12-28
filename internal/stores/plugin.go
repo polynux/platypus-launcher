@@ -202,9 +202,8 @@ func (s *Plugin) Details(ctx context.Context, game types.Game) (*types.GameDetai
 	var d plugins.GameDetails
 	params := map[string]any{"id": game.StoreAppID}
 	if err := s.m.Call(ctx, s.ID(), "game.details", params, &d); err != nil {
-		var rpcErr *jsonrpc.Error
 		// An older plugin without game.details shows the library entry only.
-		if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound {
+		if isMethodNotFound(err) {
 			return &types.GameDetails{}, nil
 		}
 		return nil, err
@@ -310,6 +309,12 @@ func (s *Plugin) Details(ctx context.Context, game types.Game) (*types.GameDetai
 	return out, nil
 }
 
+// isMethodNotFound reports whether the plugin doesn't implement the method.
+func isMethodNotFound(err error) bool {
+	var rpcErr *jsonrpc.Error
+	return errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound
+}
+
 // familyRoles are the member roles the Families section names; any other
 // role the plugin sends is shown as none.
 var familyRoles = []string{"adult", "child"}
@@ -361,6 +366,7 @@ func (s *Plugin) Launch(ctx context.Context, game types.Game, preview bool) (*La
 	if s.clientPrefix != "" && s.m.Runtime(s.ID()).Speaks(plugins.WineClientVersion) {
 		params["prefix"] = s.clientPrefix
 	}
+	s.addChoice(params, game)
 	if err := s.m.Call(ctx, s.ID(), "game.launchSpec", params, &spec); err != nil {
 		return nil, err
 	}

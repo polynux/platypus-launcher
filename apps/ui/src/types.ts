@@ -95,6 +95,12 @@ export type InstallFolderCheck = gen.InstallFolderCheck;
 export type GameFolder = gen.GameFolder;
 export type DiskUsage = gen.DiskUsage;
 
+/** A game's launch entries (protocol 1.28), and what Play does with them: ask
+ *  which one, start the store's default, or start the picked one. */
+export type LaunchChoice = gen.LaunchChoice;
+export type LaunchPick = { kind: 'ask' } | { kind: 'default' } | { kind: 'entry'; id: string };
+export type LaunchChoices = Omit<gen.LaunchChoices, 'pick'> & { pick: LaunchPick };
+
 export type GameCopy = gen.GameCopy;
 export type CopyComparison = gen.CopyComparison;
 export type CopyDiff = gen.CopyDiff;
@@ -278,6 +284,8 @@ export interface CloudEvent {
   client?: string;
   /** The game's title, for a prompt about a game the library may not list. */
   title?: string;
+  /** What the launch behind a prompt went by, for the launch that answers it. */
+  launch_pick?: LaunchPick;
 }
 
 // The install-options capability (protocol 1.5, docs/plugins/protocol.md,

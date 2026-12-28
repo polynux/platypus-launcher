@@ -269,6 +269,41 @@ func TestOfflineAsksAndLaunchAnywayLaunches(t *testing.T) {
 	}
 }
 
+// A prompt hands back the pick of the launch it stopped, for its answer, and
+// never the one of an earlier launch: an invite's Join brings none.
+func TestCloudPromptCarriesItsOwnLaunchPick(t *testing.T) {
+	t.Parallel()
+	a, ev := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "offline"})
+	var err error
+	if a.jobs, err = jobs.Open(filepath.Join(t.TempDir(), "jobs.json"), jobBackend{a}, nil); err != nil {
+		t.Fatal(err)
+	}
+	g := echoGame(t, a)
+	mustWrite(t, filepath.Join(g.InstallDir, "game.sh"), []byte("#!/bin/sh\n"), 0o755)
+	if err := a.plugins.AllowFolder("echo", g.InstallDir); err != nil {
+		t.Fatal(err)
+	}
+	once := g
+	once.LaunchPick = &types.LaunchPick{Kind: types.LaunchPickEntry, ID: "vulkan"}
+	for _, launch := range []func() (types.Notice, error){
+		func() (types.Notice, error) { return a.LaunchGame(once) },
+		func() (types.Notice, error) { return a.LaunchWithArgs(g, "connect", "+connect 192.0.2.1", "") },
+	} {
+		if note, err := launch(); err != nil || note.Code != "launch.cloudChoice" {
+			t.Fatalf("%+v, %v, want the launch to wait for the user", note, err)
+		}
+	}
+	var picks []*types.LaunchPick
+	for _, e := range ev.list {
+		if e.Kind == types.CloudEvPrompt {
+			picks = append(picks, e.LaunchPick)
+		}
+	}
+	if len(picks) != 2 || picks[0] == nil || *picks[0] != *once.LaunchPick || picks[1] != nil {
+		t.Fatalf("the prompts carry %+v, want the one-off pick, then none", picks)
+	}
+}
+
 func TestLaunchWithoutAKnownFolderSkipsTheSyncAndSaysSo(t *testing.T) {
 	t.Parallel()
 	a, _ := cloudApp(t, nil, map[string]string{"ECHO_CLOUD": "pending"})

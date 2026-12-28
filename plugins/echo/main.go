@@ -21,6 +21,7 @@
 //	escape   always installed outside the install folder; Platypus must refuse it
 //	ana, ben borrowed from the family (family.go): installed, launched through a store client
 //	shared   lent by ana and ben, whose copies differ (family.go): the user picks one
+//	renderers native script with three launch entries (launchchoices.go): the user picks one
 //
 // Besides the store protocol it answers echo (returns its params), pid and
 // crash (exits without answering). It exits when stdin closes.
@@ -148,10 +149,11 @@ var games = map[string]game{
 	// lentBy is the copy a game is played from until the user picks another.
 	"shared": {title: "Echo Shared Racer", lentBy: "ana", native: true},
 	// "licensed" lists two terms to accept before an install (terms.go).
-	"licensed": {title: "Echo Licensed", size: 4 << 20, steps: 10, stepMs: 100, native: true, details: true, terms: true},
+	"licensed":  {title: "Echo Licensed", size: 4 << 20, steps: 10, stepMs: 100, native: true, details: true, terms: true},
+	"renderers": {title: "Echo Renderers", size: 3 << 20, steps: 10, stepMs: 100, native: true},
 }
 
-var order = []string{"tiny", "slow", "huge", "flaky", "client", "wine", "escape", "ana", "ben", "shared", "licensed"}
+var order = []string{"tiny", "slow", "huge", "flaky", "client", "wine", "escape", "ana", "ben", "shared", "licensed", "renderers"}
 
 // state is persisted in $PLATYPUS_PLUGIN_DATA/state.json.
 type state struct {
@@ -222,10 +224,10 @@ type knobs struct {
 	SettingsDelayMs int  `json:"settingsDelayMs"`
 }
 
-// defaultProtocols is what echo speaks: every revision through 1.27, so it
+// defaultProtocols is what echo speaks: every revision through 1.28, so it
 // meets the highest one Platypus offers (the negotiation picks the best both
 // speak).
-var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27"}
+var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28"}
 
 var (
 	knobMu  sync.Mutex
@@ -565,11 +567,13 @@ type params struct {
 	Terms bool `json:"terms"`
 	// Executable is the user's per-game executable override (protocol 1.15):
 	// the plugin answers with a direct spec for that file.
-	Executable string            `json:"executable"`
-	Fields     map[string]string `json:"fields"`
-	Protocols  []string          `json:"protocols"` // initialize: the versions Platypus speaks
-	Locale     string            `json:"locale"`    // initialize (1.14): the user's BCP 47 locale
-	Games      []json.RawMessage `json:"games"`
+	Executable string `json:"executable"`
+	// Choice is the launch entry to start (game.launchSpec, protocol 1.28).
+	Choice    string            `json:"choice"`
+	Fields    map[string]string `json:"fields"`
+	Protocols []string          `json:"protocols"` // initialize: the versions Platypus speaks
+	Locale    string            `json:"locale"`    // initialize (1.14): the user's BCP 47 locale
+	Games     []json.RawMessage `json:"games"`
 
 	// family.setPreferredCopy: the owner whose copy of the game is picked.
 	OwnerID string `json:"ownerId"`
@@ -798,6 +802,8 @@ func dispatch(method string, raw json.RawMessage) (any, error) {
 		return clientRefreshSpec(p)
 	case "game.launchSpec":
 		return launchSpec(p)
+	case "game.launchChoices":
+		return launchChoices(p)
 	case "cloud.status", "cloud.pull", "cloud.push", "cloud.resolve":
 		return cloudCall(method, p)
 	case "versions.list":
@@ -1271,6 +1277,9 @@ func launchSpec(p params) (any, error) {
 		"cwd":    dir,
 		"env":    map[string]string{"ECHO_GAME": "1"},
 		"redact": []string{"-AUTH_PASSWORD="},
+	}
+	if arg := choiceArg(p); arg != "" {
+		out["args"] = append([]string{arg}, out["args"].([]string)...)
 	}
 	// A wine fixture launches through the runner so the core creates a
 	// prefix for it (issue #69); native fixtures run directly as before.

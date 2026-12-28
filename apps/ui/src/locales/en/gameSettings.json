@@ -16,6 +16,11 @@
     "note": "· saved, not applied yet"
   },
   "launch": {
+    "choiceLabel": "Version to launch",
+    "choiceHint": "What Play launches when the game has several versions.",
+    "choiceAsk": "Ask every time",
+    "choiceDefault": "Store default",
+    "choiceError": "Couldn't save your choice",
     "argsKicker": "launch arguments",
     "argsPlaceholder": "-novid -fullscreen",
     "workdirKicker": "working directory",

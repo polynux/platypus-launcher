@@ -26,6 +26,7 @@ import { GameSettingsPanel } from './PluginSettings';
 import { CustomizationTab } from './CustomizationTab';
 import { MaintenanceTab } from './MaintenanceTab';
 import { LegalSection } from './LegalSection';
+import { LaunchChoiceSelect, useLaunchChoices } from './LaunchChoiceSelect';
 import { CustomGameYear } from './CustomGameYear';
 import { CustomProgram, PrefixPresets } from './SettingsModal';
 import { cardCompat } from '../lib/compat';
@@ -847,19 +848,20 @@ function AtlasLaunchBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGrou
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const changeChoice = (key: string, value: boolean | string | number) => set(key as keyof GameSettings, value as never);
   const clientLaunched = !!game.client_launch;
+  const launchChoices = useLaunchChoices(game);
   const [preview, setPreview] = useState<{ cmd?: string; err?: string }>({});
   const [runnerEnv, setRunnerEnv] = useState<{ env: Record<string, string>; wrappers: string[] }>({ env: {}, wrappers: [] });
   const backend = useMemo(() => ({ ...game, settings: current }), [game, current]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
-      Effect.runPromise(LauncherApi.previewCommand(backend)).then(
+      Effect.runPromise(LauncherApi.previewCommand({ ...backend, launch_pick: launchChoices.picked })).then(
         (cmd) => !cancelled && setPreview({ cmd }),
         (e) => !cancelled && setPreview({ err: e instanceof Error ? e.message : String(e) }),
       );
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [backend]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [backend, launchChoices.picked]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!clientLaunched) return;
     let cancelled = false;
@@ -885,6 +887,11 @@ function AtlasLaunchBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGrou
             <Button variant="neutral" size="sm" onClick={() => copy(steamLaunchOptions(backend, runnerEnv))}>{t('gameSettings:steamCopy')}</Button>
           </div>
         </div>
+      )}
+      {launchChoices.choices.length > 1 && (
+        <AtlasSRow label={t('gameSettings:launch.choiceLabel')} desc={t('gameSettings:launch.choiceHint')}>
+          <LaunchChoiceSelect {...launchChoices} className="h-8 w-[220px] font-sans text-[13px]" />
+        </AtlasSRow>
       )}
       <AtlasSRow label={t('gameSettings:launch.argsKicker')} wide>
         <Input value={draft.launch_arguments} onChange={(e) => set('launch_arguments', e.target.value)}

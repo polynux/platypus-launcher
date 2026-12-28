@@ -101,8 +101,9 @@ func (t *openTracker) stopAll(ctx context.Context) {
 
 // ClientState reports what the plugin card shows for a wine-client store
 // (protocol 1.25): whether its client is set up and what holds it. Supported
-// means the plugin speaks client.openSpec, so it can name its standalone
-// client exe; older wine-client stores keep the game-page setup path only.
+// means the plugin answers client.openSpec, so it can name its standalone
+// client exe; older wine-client stores keep the game-page setup path only,
+// and a store with no such client (-32601) has nothing to show.
 // OffersProtocol reads the manifest, so a cold core (plugin not started
 // yet) still shows the card. SetUp is the launch path's own answer: the
 // pinned client prefix exists and the reported exe validates there, like a
@@ -118,13 +119,17 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 	if !a.plugins.Has(source, "launch") || !a.plugins.OffersProtocol(source, plugins.ClientOpenVersion) {
 		return st, nil
 	}
-	st.Supported = true
 	prefix := stores.ClientPrefixDir(source, a.effectivePrefixesFolder())
-	if fi, err := os.Stat(prefix); err == nil && fi.IsDir() {
-		ctx, cancel := context.WithTimeout(a.ctxOrBackground(), clientOpenFetchTimeout)
-		var spec plugins.ClientOpenSpec
-		err := a.plugins.Call(ctx, source, "client.openSpec", map[string]any{"prefix": prefix}, &spec)
-		cancel()
+	ctx, cancel := context.WithTimeout(a.ctxOrBackground(), clientOpenFetchTimeout)
+	var spec plugins.ClientOpenSpec
+	err := a.plugins.Call(ctx, source, "client.openSpec", map[string]any{"prefix": prefix}, &spec)
+	cancel()
+	var rpcErr *jsonrpc.Error
+	if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound {
+		return st, nil
+	}
+	st.Supported = true
+	if fi, serr := os.Stat(prefix); serr == nil && fi.IsDir() {
 		if err == nil {
 			folders := append(a.plugins.Folders(source, a.settings.GamesFolder()), prefix)
 			if _, verr := stores.ValidateClientOpen(spec, p.Manifest, folders, prefix); verr == nil {
@@ -133,8 +138,7 @@ func (a *App) ClientState(source string) (types.ClientState, error) {
 		}
 		// "Unavailable right now" is a client that can't open at the moment
 		// (a hidden run of it isn't over), not one to set up again.
-		var rpcErr *jsonrpc.Error
-		if errors.As(err, &rpcErr) && rpcErr.Code == codeUnavailable {
+		if rpcErr != nil && rpcErr.Code == codeUnavailable {
 			st.SetUp = true
 		}
 	}

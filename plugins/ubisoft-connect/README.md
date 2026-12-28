@@ -1,4 +1,4 @@
-# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.27)
+# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.28)
 
 Ubisoft games through the official Ubisoft Connect client in one
 Platypus-managed Wine prefix. The client owns installs and launches; this
@@ -15,8 +15,9 @@ and issues
 
 The plugin starts no process of its own: only the core runs Wine (installer,
 client, client commands), from the specs this plugin answers. It speaks
-protocol 1.20, 1.23, 1.25, 1.26 and 1.27 (the `install` capability is on only
-over 1.23; stage 1 below needs 1.26, a library refresh 1.27).
+protocol 1.20, 1.23, 1.25, 1.26, 1.27 and 1.28 (the `install` capability is
+on only over 1.23; stage 1 below needs 1.26, a library refresh 1.27, launch
+choices 1.28).
 
 It is a Go binary (issue #217; it was a Python script up to 0.3.1, and the
 Go port answers the same JSON, checked by a differential run against it).
@@ -71,16 +72,32 @@ registry selects.** Each run:
    `MessageDownloadProgress`/`QueryDownloadProgress` as `job.progress` until
    `MessageInstallCompleted`); uninstall (`MessageUninstallGame`, then
    `MessageUninstallGameConfirmed` with the confirmation's uplay id); launch
-   (`MessagePlayGame {myGameId, myExeIndex}`: the protocol has no
-   per-game launch choice yet, so the first of the client's executables;
+   (`MessagePlayGame {myGameId, myExeIndex}`: the launch entry the user
+   picked, else the first of the client's executables;
    the game is followed from the client's own messages, not from process
    names: `game.clientStatus` says `launching` on `MessagePlayStart`,
    `running` on `MessagePlaySessionStarted`, `idle` on
    `MessagePlaySessionEnded`, and the client is kept up until
-   `MessagePlayEnd`, so its cloud-save sync finishes. With no session 10
-   minutes after `MessagePlayStart`, or no `MessagePlayEnd` 10 minutes after
-   the session ended, the client is asked to quit all the same: it refuses
-   if a game runs);
+   `MessagePlayEnd`, so its cloud-save sync finishes. Once `running` was said,
+   only `idle` follows: the core takes any other status for the game's end.
+   With no session 10 minutes after the client's last play message or the last
+   program seen (below), or no `MessagePlayEnd` 10 minutes after the session
+   ended, the client is asked to quit all the same: it refuses if a game runs).
+   A program that never talks to the client (a settings tool among the launch
+   entries, say) gets no session: from `MessagePlayStart` until there is one,
+   the game also counts as `running` once a program runs in this prefix from
+   its install folder (the rule "Arrêter" closes them by, below), except while
+   the client runs its install scripts and dependency installers
+   (`MessageRunningInstallScript` or `MessageInstallingDependency`, to
+   `MessagePlayLaunchingGame`, or 2 minutes without either of the first two;
+   the log has each step). The client is asked to quit 10 s after the last
+   program ended, for an entry other than the default, or once the client sent
+   `MessagePlayEnd`. Until it does, the default entry is a game that talks to
+   the client, whose launcher can end well before the game shows: only the
+   client's messages and the 10 minutes above end it. The client is neither
+   asked to quit nor stopped while such a program runs, and the status goes
+   `idle` only once it quit. Once there is a session, only the client's
+   messages count;
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
    quits nor refuses is stopped through the core (`client.bridgeStop`), never
@@ -102,16 +119,26 @@ PC game, with its title, install state (`myState` 3 = installed) and
 folder, and its executables, though the client's caches on disk are the
 encrypted `.vdat`. The plugin keeps that answer in `PLATYPUS_PLUGIN_DATA`
 (`library.json`: game id, title, install state, the client's Windows
-install folder and executable indexes, for the remembered prefix; no user,
-profile or session id, and the observer passes only those fields of each
-game), and keeps it current from the client's `MessageGameStateUpdated`
+install folder, and the index and name of each executable, for the remembered
+prefix; no user, profile or session id, and the observer passes only those
+fields of each game: of an executable, `myIndex` and `myDescription`), and keeps it current from the client's `MessageGameStateUpdated`
 pushes. An empty answer (a client not signed in yet) keeps what was there.
 `library.list` and `game.details` answer from it whenever the caches on
 disk can't be read; the plaintext caches, where a client still writes
 them, keep the reader below. A game counts as installed when the client's
 install registry lists it, else when the kept library says so, and its
-path is the folder the client reported. A launch sends the first of the
-game's executable indexes (0 when none is kept).
+path is the folder the client reported.
+
+Those executables are the game's launch entries (protocol 1.28, "Launch
+choices": "Singleplayer", "Multiplayer", a safe mode): `game.launchChoices`
+lists them under the client's own names, by index. The default is the entry the
+client below that a launch would use starts without a pick, when it is listed.
+The hidden client gets the picked one as `myExeIndex`, the visible one as
+`uplay://launch/<id>/<index>`, and there the game is found by the executable at
+that position in the plaintext catalogue. With no pick, or one the client no
+longer lists, a launch sends the first index (0 when none is kept), and the
+visible client gets 0. A library kept before 0.7.0 has indexes without names:
+nothing is listed until the next run reads it again, which every run does.
 
 The core can have the library read again (protocol 1.27, "Library
 refreshes"): `client.refreshSpec` answers the same hidden client, and its run
@@ -264,7 +291,8 @@ noted in #195.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
   `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`,
-  `POLL`, `DISK`, `GAME`; defaults in `stage1.go`).
+  `POLL`, `DISK`, `GAME`, `PROGRAM`, `GONE`, `INSTALL`; defaults in
+  `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
   check; `PLATYPUS_UBISOFT_WINE_TMP`: the folder holding Wine's
   `.wine-<uid>` server dirs; `PLATYPUS_UBISOFT_WINESERVER_GRACE`: how long a

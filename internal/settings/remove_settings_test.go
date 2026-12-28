@@ -32,6 +32,9 @@ func TestRemoveCustomGameDropsSettings(t *testing.T) {
 	if err := s.SetPin(g.ID, types.VersionPin{Kind: types.PinChannel, ID: "beta"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetLaunchPick(g.ID, types.LaunchPick{Kind: types.LaunchPickDefault}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetOptions(g.ID, types.InstallOptions{"language": "fr"}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +70,9 @@ func TestRemoveCustomGameDropsSettings(t *testing.T) {
 	}
 	if _, ok := s.Pin(g.ID); ok {
 		t.Fatalf("pin for removed game %s survived", g.ID)
+	}
+	if pick := s.LaunchPick(g.ID); pick.Kind != types.LaunchPickAsk {
+		t.Fatalf("launch pick for removed game %s survived: %+v", g.ID, pick)
 	}
 	if _, ok := s.Options(g.ID); ok {
 		t.Fatalf("install options for removed game %s survived", g.ID)

@@ -75,6 +75,9 @@ type file struct {
 	// Pins hold a game at a version (the `versions` capability), keyed by
 	// Platypus's game id. See pins.go.
 	Pins map[string]types.VersionPin `json:"pins,omitempty"`
+	// LaunchPicks are what the user picked among a game's launch entries,
+	// keyed by Platypus's game id. See launchpick.go.
+	LaunchPicks map[string]types.LaunchPick `json:"launch_picks,omitempty"`
 	// GameStatuses are the statuses the user gave games (issue #51), keyed
 	// by Platypus's game id. See gamestatus.go.
 	GameStatuses map[string]string `json:"game_statuses,omitempty"`
@@ -421,7 +424,7 @@ func (s *Store) UpdateCustomGameExecutable(id, executable string) (CustomGame, e
 
 // RemoveCustomGame forgets a hand-added game; its files stay on disk. Its
 // per-game rows go with it (settings, compat AppID, info source, version
-// pin, install options, cloud mode, accepted terms, status, notes, save backup
+// pin, launch pick, install options, cloud mode, accepted terms, status, notes, save backup
 // mode and save paths), so no orphaned entries accumulate in settings.json.
 func (s *Store) RemoveCustomGame(id string) error {
 	s.mu.Lock()
@@ -434,6 +437,7 @@ func (s *Store) RemoveCustomGame(id string) error {
 				dropRow(s.data.CompatAppIDs, id),
 				dropRow(s.data.InfoSources, id),
 				dropRow(s.data.Pins, id),
+				dropRow(s.data.LaunchPicks, id),
 				dropRow(s.data.InstallOptions, id),
 				dropRow(s.data.CloudGames, id),
 				dropRow(s.data.Terms, id),

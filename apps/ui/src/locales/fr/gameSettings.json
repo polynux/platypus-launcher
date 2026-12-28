@@ -16,6 +16,11 @@
     "note": "· enregistré, pas encore appliqué"
   },
   "launch": {
+    "choiceLabel": "Version à lancer",
+    "choiceHint": "Ce que Jouer lance quand le jeu a plusieurs versions.",
+    "choiceAsk": "Demander à chaque fois",
+    "choiceDefault": "Choix de la boutique",
+    "choiceError": "Impossible d'enregistrer votre choix",
     "argsKicker": "arguments de lancement",
     "argsPlaceholder": "-novid -fullscreen",
     "workdirKicker": "répertoire de travail",

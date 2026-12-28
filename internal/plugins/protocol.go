@@ -247,6 +247,22 @@ type LaunchSpec struct {
 	Isolation *ClientIsolation `json:"isolation,omitempty"`
 }
 
+// LaunchChoices answers game.launchChoices (protocol 1.28): a game's launch
+// entries (DirectX 11 or 12, single- or multiplayer) and the id of the one a
+// launch without a choice starts (empty when it starts none of them).
+type LaunchChoices struct {
+	Choices []LaunchChoice `json:"choices"`
+	Default string         `json:"default,omitempty"`
+}
+
+// LaunchChoice is one launch entry: a stable id, the store's own text and an
+// optional hint ("DirectX 12", "64-bit").
+type LaunchChoice struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Detail string `json:"detail,omitempty"`
+}
+
 // FindSpec identifies a delegated game's process: one whose command line
 // (/proc/<pid>/cmdline) contains every string in Cmdline.
 type FindSpec struct {

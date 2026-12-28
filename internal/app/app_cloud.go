@@ -138,7 +138,7 @@ func (a *App) cloudGame(game types.Game) (cloudsync.Game, bool) {
 	if game.Features != nil && !slices.Contains(game.Features, "cloud-saves") {
 		return cloudsync.Game{}, false
 	}
-	return cloudsync.Game{ID: game.ID, PluginID: game.Source, StoreID: game.StoreAppID, Title: game.OriginalTitle()}, true
+	return cloudsync.Game{ID: game.ID, PluginID: game.Source, StoreID: game.StoreAppID, Title: game.OriginalTitle(), LaunchPick: game.LaunchPick}, true
 }
 
 // cloudContext is the context for a game with the prefix its runner plugin
@@ -359,6 +359,7 @@ func (a *App) LaunchGameViaClient(game types.Game) (types.Notice, error) {
 	if !ok || !isCl {
 		return types.Notice{}, apperr.New("game.noClientLaunch", fmt.Sprintf("%s can't be started through a store client", game.Title), map[string]string{"title": game.Title})
 	}
+	game.LaunchPick = a.launchPick(game)
 	ctx, cancel := context.WithTimeout(a.ctx, launchTimeout)
 	defer cancel()
 	launch, err := cl.LaunchViaClient(ctx, game)

@@ -83,6 +83,7 @@ func TestProtocolDocMentionsEveryMethodAndKey(t *testing.T) {
 	}
 
 	for _, set := range [][]string{plugtest.LibraryKeys, plugtest.DetailsKeys, plugtest.DRMKeys, plugtest.RequirementsKeys, plugtest.VideoKeys, plugtest.LaunchKeys,
+		plugtest.LaunchChoicesKeys, plugtest.LaunchChoiceKeys,
 		plugtest.InstallerKeys, plugtest.InstallAnswerKeys, plugtest.ClientRunKeys, plugtest.OpenSpecKeys,
 		plugtest.IsolationKeys, plugtest.BridgeKeys, plugtest.BridgePageKeys,
 		plugtest.CloudStatusKeys, plugtest.CloudCountsKeys, plugtest.CloudConflictKeys, plugtest.CloudFileKeys, plugtest.CloudClientKeys, plugtest.CloudProgressKeys,

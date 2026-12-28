@@ -111,6 +111,8 @@ const api = vi.hoisted(() => ({
   getSavePaths: vi.fn(),
   getGameSaveBackup: vi.fn(),
   getAutoBackupState: vi.fn(),
+  getLaunchChoices: vi.fn(),
+  setLaunchPick: vi.fn(),
 }));
 const draftCtl = vi.hoisted(() => ({
   dirty: false,
@@ -172,6 +174,7 @@ describe('atlas drawer save model', () => {
     api.getSavePaths.mockResolvedValue([]);
     api.getGameSaveBackup.mockResolvedValue('');
     api.getAutoBackupState.mockResolvedValue(null);
+    api.getLaunchChoices.mockResolvedValue({ choices: [], pick: { kind: 'ask' } });
     draftCtl.dirty = false;
     draftCtl.discard.mockReset();
     draftCtl.markClean.mockReset();
@@ -266,6 +269,24 @@ describe('atlas drawer save model', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: /Fixes/ }));
     const sw = await screen.findByRole('switch', { name: /Future flag/ });
     expect(sw.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('Launch offers the version to launch when the game has several, and previews the new one', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<GameSettingsModal {...props()} />);
+    await user.click(await screen.findByRole('button', { name: /^Launch/ }));
+    await waitFor(() => expect(api.previewCommand).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('combobox', { name: 'Version to launch' })).toBeNull();
+    unmount();
+    api.getLaunchChoices.mockResolvedValue({ choices: [{ id: 'dx11', label: 'DX11' }, { id: 'dx12', label: 'DX12' }], default: 'dx11', pick: { kind: 'ask' } });
+    render(<GameSettingsModal {...props()} />);
+    await user.click(await screen.findByRole('button', { name: /^Launch/ }));
+    await user.click(await screen.findByRole('combobox', { name: 'Version to launch' }));
+    await waitFor(() => expect(api.previewCommand).toHaveBeenCalledTimes(2));
+    await user.click(await screen.findByRole('option', { name: 'DX12' }));
+    expect(api.setLaunchPick).toHaveBeenCalledWith('p.echo.tiny', { kind: 'entry', id: 'dx12' });
+    await waitFor(() => expect(api.previewCommand).toHaveBeenCalledTimes(3));
+    expect(api.previewCommand).toHaveBeenLastCalledWith(expect.objectContaining({ launch_pick: { kind: 'entry', id: 'dx12' } }));
   });
 
   it('B2: footer Save clears only once the save resolves (a failed save stays dirty)', async () => {

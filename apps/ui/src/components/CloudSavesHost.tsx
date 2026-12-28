@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
-import type { Notice, ActivityEvent, CloudPrompt, CloudStatus, Game } from '../types';
+import type { Notice, ActivityEvent, CloudPrompt, CloudStatus, Game, LaunchPick } from '../types';
 import { Button } from './ds/button';
 import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
@@ -18,6 +18,8 @@ interface Pending {
   message: string;
   status?: CloudStatus;
   client?: string;
+  /** What the stopped launch went by: the answer goes on with that launch. */
+  launchPick?: LaunchPick;
 }
 
 /** Listens for cloud events app-wide: toasts and Activity lines for finished
@@ -58,7 +60,7 @@ export function CloudSavesHost({
         if (n?.activity && !loggedByCore) logRef.current({ type: 'cloud', game: e.game_id, ...n.activity });
         // Keyed by id: a prompt is never dropped because the library lacks its game.
         if (e.kind === 'prompt' && e.prompt) {
-          setPending({ gameId: e.game_id, title, kind: e.prompt, message: cloudText(e), status: e.status, client: e.client });
+          setPending({ gameId: e.game_id, title, kind: e.prompt, message: cloudText(e), status: e.status, client: e.client, launchPick: e.launch_pick });
         }
       }),
     [],
@@ -66,7 +68,8 @@ export function CloudSavesHost({
 
   if (!pending) return null;
   const close = () => setPending(null);
-  const game = games.find((g) => g.id === pending.gameId);
+  const listed = games.find((g) => g.id === pending.gameId);
+  const game = listed && pending.launchPick ? { ...listed, launch_pick: pending.launchPick } : listed;
   const { title } = pending;
   // Every action needs the game itself. One that left the library gets a
   // dialog that only says what is pending.

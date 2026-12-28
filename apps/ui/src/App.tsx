@@ -30,6 +30,7 @@ import { collectionCounts, staleTitles } from './lib/collections';
 import { ChatPanel } from './components/ChatPanel';
 import { FamilyWarningHost } from './components/FamilyWarningHost';
 import { TermsHost } from './components/TermsHost';
+import { LaunchChoiceHost } from './components/LaunchChoiceHost';
 import { JobTermsHost } from './components/JobTermsDialog';
 import { cx, EmptyState } from './components/ui';
 import { Button } from './components/ds/button';
@@ -39,6 +40,7 @@ import { LauncherApi, onActivity, onCloud, onJobs, onLibrary, onLibraryPartial, 
 import type { types as gen } from './gen/models';
 import { reconcileViews, upsertView } from './lib/social';
 import { ensureTerms } from './lib/termsRequest';
+import { chooseLaunch } from './lib/launchChoice';
 import { friendNameOf, useChat } from './lib/useChat';
 import { useInviteToasts } from './lib/useInvites';
 import { friendInvite, joinDecision } from './lib/invites';
@@ -577,19 +579,27 @@ export function AppContent() {
   }, [loadData]);
 
 
-  /** Runs a launch and marks the game as launching until the core answers. */
-  const trackLaunch = (game: Game, op = LauncherApi.launchGame(game)): Promise<Notice> => {
+  type LaunchOp = Effect.Effect<Notice, Error>;
+  /** Runs a launch and marks the game as launching until the core answers. Play
+   *  itself (no op) first asks which launch entry to start when the game has
+   *  several; null when the user cancels there. */
+  const trackLaunch = (game: Game, op?: LaunchOp): Promise<Notice | null> => {
     setLaunchingIds((prev) => new Set(prev).add(game.id));
-    return Effect.runPromise(op).finally(() => setLaunchingIds((prev) => {
+    const run = async () => {
+      if (op) return Effect.runPromise(op);
+      const chosen = await chooseLaunch(game);
+      return chosen && Effect.runPromise(LauncherApi.launchGame(chosen));
+    };
+    return run().finally(() => setLaunchingIds((prev) => {
       const next = new Set(prev);
       next.delete(game.id);
       return next;
     }));
   };
-  const launch = (game: Game, op?: Parameters<typeof trackLaunch>[1]) => {
+  const launch = (game: Game, op?: LaunchOp) => {
     if (launchingIds.has(game.id) || sessions[game.id]) return;
     trackLaunch(game, op)
-      .then((res) => notify(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => { if (res !== null) notify(noticeText(res) || t('game:launching', { title: game.title }), 'busy'); })
       .catch((err) => notify(coreErrMsg(err), 'err'));
   };
 
@@ -1634,6 +1644,7 @@ export function AppContent() {
       <CloudSavesHost games={games} onNotify={notify} onLog={log} onLaunch={launch} />
       <FamilyWarningHost games={games} />
       <TermsHost />
+      <LaunchChoiceHost />
       <JobTermsHost jobs={activeJobs} />
 
       {redeemOpen && redeemStores.length > 0 && <RedeemDialog stores={redeemStores} onClose={() => setRedeemOpen(false)} />}

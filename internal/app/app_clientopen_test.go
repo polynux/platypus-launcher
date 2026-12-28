@@ -93,6 +93,15 @@ func TestClientStateUnsupportedOn124(t *testing.T) {
 	}
 }
 
+// Speaking a protocol that has client.openSpec isn't having a client: a store
+// that answers -32601 gets no card.
+func TestClientStateWithoutAStandaloneClient(t *testing.T) {
+	e := clientOpenEnv(t, map[string]string{"ECHO_MISSING": "client.openSpec"})
+	if st, err := e.a.ClientState("echo"); err != nil || st.Supported {
+		t.Fatalf("ClientState = %+v, %v, want unsupported", st, err)
+	}
+}
+
 // After the setup installs the client, the card reads as set up. A 1.20
 // plugin (no client.openSpec) still reads as not supported: the core has no
 // standalone exe to check.

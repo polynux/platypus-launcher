@@ -502,6 +502,12 @@ func (s Suite) Conformance(t *testing.T) *Session {
 		}
 	}
 
+	// A plugin that speaks protocol 1.28 may list the game's launch entries;
+	// anything older is never sent game.launchChoices.
+	if has("launch") && sess.m.Runtime(s.ID).Speaks(plugins.LaunchChoicesVersion) {
+		sess.checkLaunchChoices(t, *installed)
+	}
+
 	// A plugin that speaks protocol 1.20 answers client.setup with the
 	// installer spec the core would run; anything older is never sent it.
 	if has("launch") && sess.m.Runtime(s.ID).Speaks(plugins.WineClientVersion) {
@@ -858,6 +864,49 @@ func (s *Session) checkClientSetup(t *testing.T) {
 	}
 }
 
+// checkLaunchChoices drives game.launchChoices (protocol 1.28): entries with
+// distinct ids and a label, a default that is one of them, and a launch for
+// each entry as for one the plugin doesn't know. The method is optional.
+func (s *Session) checkLaunchChoices(t *testing.T, game types.Game) {
+	t.Helper()
+	var raw json.RawMessage
+	err := s.call("game.launchChoices", map[string]any{"id": game.StoreAppID}, &raw)
+	var rpcErr *jsonrpc.Error
+	if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound {
+		return
+	}
+	if err != nil {
+		t.Fatalf("game.launchChoices: %v", err)
+	}
+	s.wantCode("game.launchChoices", map[string]any{}, jsonrpc.CodeInvalidParams)
+	checkKeys(t, "game.launchChoices", raw, LaunchChoicesKeys)
+	var res struct {
+		Choices []json.RawMessage `json:"choices"`
+		Default string            `json:"default"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil || res.Choices == nil {
+		t.Fatalf("game.launchChoices has no list of choices: %s", raw)
+	}
+	ids := []string{}
+	for _, rc := range res.Choices {
+		checkKeys(t, "launch choice", rc, LaunchChoiceKeys)
+		var c plugins.LaunchChoice
+		if err := json.Unmarshal(rc, &c); err != nil || c.ID == "" || c.Label == "" || slices.Contains(ids, c.ID) {
+			t.Errorf("launch choice needs an id of its own and a label: %s", rc)
+		}
+		ids = append(ids, c.ID)
+	}
+	if res.Default != "" && !slices.Contains(ids, res.Default) {
+		t.Errorf("game.launchChoices's default %q isn't one of %v", res.Default, ids)
+	}
+	for _, id := range append(ids, "no-such-choice-0xdead") {
+		game.LaunchPick = &types.LaunchPick{Kind: types.LaunchPickEntry, ID: id}
+		if _, err := s.Store.Launch(context.Background(), game, true); err != nil {
+			t.Errorf("game.launchSpec with the choice %q: %v", id, err)
+		}
+	}
+}
+
 // checkClientOpen drives client.openSpec (protocol 1.25): the plugin answers
 // the standalone client spec, which must validate like a clientRun command
 // against the core-owned prefix the core passes in. The method is optional:
@@ -963,6 +1012,10 @@ var (
 	NewsKeys   = []string{"title", "url", "date"}
 	LaunchKeys = []string{"exe", "args", "cwd", "env", "needsWine", "redact",
 		"delegate", "client", "command", "prefix", "find", "startTimeout", "isolation"}
+	// The launch entries game.launchChoices answers, and one of them
+	// (protocol 1.28, "Launch choices").
+	LaunchChoicesKeys = []string{"choices", "default"}
+	LaunchChoiceKeys  = []string{"id", "label", "detail"}
 	// The installer spec client.setup answers (protocol 1.20, "Wine clients").
 	InstallerKeys = []string{"exe", "args", "env", "redact", "size", "confirm"}
 	// The clientRun answer of game.install/game.update/game.uninstall

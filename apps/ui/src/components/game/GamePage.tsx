@@ -62,8 +62,9 @@ interface GamePageProps {
   onStop: () => void;
   onForceStop: () => void;
   launching: boolean;
-  /** Starts the game; the app shows it as launching until this settles. */
-  onLaunch(): Promise<Notice>;
+  /** Starts the game; the app shows it as launching until this settles. Null
+   *  when the user canceled it. */
+  onLaunch(): Promise<Notice | null>;
   session?: SessionEvent;
   refreshing?: boolean;
   tweaks: Tweak[];
@@ -278,7 +279,7 @@ export function GamePage(p: GamePageProps) {
     if (p.launching || sessionActive) return;
     setSetupNeeded(null);
     p.onLaunch()
-      .then((res) => p.onNotify?.(noticeText(res) || t('game:launching', { title: game.title }), 'busy'))
+      .then((res) => { if (res !== null) p.onNotify?.(noticeText(res) || t('game:launching', { title: game.title }), 'busy'); })
       .catch((err) => {
         const data = coreErrorDataOf(err);
         const client = data?.code === 'client.notSetUp' && typeof data.params?.client === 'string' && data.params.client

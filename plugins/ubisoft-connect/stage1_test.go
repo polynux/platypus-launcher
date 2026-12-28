@@ -311,6 +311,8 @@ func stage1Env(t *testing.T, extra map[string]string) (map[string]string, map[st
 		"PLATYPUS_UBISOFT_T_IDLE":           "10",
 		"PLATYPUS_UBISOFT_T_POLL":           "0.4",
 		"PLATYPUS_UBISOFT_T_DISK":           "3",
+		"PLATYPUS_UBISOFT_T_PROGRAM":        "0.1",
+		"PLATYPUS_UBISOFT_T_GONE":           "0.5",
 		"PLATYPUS_UBISOFT_WATCH_POLL":       "0.05",
 		"PLATYPUS_UBISOFT_WATCH_TIMEOUT":    "10",
 		"PLATYPUS_UBISOFT_SIGNIN_GRACE":     "30",
@@ -1429,9 +1431,15 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
       "title": "Prince of Persia: The Sands of Time™",
       "state": 3,
       "installDir": "C:\\Games\\PoP",
-      "exeIndexes": [
-        2,
-        3
+      "exes": [
+        {
+          "index": 2,
+          "name": "Prince of Persia Sands of Time"
+        },
+        {
+          "index": 3,
+          "name": "Safe mode"
+        }
       ]
     }
   ]

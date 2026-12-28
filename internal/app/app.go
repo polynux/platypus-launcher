@@ -1156,6 +1156,7 @@ func (a *App) prepareLaunchArgs(game types.Game, preview bool, extra []string) (
 	a.applySavedSettings(&game)
 	var launch *stores.Launch
 	if s, ok := a.stores.Get(sourceOf(game)); ok {
+		game.LaunchPick = a.launchPick(game)
 		ctx, cancel := context.WithTimeout(a.ctx, launchTimeout)
 		defer cancel()
 		l, err := s.Launch(ctx, game, preview)

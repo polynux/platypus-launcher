@@ -12,6 +12,7 @@ import { SteamAppIdField } from './SteamAppIdField';
 import { LauncherApi } from '../effect/runtime';
 import { WINETRICKS_VERBS, envKeyError, envToRows, rowsToEnv, steamLaunchOptions, type EnvRow } from '../lib/settings';
 import { RunnerChoices } from './RunnerChoices';
+import { LaunchChoiceSelect, useLaunchChoices } from './LaunchChoiceSelect';
 import { coreErrMsg } from '../lib/coreError';
 
 interface GeneralProps {
@@ -184,6 +185,7 @@ export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDi
   const { t } = useTranslation(['gameSettings', 'common']);
   const { draft, setDraft, envRows, setEnvRows, nextRowId, current, dirty, markClean, applySaved } = draftState;
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const launchChoices = useLaunchChoices(game);
   const [preview, setPreview] = useState<{ cmd?: string; err?: string }>({});
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setDraft((d) => ({ ...d, [k]: v }));
 
@@ -256,12 +258,12 @@ export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDi
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(() => {
-      Effect.runPromise(LauncherApi.previewCommand({ ...game, settings: current }))
+      Effect.runPromise(LauncherApi.previewCommand({ ...game, settings: current, launch_pick: launchChoices.picked }))
         .then((cmd) => !cancelled && setPreview({ cmd }))
         .catch((e) => !cancelled && setPreview({ err: e instanceof Error ? e.message : String(e) }));
     }, 300);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [backend]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [backend, launchChoices.picked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tricks = draft.winetricks ?? [];
   // The runner's per-game choices, from the schema the core got from runner.options.
@@ -349,6 +351,14 @@ export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDi
             <RunnerChoices groups={runnerGroups} ids={['wrappers']} draft={draft} onChange={changeChoice} />
             {draft.use_gamescope && <RunnerChoices groups={runnerGroups} ids={['gamescope']} draft={draft} onChange={changeChoice} />}
             {!effectiveNative && <RunnerChoices groups={runnerGroups} ids={['anticheat']} draft={draft} onChange={changeChoice} />}
+
+            {launchChoices.choices.length > 1 && (
+              <div>
+                <MonoLabel className="mb-1.5">{t('gameSettings:launch.choiceLabel')}</MonoLabel>
+                <LaunchChoiceSelect {...launchChoices} className="w-full" />
+                <p className="mt-1.5 text-[12px] leading-relaxed text-text-body">{t('gameSettings:launch.choiceHint')}</p>
+              </div>
+            )}
 
             <label className="block">
               <MonoLabel className="mb-1.5">{t('gameSettings:launch.argsKicker')}</MonoLabel>

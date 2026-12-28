@@ -14,6 +14,7 @@ import { CloudSyncProgress, useCloudProgress } from './CloudSyncProgress';
 import { ErrorNotice, RawDetails } from './ErrorNotice';
 import { MonoLabel, Panel, SegRow, cx } from './ui';
 import { coreErrMsg } from '../lib/coreError';
+import { chooseLaunch } from '../lib/launchChoice';
 
 /** Games already checked on their own this session: opening a game page checks
  *  once, then "Check now" is the user's. */
@@ -98,7 +99,10 @@ function CloudSavesRow({ game, framed }: { game: Game; framed: boolean }) {
 
   const viaClient = () => {
     setError(null);
-    Effect.runPromise(LauncherApi.launchGameViaClient(game)).catch((e) => setError(coreErrMsg(e)));
+    // A launch like Play's: it asks which entry to start, or takes the saved pick.
+    chooseLaunch(game)
+      .then((chosen) => chosen && Effect.runPromise(LauncherApi.launchGameViaClient(chosen)))
+      .catch((e) => setError(coreErrMsg(e)));
   };
 
   const st = info?.status ?? null;

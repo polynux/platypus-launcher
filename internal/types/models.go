@@ -169,6 +169,10 @@ type Game struct {
 	// games, so an empty list ("nothing") differs from null (Steam, sideloaded:
 	// not capability-driven).
 	Features []string `json:"features"`
+	// LaunchPick is what this one launch goes by among the game's launch
+	// entries (protocol 1.28): Play sets it on the game it launches. Nil means
+	// the saved pick.
+	LaunchPick *LaunchPick `json:"launch_pick,omitempty"`
 	// Pinned is the version the user holds the game at (the `versions`
 	// capability): its update prompt is off and updates install this.
 	Pinned *VersionPin `json:"pinned,omitempty"`

@@ -918,7 +918,7 @@ func TestSteamVersionsInstalledEntry(t *testing.T) {
 hs.refresh_token = lambda: "tok"
 hs.dl_run = lambda *a, **k: {"os_used": "linux", "branch": "beta", "build": "200",
                              "version_name": "beta", "manifests": {"11": 112}}
-hs.record_install = lambda app, d, o, v=None, dlc=None, depot_dlc=None: v
+hs.record_install = lambda app, d, o, v=None, dlc=None, depot_dlc=None, launch=None: v
 hs.find_executable = lambda *a, **k: "game.sh"
 hs.detect_mode = lambda d: "none"
 hs.store_app = lambda app: {"name": "G"}
