@@ -448,7 +448,13 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			if note := t.takeNote(e); note.Message != "" {
 				t.emit(noticeEvent(gameID, "running", pid, note))
 			}
-			time.Sleep(pollEvery)
+			// The stop of a client run's game gives up soon after: its end,
+			// once reported, must not wait for the usual look.
+			if e.clientGame != nil && t.userStopped(e) {
+				time.Sleep(stopPoll)
+			} else {
+				time.Sleep(pollEvery)
+			}
 		}
 		stoppedByUser := t.userStopped(e)
 		t.mu.Lock()

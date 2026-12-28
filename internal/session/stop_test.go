@@ -409,7 +409,9 @@ type clientGameRun struct {
 	dir, games         string // the client's folder, and the game's in it
 	saved, synced      string // files the game and the client write
 	find               func() int
-	unfollowed         bool // the plugin that reports for the client is gone
+	unfollowed         bool          // the plugin that reports for the client is gone
+	plays              time.Duration // how long the session runs before the stop
+	forced             bool          // a forced stop follows the plain one
 }
 
 // never is a client that doesn't report its game's end.
@@ -500,11 +502,21 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 		t.Fatal("WatchClient refused")
 	}
 	rec.waitState(t, "running", 5*time.Second)
+	time.Sleep(r.plays)
 	began := time.Now()
 	if err := tr.Stop("cg", false); err != nil {
 		t.Fatal(err)
 	}
 	stopping = rec.waitState(t, "stopping", 5*time.Second)
+	if r.forced {
+		if stopping.Code != "" { // the plain stop is at it
+			asked = append(asked, <-closes)
+		}
+		if err := tr.Stop("cg", true); err != nil {
+			t.Fatal(err)
+		}
+		waitDead(t, r.root, time.Second)
+	}
 	if ev := rec.waitState(t, "stopped", 15*time.Second); ev.Message != stoppedByUserMsg {
 		t.Fatalf("stopped = %+v, want stopped by the user", ev)
 	}
@@ -572,9 +584,12 @@ func TestStopKillsOnlyTheGameThatStays(t *testing.T) {
 }
 
 // A game the user quit before pressing Stop has no process left, and its
-// client is about to say so: the stop waits for that and touches nothing.
+// client is about to say so: the stop waits for that and touches nothing. The
+// client says it 3 s after the stop, between two of the session's usual looks:
+// the last one before the stop gives up is 2.5 s after it.
 func TestStopWaitsForTheEndOfAGameAlreadyGone(t *testing.T) {
-	r := startClientGameRun(t, ":", time.Second)
+	r := startClientGameRun(t, ":", 4500*time.Millisecond)
+	r.plays = 1500 * time.Millisecond
 	for _, pid := range []int{r.game, r.launcher} {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		waitDead(t, pid, 2*time.Second)
@@ -615,6 +630,23 @@ func TestStopEndsTheRunOfADeafClient(t *testing.T) {
 	}
 	waitDead(t, r.game, 2*time.Second)
 	waitDead(t, r.client, 2*time.Second)
+}
+
+// A forced stop ends the run at once, whatever the plain one waits for: the
+// game to close, or the client's report of a game with no process.
+func TestForcedStopCutsThroughTheGameStop(t *testing.T) {
+	for _, playing := range []bool{true, false} {
+		r := startClientGameRun(t, "trap '' TERM", never)
+		r.forced = true
+		if !playing {
+			r.games = t.TempDir()
+		}
+		_, asked, took := stopClientGameRun(t, r, time.Hour, time.Hour)
+		if (len(asked) > 0) != playing || took >= noGameWait {
+			t.Errorf("game running %v: asked %v to close, ended after %v", playing, asked, took)
+		}
+		waitDead(t, r.client, time.Second)
+	}
 }
 
 // Nobody would report the end of a game whose plugin is gone: once the stop

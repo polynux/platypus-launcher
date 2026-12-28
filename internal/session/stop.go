@@ -29,6 +29,10 @@ const (
 	// to report its end, before the whole client run is ended: two polls.
 	noGameWait = 2 * pollEvery
 
+	// How often a stop of a client run's game, and the session it waits for,
+	// look at it.
+	stopPoll = 200 * time.Millisecond
+
 	// Shown as the reason of a "stopped" event when the user asked for it.
 	stoppedByUserMsg = "Stopped by user"
 
@@ -255,7 +259,7 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 		select {
 		case <-e.done:
 			return true
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(stopPoll):
 		}
 	}
 	return false
