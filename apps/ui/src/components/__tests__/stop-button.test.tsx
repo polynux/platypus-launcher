@@ -90,10 +90,29 @@ describe('PlayButton', () => {
     expect(onForceStop).toHaveBeenCalledTimes(1);
   });
 
-  it('stopping: says that the client finishes after the game', () => {
-    setup({ ...ev('stopping'), message: 'The game is closing', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } });
-    // Forcing is only offered while the game closes: the note promises no more.
-    expect(screen.getByRole('status').textContent).toMatch(/Ubisoft Connect finishes in the background.*Forcing the stop now closes Ubisoft Connect too, before it can do that/);
+  // Forcing is only offered while the game closes: the note promises no more.
+  it.each([
+    ['en', 'Force stop', /Ubisoft Connect finishes in the background.*Forcing the stop now closes Ubisoft Connect too, before it can do that/],
+    ['fr', 'Forcer l\'arrêt', /Ubisoft Connect termine en arrière-plan.*Forcer l’arrêt maintenant ferme aussi Ubisoft Connect, avant qu’il ait pu le faire/],
+  ])('stopping (%s): says that the client finishes, and what forcing does once offered', async (lang, force, note) => {
+    await i18n.changeLanguage(lang);
+    vi.useFakeTimers();
+    try {
+      const { rerender } = setup({ ...ev('stopping'), message: 'raw', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } });
+      expect(screen.getByRole('status').textContent).toMatch(note);
+      act(() => { vi.advanceTimersByTime(FORCE_STOP_AFTER_MS - 50); });
+      expect(screen.queryByRole('button', { name: force })).toBeNull();
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(screen.getByRole('button', { name: force })).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toMatch(note);
+      // The session over, both go: nothing offers to force what is left.
+      rerender(undefined);
+      expect(screen.queryByRole('button', { name: force })).toBeNull();
+      expect(screen.queryByRole('status')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('the Force stop timer restarts for the next stop', () => {
