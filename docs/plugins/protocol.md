@@ -2037,7 +2037,8 @@ game.launchSpec    { id, ..., choice? }    -> LaunchSpec
   asking when there is no answer. No network call, and an empty list when
   the store hasn't told yet.
 - **Nothing to ask.** Zero or one entry, or a game with the user's own
-  executable (`executable`, 1.15): Play starts the game at once.
+  executable (`executable`, 1.15): Play starts the game at once, with the saved
+  pick when that is the one entry left.
 - **The pick.** Platypus asks at Play when a game has two entries or more, until
   the user saves a pick: one of the entries, or the store's default whatever
   that is. The game's settings change it, or have Play ask every time again. The

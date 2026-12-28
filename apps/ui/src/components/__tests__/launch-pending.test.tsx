@@ -23,6 +23,7 @@ vi.mock('../../effect/runtime', () => {
     getLibrary: { games: [mk('alpha', 'Alpha Quest')], warnings: [] },
     getProtonVersions: [], listPlugins: [], socialViews: [], getGameSettings: {}, getSessions: [], getTweaks: [],
     listCollections: [], chatUnread: [], listJobs: [], listSaveBackups: [], listActivity: [], getLauncherSettings: null,
+    getLaunchChoices: { choices: [], pick: { kind: 'ask' } },
   };
   const launchGame = (g: { id: string }) =>
     Effect.promise(() => new Promise<Notice>((answer) => { h.launches.push({ id: g.id, answer }); }));

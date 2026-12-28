@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { Game, LaunchChoice, LaunchChoices } from '../types';
+import type { Game, LaunchChoice, LaunchChoices, LaunchPick } from '../types';
 import { LauncherApi } from '../effect/runtime';
 
 /** A request for the user to pick a game's launch entry (protocol 1.28),
@@ -21,28 +21,33 @@ export function setLaunchChoiceHost(fn: ((r: LaunchChoiceRequest) => void) | nul
 
 // The entry picked at each game's last Play, for the answer to a cloud prompt
 // that Play ran into: it goes on with that same launch.
-const picked = new Map<string, string>();
+const picked = new Map<string, LaunchPick>();
 
 /** The game with the entry its last Play picked, if it asked for one. */
 export function withPickedChoice(game: Game): Game {
-  const id = picked.get(game.id);
-  return id ? { ...game, launch_choice: id } : game;
+  const pick = picked.get(game.id);
+  return pick ? { ...game, launch_pick: pick } : game;
 }
 
-/** The game to launch at Play: asks which entry to start when it has several
- *  and Play is to ask. Null when they cancel. A store that can't
- *  list its entries never keeps the game from starting. */
+/** The game to launch at Play, with the pick it goes by: the saved one, or the
+ *  answer when it has several entries and Play is to ask. The core goes by it
+ *  without asking the store again. Null when the user cancels. A store that
+ *  can't list its entries never keeps the game from starting. */
 export async function chooseLaunch(game: Game): Promise<Game | null> {
   picked.delete(game.id);
-  let choices: LaunchChoices | undefined;
+  let choices: LaunchChoices;
   try {
     choices = await Effect.runPromise(LauncherApi.getLaunchChoices(game));
-  } catch { /* nothing to ask */ }
-  if (!choices || choices.choices.length < 2 || choices.pick.kind !== 'ask' || !host) return game;
-  const asked = choices;
-  const id = await new Promise<string | null>((resolve) => host?.({ game, choices: asked, done: resolve }));
-  if (id === null) return null;
-  picked.set(game.id, id);
+  } catch {
+    return game; // nothing to ask: the core goes by the saved pick
+  }
+  let pick = choices.pick;
+  if (pick.kind === 'ask' && choices.choices.length > 1 && host) {
+    const id = await new Promise<string | null>((resolve) => host?.({ game, choices, done: resolve }));
+    if (id === null) return null;
+    pick = { kind: 'entry', id };
+  }
+  picked.set(game.id, pick);
   return withPickedChoice(game);
 }
 

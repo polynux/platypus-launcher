@@ -93,7 +93,10 @@ func TestSteamLaunchChoices(t *testing.T) {
 		"4":  {exe, game.InstallDir, nil}, // doesn't apply here
 		"42": {exe, game.InstallDir, nil},
 	} {
-		game.LaunchChoice = choice
+		game.LaunchPick = &types.LaunchPick{Kind: types.LaunchPickDefault}
+		if choice != "" {
+			game.LaunchPick = &types.LaunchPick{Kind: types.LaunchPickEntry, ID: choice}
+		}
 		l, err := e.store.Launch(context.Background(), game, false)
 		if err != nil || l.Direct == nil {
 			t.Fatalf("choice %q: %+v, %v", choice, l, err)
@@ -113,7 +116,7 @@ func TestSteamLaunchChoices(t *testing.T) {
 	if got := e.choiceIDs(t, game); len(got) != 0 {
 		t.Errorf("a client-mode game offers %v", got)
 	}
-	game.LaunchChoice = "1"
+	game.LaunchPick = &types.LaunchPick{Kind: types.LaunchPickEntry, ID: "1"}
 	if l, err := e.store.Launch(context.Background(), game, true); err != nil || l.Client == nil {
 		t.Errorf("a client-mode launch with a choice: %+v, %v", l, err)
 	}

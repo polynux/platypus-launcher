@@ -897,7 +897,7 @@ func (s *Session) checkLaunchChoices(t *testing.T, game types.Game) {
 		t.Errorf("game.launchChoices's default %q isn't one of %v", res.Default, ids)
 	}
 	for _, id := range append(ids, "no-such-choice-0xdead") {
-		game.LaunchChoice = id
+		game.LaunchPick = &types.LaunchPick{Kind: types.LaunchPickEntry, ID: id}
 		if _, err := s.Store.Launch(context.Background(), game, true); err != nil {
 			t.Errorf("game.launchSpec with the choice %q: %v", id, err)
 		}

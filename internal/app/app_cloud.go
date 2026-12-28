@@ -359,7 +359,7 @@ func (a *App) LaunchGameViaClient(game types.Game) (types.Notice, error) {
 	if !ok || !isCl {
 		return types.Notice{}, apperr.New("game.noClientLaunch", fmt.Sprintf("%s can't be started through a store client", game.Title), map[string]string{"title": game.Title})
 	}
-	game.LaunchChoice = a.launchChoice(game)
+	game.LaunchPick = a.launchPick(game)
 	ctx, cancel := context.WithTimeout(a.ctx, launchTimeout)
 	defer cancel()
 	launch, err := cl.LaunchViaClient(ctx, game)

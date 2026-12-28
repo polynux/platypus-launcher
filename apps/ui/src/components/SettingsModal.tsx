@@ -258,7 +258,7 @@ export function GeneralSettings({ game, runners, onClose, onSave, onCopied, onDi
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(() => {
-      Effect.runPromise(LauncherApi.previewCommand({ ...game, settings: current }))
+      Effect.runPromise(LauncherApi.previewCommand({ ...game, settings: current, launch_pick: launchChoices.picked }))
         .then((cmd) => !cancelled && setPreview({ cmd }))
         .catch((e) => !cancelled && setPreview({ err: e instanceof Error ? e.message : String(e) }));
     }, 300);

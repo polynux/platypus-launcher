@@ -17,8 +17,8 @@ func TestNormalizeChoices(t *testing.T) {
 		want types.LaunchChoices
 	}{
 		"none":            {plugins.LaunchChoices{}, types.LaunchChoices{}},
-		"one":             {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a}, Default: "a"}, types.LaunchChoices{}},
-		"one, twice":      {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, a, {Label: "no id"}}}, types.LaunchChoices{}},
+		"one":             {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a}, Default: "a"}, types.LaunchChoices{Choices: []types.LaunchChoice{outA}, Default: "a"}},
+		"one, twice":      {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, a, {Label: "no id"}}}, types.LaunchChoices{Choices: []types.LaunchChoice{outA}}},
 		"default first":   {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}, Default: "b"}, types.LaunchChoices{Choices: []types.LaunchChoice{outB, outA}, Default: "b"}},
 		"no default":      {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}}, types.LaunchChoices{Choices: []types.LaunchChoice{outA, outB}}},
 		"unknown default": {plugins.LaunchChoices{Choices: []plugins.LaunchChoice{a, b}, Default: "z"}, types.LaunchChoices{Choices: []types.LaunchChoice{outA, outB}}},
@@ -50,7 +50,7 @@ func TestEchoLaunchChoices(t *testing.T) {
 	if c, err := e.store.LaunchChoices(e.ctx(t), g); err != nil || len(c.Choices) != 0 {
 		t.Errorf("a game with the user's own executable offers %+v, %v", c, err)
 	}
-	if c, err := e.store.LaunchChoices(e.ctx(t), e.game(t, "tiny")); err != nil || len(c.Choices) != 0 {
-		t.Errorf("a game with one entry offers %+v, %v", c, err)
+	if c, err := e.store.LaunchChoices(e.ctx(t), e.game(t, "tiny")); err != nil || len(c.Choices) != 1 {
+		t.Errorf("a game with one entry lists %+v, %v", c, err)
 	}
 }

@@ -2,13 +2,19 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"slices"
+	"strconv"
+	"time"
 )
 
 // Launch choices (protocol 1.28): "renderers" has three launch entries, the
 // first of them echo's default, and every other game one. A chosen entry shows
 // in the launch as --renderer=<id>, which the game's script prints; without a
 // choice, or with one echo doesn't list, the launch is what it always was.
+//
+//	ECHO_CHOICES          the entries of "renderers" echo still lists (default all three)
+//	ECHO_CHOICES_DELAY_MS milliseconds game.launchChoices waits before it answers (a stalled store)
 
 type launchChoice struct {
 	ID     string `json:"id"`
@@ -23,10 +29,13 @@ var rendererChoices = []launchChoice{
 }
 
 func choicesOf(id string) []launchChoice {
-	if id == "renderers" {
-		return rendererChoices
+	if id != "renderers" {
+		return []launchChoice{{ID: "default", Label: games[id].title}}
 	}
-	return []launchChoice{{ID: "default", Label: games[id].title}}
+	kept := csv("ECHO_CHOICES")
+	return slices.DeleteFunc(slices.Clone(rendererChoices), func(c launchChoice) bool {
+		return len(kept) > 0 && !slices.Contains(kept, c.ID)
+	})
 }
 
 func launchChoices(p params) (any, error) {
@@ -36,6 +45,9 @@ func launchChoices(p params) (any, error) {
 	if _, ok := games[p.ID]; !ok {
 		return nil, fmt.Errorf("unknown game %q", p.ID)
 	}
+	if ms, err := strconv.Atoi(os.Getenv("ECHO_CHOICES_DELAY_MS")); err == nil {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
 	list := choicesOf(p.ID)
 	return map[string]any{"choices": list, "default": list[0].ID}, nil
 }
@@ -43,8 +55,7 @@ func launchChoices(p params) (any, error) {
 // choiceArg is the argument that starts the chosen entry, "" for the default
 // launch.
 func choiceArg(p params) string {
-	list := choicesOf(p.ID)
-	if len(list) < 2 || !slices.ContainsFunc(list, func(c launchChoice) bool { return c.ID == p.Choice }) {
+	if p.ID != "renderers" || !slices.ContainsFunc(choicesOf(p.ID), func(c launchChoice) bool { return c.ID == p.Choice }) {
 		return ""
 	}
 	return "--renderer=" + p.Choice

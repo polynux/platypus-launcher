@@ -80,7 +80,8 @@ func TestLaunchChoiceAskedRememberedAndSent(t *testing.T) {
 
 	// Picked for one launch: sent, and not remembered.
 	once := g
-	once.LaunchChoice = "vulkan"
+	vulkan := pickEntry("vulkan")
+	once.LaunchPick = &vulkan
 	if out := play(t, e, once); !strings.Contains(out, "--renderer=vulkan") {
 		t.Fatalf("the game didn't start with the entry picked for this launch:\n%s", out)
 	}
@@ -134,8 +135,8 @@ func TestLaunchChoiceTheStoreDroppedIsIgnored(t *testing.T) {
 	if c := e.a.GetLaunchChoices(g); c.Pick != pickDefault || len(c.Choices) != 3 {
 		t.Fatalf("a dropped entry: %+v, want the store's default", c)
 	}
-	if got := e.a.launchChoice(g); got != "" {
-		t.Fatalf("%q would be sent to the plugin", got)
+	if got := e.a.launchPick(g); *got != pickDefault {
+		t.Fatalf("a launch would go by %+v", *got)
 	}
 	if got := e.a.settings.LaunchPick(g.ID); got != pickEntry("dx9") {
 		t.Fatalf("the saved pick became %+v", got)
@@ -158,17 +159,79 @@ func TestLaunchChoiceNothingToAsk(t *testing.T) {
 		if c := tc.e.a.GetLaunchChoices(tc.g); c.Choices == nil || len(c.Choices) != 0 {
 			t.Errorf("%s: %+v, want nothing to ask", name, c)
 		}
-		tc.g.LaunchChoice = "dx12"
+		dx12 := pickEntry("dx12")
+		tc.g.LaunchPick = &dx12
 		if cmd := preview(t, tc.e, tc.g); strings.Contains(cmd, "--renderer") {
 			t.Errorf("%s: a choice was sent: %s", name, cmd)
 		}
 	}
-	var calls map[string]int
-	if err := old.a.plugins.Call(t.Context(), "echo", "calls", nil, &calls); err != nil {
+	if calls := echoCalls(t, old.a); calls["game.launchSpec"] == 0 || calls["game.launchChoices"] != 0 {
+		t.Errorf("a 1.27 plugin was sent %v", calls)
+	}
+}
+
+// The saved entry is started as long as the store lists it, even when it is the
+// only one left and there is nothing to ask any more.
+func TestLaunchChoiceTheLastEntryLeft(t *testing.T) {
+	for left, want := range map[string]types.LaunchPick{"dx12": pickEntry("dx12"), "vulkan": pickDefault} {
+		e := choicesEnv(t, map[string]string{"ECHO_CHOICES": left})
+		g := e.install(t, "renderers", "Echo Renderers")
+		if err := e.a.SetLaunchPick(g.ID, pickEntry("dx12")); err != nil {
+			t.Fatal(err)
+		}
+		if c := e.a.GetLaunchChoices(g); len(c.Choices) != 0 || c.Pick != want {
+			t.Errorf("only %s left: %+v, want nothing to ask and %+v", left, c, want)
+		}
+		if cmd := preview(t, e, g); strings.Contains(cmd, "--renderer=dx12") != (left == "dx12") {
+			t.Errorf("only %s left: %s", left, cmd)
+		}
+	}
+}
+
+// Play asks the store once: the launch, and a preview, go by the pick they are
+// handed. Only a launch without one (an invite's Join) reads the list itself.
+func TestLaunchChoicesAskedOncePerPlay(t *testing.T) {
+	e := choicesEnv(t, map[string]string{"ECHO_GAME_SECONDS": "0"})
+	g := e.install(t, "renderers", "Echo Renderers")
+	if err := e.a.SetLaunchPick(g.ID, pickEntry("dx12")); err != nil {
 		t.Fatal(err)
 	}
-	if calls["game.launchSpec"] == 0 || calls["game.launchChoices"] != 0 {
-		t.Errorf("a 1.27 plugin was sent %v", calls)
+	c := e.a.GetLaunchChoices(g)
+	picked := g
+	picked.LaunchPick = &c.Pick
+	if out := play(t, e, picked); !strings.Contains(out, "--renderer=dx12") {
+		t.Fatalf("the game didn't start with the saved entry:\n%s", out)
+	}
+	preview(t, e, picked)
+	if n := echoCalls(t, e.a)["game.launchChoices"]; n != 1 {
+		t.Errorf("Play and a preview asked the store %d times, want once", n)
+	}
+	preview(t, e, g)
+	if n := echoCalls(t, e.a)["game.launchChoices"]; n != 2 {
+		t.Errorf("a launch without a pick of its own: %d calls, want one more", n)
+	}
+}
+
+// A store that stalls holds Play up for the limit, once, and the saved entry is
+// started all the same.
+func TestLaunchChoicesStalledStore(t *testing.T) {
+	limit := launchChoicesTimeout
+	launchChoicesTimeout = 150 * time.Millisecond
+	t.Cleanup(func() { launchChoicesTimeout = limit })
+	e := choicesEnv(t, map[string]string{"ECHO_CHOICES_DELAY_MS": "5000"})
+	g := e.install(t, "renderers", "Echo Renderers")
+	if err := e.a.SetLaunchPick(g.ID, pickEntry("dx12")); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	c := e.a.GetLaunchChoices(g)
+	g.LaunchPick = &c.Pick
+	cmd := preview(t, e, g)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("Play waited %s for a stalled store", took)
+	}
+	if len(c.Choices) != 0 || !strings.Contains(cmd, "--renderer=dx12") {
+		t.Errorf("%+v, %s; want nothing to ask and the saved entry", c, cmd)
 	}
 }
 

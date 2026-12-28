@@ -855,7 +855,7 @@ function AtlasLaunchBody({ p, groups }: { p: AtlasBodyProps; groups: SettingGrou
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
-      Effect.runPromise(LauncherApi.previewCommand(backend)).then(
+      Effect.runPromise(LauncherApi.previewCommand({ ...backend, launch_pick: launchChoices.picked })).then(
         (cmd) => !cancelled && setPreview({ cmd }),
         (e) => !cancelled && setPreview({ err: e instanceof Error ? e.message : String(e) }),
       );

@@ -69,7 +69,8 @@ afterEach(async () => {
   await act(() => i18n.changeLanguage('en'));
 });
 
-const launched = () => h.api.launchGame.mock.calls.map(([g]) => (g as Game).launch_choice);
+const launched = () => h.api.launchGame.mock.calls.map(([g]) => (g as Game).launch_pick);
+const entry = (id: string) => ({ kind: 'entry', id });
 
 async function pressPlay(name = 'Play') {
   window.location.hash = '#/game/p.echo.renderers';
@@ -91,7 +92,7 @@ describe('Play', () => {
     // Pressing the picked entry again keeps it: one is always picked.
     fireEvent.click(entries[1]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
-    await waitFor(() => expect(launched()).toEqual(['dx12']));
+    await waitFor(() => expect(launched()).toEqual([dx12]));
     expect(h.api.setLaunchPick.mock.calls).toEqual([['p.echo.renderers', dx12]]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -99,7 +100,7 @@ describe('Play', () => {
   it('remembers the store default as such, not as the entry it is today', async () => {
     await pressPlay();
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Launch' }));
-    await waitFor(() => expect(launched()).toEqual(['dx11']));
+    await waitFor(() => expect(launched()).toEqual([entry('dx11')]));
     expect(h.api.setLaunchPick.mock.calls).toEqual([['p.echo.renderers', { kind: 'default' }]]);
   });
 
@@ -110,7 +111,7 @@ describe('Play', () => {
     expect(within(dialog).queryByText('Store default')).toBeNull();
     expect(within(dialog).getAllByRole('radio')[0]).toBeChecked();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
-    await waitFor(() => expect(launched()).toEqual(['dx11']));
+    await waitFor(() => expect(launched()).toEqual([entry('dx11')]));
     expect(h.api.setLaunchPick.mock.calls).toEqual([['p.echo.renderers', { kind: 'entry', id: 'dx11' }]]);
   });
 
@@ -120,12 +121,12 @@ describe('Play', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: /Vulkan/ }));
     fireEvent.click(within(dialog).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
-    await waitFor(() => expect(launched()).toEqual(['vulkan']));
+    await waitFor(() => expect(launched()).toEqual([entry('vulkan')]));
     expect(h.api.setLaunchPick).not.toHaveBeenCalled();
     // The launch runs into a cloud prompt: its answer starts the same entry.
     act(() => h.cloud.forEach((cb) => cb({ game_id: 'p.echo.renderers', kind: 'prompt', prompt: 'offline', message: 'offline' })));
     fireEvent.click(await screen.findByRole('button', { name: /launch anyway/i }));
-    await waitFor(() => expect(h.api.launchGameAnyway).toHaveBeenCalledWith(expect.objectContaining({ launch_choice: 'vulkan' }), 'offline'));
+    await waitFor(() => expect(h.api.launchGameAnyway).toHaveBeenCalledWith(expect.objectContaining({ launch_pick: entry('vulkan') }), 'offline'));
   });
 
   it('is one vertical list for the arrow keys and the pad, which otherwise jump over its entries', async () => {
@@ -153,18 +154,20 @@ describe('Play', () => {
     expect(h.api.launchGame).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
-    await waitFor(() => expect(launched()).toEqual(['dx11']));
+    await waitFor(() => expect(launched()).toEqual([entry('dx11')]));
   });
 
-  it.each<[string, () => Effect.Effect<LaunchChoices, Error>]>([
-    ['a saved entry', () => Effect.succeed({ ...three, pick: dx12 })],
-    ['the store default saved', () => Effect.succeed({ ...three, pick: { kind: 'default' } })],
-    ['nothing to pick from', () => Effect.succeed({ choices: [], pick: { kind: 'ask' } })],
-    ['a store that can\'t say', () => Effect.fail(new Error('offline'))],
-  ])('starts at once with %s', async (_what, answer) => {
+  it.each<[string, () => Effect.Effect<LaunchChoices, Error>, unknown]>([
+    ['a saved entry', () => Effect.succeed({ ...three, pick: dx12 }), dx12],
+    ['the store default saved', () => Effect.succeed({ ...three, pick: { kind: 'default' } }), { kind: 'default' }],
+    ['a saved entry that is the only one left', () => Effect.succeed({ choices: [], pick: dx12 }), dx12],
+    ['nothing to pick from', () => Effect.succeed({ choices: [], pick: { kind: 'ask' } }), { kind: 'ask' }],
+    ['a core that can\'t say', () => Effect.fail(new Error('offline')), undefined],
+  ])('starts at once with %s, and hands the pick to the launch', async (_what, answer, pick) => {
     h.api.getLaunchChoices.mockImplementation(answer);
     await pressPlay();
-    await waitFor(() => expect(launched()).toEqual([undefined])); // the core knows the saved one
+    await waitFor(() => expect(launched()).toEqual([pick]));
+    expect(h.api.getLaunchChoices).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

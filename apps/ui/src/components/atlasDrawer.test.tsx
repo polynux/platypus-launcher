@@ -286,6 +286,7 @@ describe('atlas drawer save model', () => {
     await user.click(await screen.findByRole('option', { name: 'DX12' }));
     expect(api.setLaunchPick).toHaveBeenCalledWith('p.echo.tiny', { kind: 'entry', id: 'dx12' });
     await waitFor(() => expect(api.previewCommand).toHaveBeenCalledTimes(3));
+    expect(api.previewCommand).toHaveBeenLastCalledWith(expect.objectContaining({ launch_pick: { kind: 'entry', id: 'dx12' } }));
   });
 
   it('B2: footer Save clears only once the save resolves (a failed save stays dirty)', async () => {

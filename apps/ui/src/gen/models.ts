@@ -403,7 +403,7 @@ export namespace types {
     prefix_damaged?: boolean;
     cloud_sync?: boolean;
     features: string[];
-    launch_choice?: string;
+    launch_pick?: types.LaunchPick | null;
     pinned?: types.VersionPin | null;
     status?: string;
     user_notes?: string;

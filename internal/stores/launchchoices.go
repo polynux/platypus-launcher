@@ -19,9 +19,8 @@ type LaunchChooser interface {
 }
 
 // LaunchChoices asks the plugin for the game's launch entries, the store's
-// default first when it names one. Fewer than two usable entries are none: there is nothing to
-// ask. So is an executable of the user's own, which replaces them all, and a
-// plugin older than 1.28, which is never asked.
+// default first when it names one. An executable of the user's own replaces
+// them all, and a plugin older than 1.28 is never asked: both have none.
 func (s *Plugin) LaunchChoices(ctx context.Context, game types.Game) (types.LaunchChoices, error) {
 	if game.Executable != "" || !s.speaksLaunchChoices() {
 		return types.LaunchChoices{}, nil
@@ -50,9 +49,6 @@ func normalizeChoices(res plugins.LaunchChoices) types.LaunchChoices {
 		}
 		out.Choices = append(out.Choices, types.LaunchChoice{ID: c.ID, Label: label, Detail: sanitize.Clip(c.Detail, maxCopyText)})
 	}
-	if len(out.Choices) < 2 {
-		return types.LaunchChoices{}
-	}
 	switch i := slices.IndexFunc(out.Choices, func(c types.LaunchChoice) bool { return c.ID == out.Default }); {
 	case i < 0:
 		out.Default = "" // a launch without a choice starts none of them
@@ -73,7 +69,7 @@ func (s *Plugin) speaksLaunchChoices() bool {
 // without one the plugin starts the store's default. An executable of the
 // user's own replaces them all.
 func (s *Plugin) addChoice(params map[string]any, game types.Game) {
-	if game.LaunchChoice != "" && game.Executable == "" && s.speaksLaunchChoices() {
-		params["choice"] = game.LaunchChoice
+	if p := game.LaunchPick; p != nil && p.Kind == types.LaunchPickEntry && game.Executable == "" && s.speaksLaunchChoices() {
+		params["choice"] = p.ID
 	}
 }

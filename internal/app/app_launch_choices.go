@@ -10,23 +10,31 @@ import (
 )
 
 // launchChoicesTimeout bounds game.launchChoices: the user waits on Play, and
-// the plugin answers from what it already knows.
-const launchChoicesTimeout = 5 * time.Second
+// the plugin answers from what it already knows. Tests shorten it.
+var launchChoicesTimeout = 5 * time.Second
 
 // GetLaunchChoices returns the game's launch entries (protocol 1.28) and what
 // Play does with them: ask, start the store's default, or start the picked one.
-// A game with nothing to pick from, and a store that can't say right now, answer
-// no choices: the game then starts as it always did.
+// A game with fewer than two, and a store that can't say right now, answer no
+// choices: there is nothing to ask. Play hands the pick back with the launch
+// (Game.LaunchPick), so the store is asked once.
+//
+// The saved pick counts as long as the store lists that entry, even alone. One
+// it dropped reads as the store's default, and stays saved: the entry may come
+// back. A list that can't be read says nothing about the pick: it stays as it
+// is, and the plugin starts its default for an id it doesn't know.
 func (a *App) GetLaunchChoices(game types.Game) types.LaunchChoices {
 	c, err := a.launchChoices(game)
 	if err != nil {
 		a.warnf("launch choices of %s: %v", game.Title, err)
 	}
 	c.Pick = a.settings.LaunchPick(game.ID)
-	if len(c.Choices) == 0 {
-		c.Choices = []types.LaunchChoice{}
-	} else if c.Pick.Kind == types.LaunchPickEntry && !listsChoice(c, c.Pick.ID) {
+	listed := func(l types.LaunchChoice) bool { return l.ID == c.Pick.ID }
+	if err == nil && c.Pick.Kind == types.LaunchPickEntry && !slices.ContainsFunc(c.Choices, listed) {
 		c.Pick = types.LaunchPick{Kind: types.LaunchPickDefault}
+	}
+	if len(c.Choices) < 2 {
+		c.Choices, c.Default = []types.LaunchChoice{}, ""
 	}
 	return c
 }
@@ -47,25 +55,16 @@ func (a *App) launchChoices(game types.Game) (types.LaunchChoices, error) {
 	return chooser.LaunchChoices(ctx, game)
 }
 
-// launchChoice is the entry to start the game with: the one picked for this
-// launch, else the saved one, else "" for the store's default. An id the store
-// no longer lists is ignored (its default applies) and stays saved: the entry
-// may come back. A list that
-// can't be read says nothing about the pick, which then goes to the plugin.
-func (a *App) launchChoice(game types.Game) string {
-	id := game.LaunchChoice
-	if id == "" && a.settings != nil {
-		id = a.settings.LaunchPick(game.ID).ID
+// launchPick is what a launch goes by: the pick Play handed it, else (an
+// invite's Join) the saved one. Only a saved entry has to be checked against
+// the store's list.
+func (a *App) launchPick(game types.Game) *types.LaunchPick {
+	if game.LaunchPick != nil || a.settings == nil {
+		return game.LaunchPick
 	}
-	if id == "" {
-		return ""
+	pick := a.settings.LaunchPick(game.ID)
+	if pick.Kind == types.LaunchPickEntry {
+		pick = a.GetLaunchChoices(game).Pick
 	}
-	if c, err := a.launchChoices(game); err == nil && !listsChoice(c, id) {
-		return ""
-	}
-	return id
-}
-
-func listsChoice(c types.LaunchChoices, id string) bool {
-	return slices.ContainsFunc(c.Choices, func(l types.LaunchChoice) bool { return l.ID == id })
+	return &pick
 }
