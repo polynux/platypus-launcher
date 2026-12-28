@@ -163,7 +163,7 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 		if game != nil && pid != 0 && !force && !game.Unfollowed() {
 			if pids, _ := gameProcesses(pid, game); len(pids) > 0 {
 				note = types.NewNotice("session.clientFinishing",
-					"The game is closing, then "+game.Client+" finishes in the background (syncing your saves, for example), which can take a few minutes. A forced stop cuts that short too.",
+					"The game is closing, then "+game.Client+" finishes in the background (syncing your saves, for example), which can take a few minutes. Forcing the stop now closes "+game.Client+" too, before it can do that.",
 					map[string]string{"client": game.Client})
 			}
 		}

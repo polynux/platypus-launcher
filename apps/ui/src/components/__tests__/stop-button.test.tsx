@@ -92,7 +92,8 @@ describe('PlayButton', () => {
 
   it('stopping: says that the client finishes after the game', () => {
     setup({ ...ev('stopping'), message: 'The game is closing', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } });
-    expect(screen.getByRole('status').textContent).toMatch(/Ubisoft Connect finishes in the background.*A forced stop cuts that short too/);
+    // Forcing is only offered while the game closes: the note promises no more.
+    expect(screen.getByRole('status').textContent).toMatch(/Ubisoft Connect finishes in the background.*Forcing the stop now closes Ubisoft Connect too, before it can do that/);
   });
 
   it('the Force stop timer restarts for the next stop', () => {
