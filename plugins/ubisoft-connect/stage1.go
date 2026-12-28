@@ -61,7 +61,7 @@ var s1Defaults = map[string]float64{
 	"CALL":     15,   // one bridge call (the core's timeoutMs)
 	"GRACE":    10,   // past CALL before the plugin gives up on the core's answer
 	"SHUTDOWN": 30,   // MessageShutdown to the run closing
-	"REPLY":    3,    // the client's word on a pause, a canceled check or a setting, before the run goes on without it
+	"REPLY":    2,    // the client's word on a pause, a canceled check or a setting, before the run goes on without it
 	"TERMS":    1800, // the user reading the licence
 	"IDLE":     1800, // an install, uninstall, update or check with no news from the client
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
@@ -155,8 +155,9 @@ type s1Run struct {
 	own       string
 	fetching  bool
 	steers    int
-	// listed: the client answered its library in this run.
-	listed bool
+	// listed: the client answered its library since the page swap. hurried:
+	// the run failed or was canceled, and waits only a moment for that.
+	listed, hurried bool
 	// updates is what this run learnt of games' updates (markUpdate), asked
 	// the games whose auto-patch setting the client still has to confirm.
 	updates map[string]bool
@@ -591,7 +592,7 @@ func (r *s1Run) observe(ev s1Event) {
 		} else {
 			logf("info", "stage 1 run "+r.id+": the client listed no games; the kept library stays")
 		}
-		r.listed = r.listed || err == nil && n > 0
+		r.listed = r.listed || r.ready
 		r.keepUpdates()
 		if r.ready {
 			for _, app := range patching {
@@ -897,10 +898,7 @@ func (r *s1Run) login() error {
 // quit, and ends the core's refresh once it did. A run no job or launch claims
 // does the same, with nobody to tell.
 func (r *s1Run) refresh() error {
-	if _, err := r.waitFor(s1Timeout("STEP"), nil, "QueryResultGetConnectGameStateInfo"); err != nil {
-		return err
-	}
-	if err := r.settle(); err != nil {
+	if err := r.settle(s1Timeout("STEP")); err != nil {
 		return err
 	}
 	if r.job == nil {
@@ -966,6 +964,7 @@ func (r *s1Run) end(err error) {
 		r.told = true
 		setLaunchStatus(r.launch, "idle", msg)
 	}
+	r.hurried = true
 	r.shutdown()
 	switch {
 	case r.job == nil:
@@ -1018,6 +1017,18 @@ func (r *s1Run) shutdown() s1Quit {
 	}
 	if r.lookAgain() {
 		return quitRefused
+	}
+	if r.ready && !r.finishing.Load() {
+		bound := s1Timeout("STEP")
+		if r.hurried {
+			bound = s1Timeout("REPLY")
+		}
+		if err := r.settle(bound); r.closed {
+			return quitDone
+		} else if errKind(err) == "timeout" {
+			logf("info", "stage 1 run "+r.id+": the client never answered its library")
+			r.listed = true // asked to quit again, it isn't waited for again
+		}
 	}
 	// A client that quits at once takes its page with it before the call is
 	// answered: only one that stays up didn't get the message.
@@ -1164,9 +1175,6 @@ func (r *s1Run) install() error {
 	}
 	logf("info", "stage 1 run "+r.id+": install completed")
 	r.autoPatchOff(app)
-	if err := r.settle(); err != nil {
-		return err
-	}
 	r.finish(func() bool { return installDir(r.prefix, app) != "" }, fmt.Sprintf(tr("not_on_disk"), app))
 	return nil
 }

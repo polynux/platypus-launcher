@@ -26,7 +26,6 @@ func TestObserverPassesOnlyWhatTheDriverReads(t *testing.T) {
 			`{"myGamesMap":{"111":{"myName":"PoP","myState":3,"myHasPendingPatch":true,"myIsDownloadNeeded":false,"myIsAutoPatchEnabled":true}}}`},
 		{"MessageGameDownloadAdded", `{"myDownload":` + download + `,` + secret + `}`, `{"myDownload":` + passed + `}`},
 		{"QueryResultGetDownloadQueue", `{"myIsPaused":true,"myDownloads":[` + download + `],` + secret + `}`, `{"myIsPaused":true,"myDownloads":[` + passed + `]}`},
-		{"MessageDownloadQueueUpdated", `{"myUpdateType":0,"myDownloads":[` + download + `],` + secret + `}`, `{"myUpdateType":0,"myDownloads":[` + passed + `]}`},
 		{"MessageGameDownloadActiveChanged", `{"myId":"111",` + secret + `}`, `{"myId":"111"}`},
 		{"MessageDownloadStateUpdated", `{"myId":"111","myState":2,` + secret + `}`, `{"myId":"111","myState":2}`},
 		{"MessageDownloadFailed", `{"myId":"111","myError":2,` + secret + `}`, `{"myId":"111","myError":2}`},

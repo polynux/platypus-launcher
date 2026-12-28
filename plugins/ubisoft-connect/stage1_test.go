@@ -65,11 +65,21 @@ type fakeCore struct {
 	stuck  bool            // a stop doesn't end the run
 	frozen bool            // the page answers nothing at all
 	runs   map[string]bool // runs closed by a stop
+	// library answers QueryGetConnectGameStateInfo by itself, unless nil: the
+	// test then sends the answer (manual).
+	library map[string]any
+}
+
+// manual leaves the library's answer to the test.
+func (fc *fakeCore) manual() {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	fc.library = nil
 }
 
 func newFakeCore(t *testing.T) *fakeCore {
 	return &fakeCore{t: t, out: make(chan outNote, 256), taken: map[string]int{},
-		silent: map[string]bool{}, runs: map[string]bool{}}
+		silent: map[string]bool{}, runs: map[string]bool{}, library: map[string]any{"myGamesMap": map[string]any{}}}
 }
 
 func (fc *fakeCore) start(sess *plugtest.Session) {
@@ -140,6 +150,9 @@ func (fc *fakeCore) onNotify(method string, params json.RawMessage) {
 			}
 		}
 		fc.send("client.bridgeResult", map[string]any{"callId": req.CallID, "value": nil})
+		if n := len(fc.sends); req.Function == "__pbSend" && fc.library != nil && fc.sends[n-1].Name == "QueryGetConnectGameStateInfo" {
+			fc.event(req.Run, "QueryResultGetConnectGameStateInfo", fc.library)
+		}
 	case "client.bridgeSwap":
 		fc.swaps++
 		fc.send("client.bridgeResult", map[string]any{"callId": req.CallID})
@@ -1392,6 +1405,7 @@ func listGames(t *testing.T, sess *plugtest.Session) string {
 // from it while the client's own caches are encrypted.
 func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
 	sess, fc, prefix := stage1Start(t, nil)
+	fc.manual()
 	encryptCaches(t, sess, prefix)
 	fc.login("r1", "")
 	fc.waitSend("QueryGetConnectGameStateInfo")
@@ -1485,6 +1499,7 @@ func TestStage1RefreshRunNeedsLogin(t *testing.T) {
 // and the launch picks the first executable the client lists.
 func TestStage1KeptLibraryFollowsTheClient(t *testing.T) {
 	sess, fc, prefix := stage1Start(t, nil)
+	fc.manual()
 	encryptCaches(t, sess, prefix)
 	fc.login("r1", "")
 	fc.waitSend("QueryGetConnectGameStateInfo")

@@ -24,7 +24,6 @@ if (!window.__platypusUbi) {
     MessageGameDownloadAdded: ['myDownload'],
     MessageGameDownloadActiveChanged: ['myId'],
     MessageDownloadStateUpdated: ['myId', 'myState'],
-    MessageDownloadQueueUpdated: ['myUpdateType', 'myDownloads'],
     QueryResultGetDownloadQueue: ['myIsPaused', 'myDownloads'],
     MessageDownloadFailed: ['myId', 'myError'],
     MessageDownloadSetupFailed: ['myGameId', 'myError'],

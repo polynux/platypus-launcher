@@ -123,7 +123,9 @@ Platypus decides when a game updates, never the client:
   swap, every run turns that off for each installed game that has it on
   (`MessageEnableGameAutoPatching {myProductId, myEnabled: false}`), and asks
   for the setting back (`QueryGetGameAutoPatchSettings`; the log says when it
-  stays on). A finished install does the same for its game.
+  stays on). A finished install does the same for its game. No run asks the
+  client to quit before it answered its library and confirmed those settings,
+  or didn't in time.
 - **A download the client started by itself** (at sign-in, before the swap, or
   when it resumes its queue after a game session) is paused in a run that isn't
   its job (`MessagePauseDownload`), never canceled: what it fetched stays. A job
@@ -134,7 +136,9 @@ Platypus decides when a game updates, never the client:
   such a paused download. A finished update clears it for the run, whatever the
   client still says. The core runs the update when the user asks, or by itself
   with automatic updates on. An installed game that reads `myState` 1 with
-  `myIsDownloadNeeded` (under repair, or damaged and left so) stays installed.
+  `myIsDownloadNeeded` (under repair, or damaged and left so) stays installed
+  while the client's registry has it or its folder exists: one uninstalled
+  outside Platypus has neither.
 
 `game.update` sends the message of the client's own Update button
 (`MessageDownloadGame` with `myDownloadTriggerInfo`), reports
@@ -321,6 +325,9 @@ marked [code] in `docs/research/ubisoft-light-client.md` §4 was ever sent):
   still launches.
 - A check with a file changed and one deleted: both are in `damaged`; the repair
   brings the count to 0, and the game stays installed in Platypus throughout.
+- The value of `myIsDownloadNeeded` for a game uninstalled in the visible client,
+  and what is left of its folder and registry entry: it must read as not
+  installed at the next refresh.
 - A launch with an update to do: which of `MessageGamePatchInfo` and
   `MessagePlayStart` comes first, whether `MessageGamePatchDeclined` launches the
   game, and what a required one sends.

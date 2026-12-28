@@ -912,8 +912,9 @@ func writeKept(kept keptLibrary) error {
 // keepGameStates keeps the client's answer to QueryGetConnectGameStateInfo
 // (its myGamesMap, keyed by game id) as prefix's library. An empty map
 // keeps the library as it was: the client answers {} until it signed in. A
-// game that was installed and needs a download stays so: it reads as
-// downloadable while it is repaired, or once damage was found and left. The
+// game that was installed and needs a download stays so while it is still on
+// disk (stillThere): it reads as downloadable while it is repaired, or once
+// damage was found and left. The
 // client says "pending patch" of games that aren't installed too; those have
 // no update here. autoPatch lists the installed games it updates by itself.
 func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []string, err error) {
@@ -954,7 +955,7 @@ func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []stri
 		}
 		if g.State == stateInstalled {
 			k.InstallDir = g.Folder
-		} else if g.Needed && was[id].State == stateInstalled {
+		} else if g.Needed && stillThere(prefix, was[id]) {
 			k.State, k.InstallDir = stateInstalled, was[id].InstallDir
 		}
 		if k.State == stateInstalled || installDir(prefix, id) != "" {
@@ -979,6 +980,14 @@ func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []stri
 	})
 	slices.Sort(autoPatch)
 	return len(kept.Games), autoPatch, writeKept(kept)
+}
+
+// stillThere says whether a game kept as installed still is, as far as the
+// disk tells: the client's registry has it, or its folder exists. One the user
+// uninstalled outside Platypus has neither.
+func stillThere(prefix string, g keptGame) bool {
+	return g.State == stateInstalled && (installDir(prefix, g.ID) != "" ||
+		g.InstallDir != "" && isDir(windowsPath(prefix, g.InstallDir)))
 }
 
 // keepUpdates sets which games of prefix's kept library have an update to do,
@@ -1007,7 +1016,7 @@ func keepUpdates(prefix string, updates map[string]bool) error {
 // keepGameState applies one MessageGameStateUpdated push (myState and, once
 // installed, myInstallDir) to a game of prefix's kept library. needed is its
 // myIsDownloadNeeded: an installed game that needs a download stays installed
-// (see keepGameStates).
+// while it is on disk (see keepGameStates).
 func keepGameState(prefix, app string, rawState, rawDir json.RawMessage, needed bool) error {
 	var state int
 	var dir string
@@ -1027,7 +1036,7 @@ func keepGameState(prefix, app string, rawState, rawDir json.RawMessage, needed 
 		}
 		update := g.Update
 		if state != stateInstalled {
-			if needed && g.State == stateInstalled {
+			if needed && stillThere(prefix, g) {
 				return nil
 			}
 			dir, update = "", false

@@ -37,6 +37,7 @@ func TestStage1LaunchChoice(t *testing.T) {
 	}{{"3", 3}, {"9", 2}, {"", 2}} {
 		t.Run("choice "+tc.choice, func(t *testing.T) {
 			sess, fc, prefix := stage1Start(t, nil)
+			fc.manual()
 			encryptCaches(t, sess, prefix)
 			fc.login("r1", "")
 			fc.waitSend("QueryGetConnectGameStateInfo")

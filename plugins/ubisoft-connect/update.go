@@ -178,15 +178,23 @@ func (r *s1Run) autoPatchOff(app string) bool {
 	return got
 }
 
-// settle waits a moment for the settings autoPatchOff asked about, so the
-// client doesn't quit before it took them.
-func (r *s1Run) settle() error {
+// settle waits for the client's library, which the login asked for, up to
+// bound, then a moment for the auto-patch settings its answer led to
+// (observe): a client that quits before it took them goes on updating games by
+// itself. Every run does before it asks the client to quit (shutdown).
+func (r *s1Run) settle(bound time.Duration) error {
+	if !r.listed {
+		if _, err := r.waitFor(bound, nil, "QueryResultGetConnectGameStateInfo"); err != nil {
+			return err
+		}
+	}
 	if len(r.asked) == 0 {
 		return nil
 	}
 	_, err := r.wait(s1Timeout("REPLY"), "QueryResultGetGameAutoPatchSettings", func(s1Item) bool { return len(r.asked) == 0 }, nil)
 	if errKind(err) == "timeout" {
 		logf("info", "stage 1 run "+r.id+": the client didn't confirm its auto-patch setting")
+		clear(r.asked)
 		return nil
 	}
 	return err
@@ -412,7 +420,7 @@ func (r *s1Run) cancel() {
 	case r.fetching:
 		ask, reply = "MessagePauseDownload", "MessageDownloadPaused"
 	}
-	r.own, r.fetching = "", false
+	r.own, r.fetching, r.hurried = "", false, true
 	if ask != "" && r.sent(ask, payload) {
 		r.paused = r.paused || !r.checking
 		_, _ = r.waitFor(s1Timeout("REPLY"), nil, reply)

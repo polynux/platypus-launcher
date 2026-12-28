@@ -60,8 +60,15 @@ func updateStart(t *testing.T, extra map[string]string) (*plugtest.Session, *fak
 	}
 	plantKept(t, sess, prefix, `{"id":"111","title":"Prince of Persia","state":3,"installDir":"C:\\Games\\PoP","update":true},`+
 		`{"id":"635","title":"Assassin's Creed III","state":1}`)
+	if err := os.MkdirAll(popDir(prefix), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fc.library = ownedStates(map[string]any{"myIsAutoPatchEnabled": false})
 	return sess, fc, prefix
 }
+
+// popDir is where 111 is installed.
+func popDir(prefix string) string { return filepath.Join(prefix, "drive_c", "Games", "PoP") }
 
 // begin asks for a job on 111 and signs its run in.
 func begin(t *testing.T, sess *plugtest.Session, fc *fakeCore, method, run, jobID string, extra map[string]any) {
@@ -117,6 +124,7 @@ func progress(id string, done, total int) map[string]any {
 // installed game only.
 func TestRefreshReportsUpdatesAndTurnsAutoPatchOff(t *testing.T) {
 	sess, fc, prefix := updateStart(t, nil)
+	fc.manual()
 	refreshSpec(t, sess, prefix, "refresh-1")
 	fc.login("r1", "refresh-1")
 	fc.waitSend("QueryGetConnectGameStateInfo")
@@ -163,6 +171,7 @@ func TestRefreshReportsUpdatesAndTurnsAutoPatchOff(t *testing.T) {
 // A client that doesn't take the setting says so in the log, and holds nothing.
 func TestAutoPatchThatStaysOn(t *testing.T) {
 	sess, fc, prefix := updateStart(t, nil)
+	fc.manual()
 	refreshSpec(t, sess, prefix, "refresh-1")
 	fc.login("r1", "refresh-1")
 	fc.waitSend("QueryGetConnectGameStateInfo")
@@ -183,6 +192,7 @@ func TestRefreshPausesAnUpdateTheClientStarted(t *testing.T) {
 	for _, how := range []string{"seen at sign-in", "found in the queue"} {
 		t.Run(how, func(t *testing.T) {
 			sess, fc, prefix := updateStart(t, nil)
+			fc.manual()
 			refreshSpec(t, sess, prefix, "refresh-1")
 			fc.state("r1", "started", "refresh-1")
 			fc.state("r1", "attached", "refresh-1")
@@ -219,13 +229,14 @@ func TestRefreshPausesAnUpdateTheClientStarted(t *testing.T) {
 // still counts.
 func TestDamagedGameStaysInstalled(t *testing.T) {
 	sess, fc, prefix := updateStart(t, nil)
+	fc.manual()
 	refreshSpec(t, sess, prefix, "refresh-1")
 	fc.login("r1", "refresh-1")
 	fc.waitSend("QueryGetConnectGameStateInfo")
 	fc.event("r1", "QueryResultGetConnectGameStateInfo", ownedStates(map[string]any{"myState": 1, "myIsDownloadNeeded": true,
 		"myInstallationFolder": "", "myIsAutoPatchEnabled": false}))
 	fc.waitSend("MessageShutdown")
-	want := filepath.Join(prefix, "drive_c", "Games", "PoP")
+	want := popDir(prefix)
 	if g := listed(t, sess, "111"); !g.Installed || g.InstallPath != want {
 		t.Errorf("111 = %+v, want it still installed in %s", g, want)
 	}
@@ -240,6 +251,103 @@ func TestDamagedGameStaysInstalled(t *testing.T) {
 	fc.event("r1", "MessageGameUninstalled", map[string]any{"myGameId": 111, "myUplayId": 46})
 	waitFor(t, "the uninstall to count", 5*time.Second, func() bool { g := listed(t, sess, "111"); return !g.Installed && !g.UpdateAvailable })
 	fc.state("r1", "closed", "refresh-1")
+}
+
+// A game uninstalled outside Platypus can read like a damaged one, "to
+// download": with its folder gone and nothing in the client's registry, it is
+// not installed, and has no update.
+func TestGameUninstalledElsewhere(t *testing.T) {
+	gone := map[string]any{"myState": 1, "myIsDownloadNeeded": true, "myInstallationFolder": ""}
+	for _, push := range []bool{false, true} {
+		sess, fc, prefix := updateStart(t, nil)
+		if err := os.RemoveAll(popDir(prefix)); err != nil {
+			t.Fatal(err)
+		}
+		fc.manual()
+		refreshSpec(t, sess, prefix, "refresh-1")
+		fc.login("r1", "refresh-1")
+		fc.waitSend("QueryGetConnectGameStateInfo")
+		if push {
+			fc.event("r1", "MessageGameStateUpdated", map[string]any{"myGameId": 111, "myState": 1, "myIsDownloadNeeded": true})
+		} else {
+			fc.event("r1", "QueryResultGetConnectGameStateInfo", ownedStates(gone))
+		}
+		waitFor(t, "the uninstall to count", 3*time.Second, func() bool { g := listed(t, sess, "111"); return !g.Installed && !g.UpdateAvailable })
+		if n := fc.sendCount("MessageEnableGameAutoPatching"); n != 0 {
+			t.Errorf("auto-patching set for a game that isn't installed")
+		}
+	}
+
+	// Its registry entry alone is enough: the folder may be on a disk that
+	// isn't there right now.
+	sess, fc, prefix := updateStart(t, nil)
+	_ = os.RemoveAll(popDir(prefix))
+	plantInstalls(t, prefix, map[string]string{"111": `C:\Games\PoP`})
+	fc.manual()
+	refreshSpec(t, sess, prefix, "refresh-1")
+	fc.login("r1", "refresh-1")
+	fc.waitSend("QueryGetConnectGameStateInfo")
+	gone["myIsAutoPatchEnabled"] = false
+	fc.event("r1", "QueryResultGetConnectGameStateInfo", ownedStates(gone))
+	fc.waitSend("MessageShutdown")
+	if g := listed(t, sess, "111"); !g.Installed {
+		t.Errorf("111 = %+v, want it installed: the client's registry has it", g)
+	}
+}
+
+// Whatever a run is for, and however it ends, the client isn't asked to quit
+// before it answered its library and confirmed the auto-patch settings that
+// led to.
+func TestEveryRunSettlesAutoPatchBeforeItQuits(t *testing.T) {
+	job := func(method string) func(*testing.T, *plugtest.Session, *fakeCore) {
+		return func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
+			call(t, sess, method, map[string]any{"id": "111", "jobId": "job-1"}, nil)
+			fc.state("r1", "started", "job-1")
+			fc.state("r1", "attached", "job-1")
+			if method == "game.update" { // the client finished it by itself
+				fc.download("r1")
+				fc.event("r1", "MessageDownloadCompleted", map[string]any{"myGameId": 111})
+			}
+			fc.event("r1", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": true})
+		}
+	}
+	for name, run := range map[string]func(*testing.T, *plugtest.Session, *fakeCore){
+		"update": job("game.update"),
+		"verify": func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
+			job("game.verify")(t, sess, fc)
+			fc.waitSend("MessageVerifyGame")
+			fc.checked("r1", 0, 0)
+		},
+		"failed verify": func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
+			job("game.verify")(t, sess, fc)
+			fc.waitSend("MessageVerifyGame")
+			fc.event("r1", "MessageVerifyGameFailed", map[string]any{"myGameId": 111})
+		},
+		"launch": func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
+			call(t, sess, "game.launchSpec", map[string]any{"id": "111"}, nil)
+			fc.login("r1", "")
+			fc.waitSend("MessagePlayGame")
+			fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 111})
+			fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 111})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sess, fc, _ := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_REPLY": "3"})
+			fc.manual()
+			run(t, sess, fc)
+			fc.waitSend("QueryGetConnectGameStateInfo")
+			time.Sleep(400 * time.Millisecond)
+			fc.never("MessageShutdown")
+			fc.event("r1", "QueryResultGetConnectGameStateInfo", ownedStates(nil))
+			fc.waitSend("MessageEnableGameAutoPatching")
+			fc.waitSend("QueryGetGameAutoPatchSettings")
+			time.Sleep(200 * time.Millisecond)
+			fc.never("MessageShutdown")
+			fc.event("r1", "QueryResultGetGameAutoPatchSettings", map[string]any{"myProductId": 111, "myEnabled": false})
+			fc.waitSend("MessageShutdown")
+			fc.state("r1", "closed", "")
+		})
+	}
 }
 
 // An update runs in the hidden client to MessageDownloadCompleted: the install
@@ -437,6 +545,7 @@ func TestCancelBeforeTheClientAnswers(t *testing.T) {
 func TestUpdateBesideAnother(t *testing.T) {
 	sess, fc, prefix := updateStart(t, nil)
 	plantKept(t, sess, prefix, `{"id":"111","title":"PoP","state":3,"installDir":"C:\\Games\\PoP","update":true},{"id":"46","title":"Far Cry 3","state":3,"installDir":"C:\\Games\\FC3"}`)
+	fc.library = map[string]any{"myGamesMap": map[string]any{}} // the kept one stays
 	begin(t, sess, fc, "game.update", "r1", "update-1", nil)
 	fc.event("r1", "MessageGameDownloadAdded", map[string]any{"myDownload": map[string]any{"myId": "46", "myGameId": 46, "myState": 2, "myIsActive": true}})
 	fc.waitSend("MessageDownloadGame")
