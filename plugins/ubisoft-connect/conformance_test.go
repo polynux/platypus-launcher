@@ -86,6 +86,13 @@ func TestConformanceUbisoft(t *testing.T) {
 			t.Errorf("%s isn't installable over 1.25", g.ID)
 		}
 	}
+	// Every game runs in the client's prefix: without the flag the core would
+	// look for one of the game's own after a play, and call it damaged (#195).
+	for _, g := range games {
+		if !g.ClientLaunch {
+			t.Errorf("%s isn't listed as launched by the client", g.ID)
+		}
+	}
 	game := games[byApp["635"]]
 	if !game.IsInstalled || game.InstallDir != filepath.Join(prefix, "drive_c", "Program Files (x86)", "Ubisoft", "Game") {
 		t.Errorf("635 = %+v, want installed at the mapped registry path", game)

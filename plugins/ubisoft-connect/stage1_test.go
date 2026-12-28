@@ -1438,8 +1438,8 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
 		t.Fatalf("kept library = %s (%v), want:\n%s", got, err, want)
 	}
 	pop := filepath.Join(prefix, "drive_c", "Games", "PoP")
-	wantList := `[{"id":"635","title":"Assassin's Creed® III","installed":false,"installable":true},` +
-		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":true,"installable":true,"installPath":` + mustJSON(t, pop) + `}]`
+	wantList := `[{"id":"635","title":"Assassin's Creed® III","installed":false,"installable":true,"clientLaunch":true},` +
+		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":true,"installable":true,"clientLaunch":true,"installPath":` + mustJSON(t, pop) + `}]`
 	if got := listGames(t, sess); got != wantList {
 		t.Fatalf("library.list = %s\nwant %s", got, wantList)
 	}
@@ -1497,8 +1497,8 @@ func TestStage1KeptLibraryFollowsTheClient(t *testing.T) {
 	fc.event("r2", "MessageGameStateUpdated", map[string]any{"myGameId": 635, "myState": 3, "myInstallDir": `C:\Games\AC3`})
 	fc.event("r2", "MessageGameStateUpdated", map[string]any{"myGameId": 111, "myState": 1})
 	ac3 := filepath.Join(prefix, "drive_c", "Games", "AC3")
-	want := `[{"id":"635","title":"Assassin's Creed® III","installed":true,"installable":true,"installPath":` + mustJSON(t, ac3) + `},` +
-		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":false,"installable":true}]`
+	want := `[{"id":"635","title":"Assassin's Creed® III","installed":true,"installable":true,"clientLaunch":true,"installPath":` + mustJSON(t, ac3) + `},` +
+		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":false,"installable":true,"clientLaunch":true}]`
 	waitFor(t, "the pushed install states", 10*time.Second, func() bool { return listGames(t, sess) == want })
 	fc.event("r2", "MessagePlayStart", map[string]any{"myGameId": 111})
 	fc.event("r2", "MessagePlayEnd", map[string]any{"myGameId": 111})

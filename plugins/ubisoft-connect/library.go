@@ -707,7 +707,9 @@ type game struct {
 	Title       string `json:"title"`
 	Installed   bool   `json:"installed"`
 	Installable bool   `json:"installable"`
-	InstallPath string `json:"installPath,omitempty"`
+	// ClientLaunch is always true: the client runs its games in its own prefix.
+	ClientLaunch bool   `json:"clientLaunch"`
+	InstallPath  string `json:"installPath,omitempty"`
 }
 
 // library is what the client's caches say: the owned launchable games, or
@@ -794,7 +796,7 @@ func parseLibrary(prefix string) library {
 			continue
 		}
 		id := strconv.FormatUint(p.id, 10)
-		g := game{ID: id, Title: h.title, Installable: true}
+		g := game{ID: id, Title: h.title, Installable: true, ClientLaunch: true}
 		if g.Title == "" {
 			g.Title = "Ubisoft " + id
 		}
@@ -984,7 +986,7 @@ func keptGames(prefix string) library {
 	}
 	lib := library{games: []game{}, exes: map[string]string{}, refreshedAt: &kept.RefreshedAt}
 	for _, g := range kept.Games {
-		e := game{ID: g.ID, Title: g.Title, Installable: true}
+		e := game{ID: g.ID, Title: g.Title, Installable: true, ClientLaunch: true}
 		if win := keptInstallDir(prefix, g.ID, kept); win != "" {
 			e.Installed = true
 			e.InstallPath = windowsPath(prefix, win)

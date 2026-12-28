@@ -1602,7 +1602,10 @@ core validates paths before expanding or serving them.
 `clientLaunch` (`LibraryGame.clientLaunch`, 1.17) is an optional boolean saying the store
 client must launch this game and owns its compatibility data. The core uses
 this generic fact to omit client-owned prefixes from its prefix picker and
-refuse prefix presets. It is persisted in library snapshots.
+refuse prefix presets. It is persisted in library snapshots. Set it on every
+game whose launch spec is a `store-client` or [wine-client](#wine-clients-120) one: it
+has no prefix of its own, and without the flag Platypus reads the missing one as
+damaged once the game was played.
 
 For backward compatibility, the local-art route also accepts relative
 slash-separated paths from older snapshots. The path must be local and resolve
