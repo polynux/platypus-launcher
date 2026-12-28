@@ -205,7 +205,7 @@ func (a *App) ApplyPrefixPreset(gameID, presetID string) (types.PrefixApplyResul
 
 	// The prefix folder exists before anything records it: launches assume it.
 	if err := os.MkdirAll(paths.GameDataDir(game.ID, game.Settings.WinePrefix, a.effectivePrefixesFolder()), 0o755); err != nil {
-		return res, err
+		return res, apperr.Wrap("prefix.createFailed", err, nil)
 	}
 
 	// The game's own env values always win over the preset's.

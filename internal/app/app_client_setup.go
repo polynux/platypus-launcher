@@ -85,7 +85,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 	mkdirErr := os.MkdirAll(j.InstallDir, 0o755)
 	unlock()
 	if mkdirErr != nil {
-		fail(mkdirErr)
+		fail(apperr.Wrap("prefix.createFailed", mkdirErr, nil))
 		return
 	}
 	if ctx.Err() != nil {

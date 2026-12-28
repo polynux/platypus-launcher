@@ -185,6 +185,7 @@
     "tooOld": "Le plugin {{name}} est trop ancien pour cela ; mettez-le à jour, puis réessayez."
   },
   "prefix": {
+    "createFailed": "Impossible de créer le dossier du préfixe Wine : {{error}}.",
     "reset": {
       "native": "Les préfixes ne s'appliquent pas à « {{title}} » : il tourne en natif, sans préfixe Wine.",
       "clientLaunch": "Les préfixes ne s'appliquent pas à « {{title}} » : son client de boutique le lance et possède son préfixe.",

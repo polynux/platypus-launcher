@@ -205,7 +205,7 @@ func (a *App) OpenClient(source string) (types.Notice, error) {
 			map[string]string{"client": name})
 	}
 	if err := os.MkdirAll(prefix, 0o755); err != nil {
-		return types.Notice{}, err
+		return types.Notice{}, apperr.Wrap("prefix.createFailed", err, nil)
 	}
 	folders := append(a.plugins.Folders(source, a.settings.GamesFolder()), prefix)
 	open, err := stores.ValidateClientOpen(spec, p.Manifest, folders, prefix)

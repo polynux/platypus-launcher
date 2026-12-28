@@ -185,6 +185,7 @@
     "tooOld": "The {{name}} plugin is too old for this; update it, then try again."
   },
   "prefix": {
+    "createFailed": "Couldn't create the Wine prefix folder: {{error}}.",
     "reset": {
       "native": "Prefixes don't apply to {{title}}: it runs natively, without a Wine prefix.",
       "clientLaunch": "Prefixes don't apply to {{title}}: its store client launches it and owns its prefix.",

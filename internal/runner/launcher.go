@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"platypus/internal/apperr"
 	"platypus/internal/datadir"
 	"platypus/internal/types"
 )
@@ -83,7 +84,7 @@ func BuildCommandFor(game types.Game, runner types.ProtonVersion, target Target,
 		// Previews resolve the path without creating it (CORE-8).
 		if !preview {
 			if err := os.MkdirAll(prefixPath, 0o755); err != nil {
-				return nil, nil, fmt.Errorf("cannot create Proton prefix %s: %w", prefixPath, err)
+				return nil, nil, apperr.Wrap("prefix.createFailed", err, nil)
 			}
 		}
 		env["WINEPREFIX"] = prefixPath

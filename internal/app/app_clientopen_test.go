@@ -3,6 +3,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -131,6 +132,25 @@ func TestClientOpenBeforeSetup(t *testing.T) {
 	e := clientOpenEnv(t, nil)
 	if _, err := e.a.OpenClient("echo"); apperr.CodeOf(err) != "client.notSetUp" {
 		t.Fatalf("OpenClient before setup: %v, want client.notSetUp", err)
+	}
+}
+
+// A client prefix that can't be created is said in the user's language, with
+// the path in the reason.
+func TestClientPrefixCreationFails(t *testing.T) {
+	e := clientOpenEnv(t, nil)
+	setupEchoClient(t, e)
+	prefix := stores.ClientPrefixDir("echo", e.a.effectivePrefixesFolder())
+	if err := os.RemoveAll(prefix); err != nil {
+		t.Fatal(err)
+	}
+	// A link to nowhere: MkdirAll can't make a folder of it.
+	if err := os.Symlink(filepath.Join(t.TempDir(), "gone", "pfx"), prefix); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.a.OpenClient("echo")
+	if apperr.CodeOf(err) != "prefix.createFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], prefix) {
+		t.Fatalf("OpenClient over a broken link: %v, want prefix.createFailed with the path", err)
 	}
 }
 
