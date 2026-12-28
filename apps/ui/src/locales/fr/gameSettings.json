@@ -16,6 +16,10 @@
     "note": "· enregistré, pas encore appliqué"
   },
   "launch": {
+    "choiceLabel": "Version à lancer",
+    "choiceHint": "Jouer demande laquelle lancer tant que vous n'en choisissez pas.",
+    "choiceDefault": "Choix de la boutique",
+    "choiceError": "Impossible d'enregistrer votre choix",
     "argsKicker": "arguments de lancement",
     "argsPlaceholder": "-novid -fullscreen",
     "workdirKicker": "répertoire de travail",

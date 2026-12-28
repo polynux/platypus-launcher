@@ -37,6 +37,7 @@ import type {
   GameTerm,
   InstallChoices,
   Job,
+  LaunchChoices,
   Notice,
   LauncherSettings,
   Library,
@@ -148,6 +149,15 @@ export const LauncherApi = {
   getNetState: () => call<gen.NetState>('GetNetState', async () => (await App.GetNetState()) ?? { online: true, since: 0 }),
 
   launchGame: (game: Game) => call<Notice>('LaunchGame', () => App.LaunchGame(backend(game))),
+
+  // The game's launch entries (protocol 1.28), with `ask` when Play asks which
+  // one to start. '' forgets the saved pick.
+  getLaunchChoices: (game: Game) =>
+    call<LaunchChoices>('GetLaunchChoices', async () => {
+      const c = await App.GetLaunchChoices(backend(game));
+      return { ...c, choices: c.choices ?? [] };
+    }),
+  setLaunchChoice: (gameId: string, choiceId: string) => call<void>('SetLaunchChoice', () => App.SetLaunchChoice(gameId, choiceId)),
 
   // A game invite's Join: the same launch with the raw join fragment, which
   // the core parses against the allowlist before anything runs (1.24).

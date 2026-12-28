@@ -95,6 +95,10 @@ export type InstallFolderCheck = gen.InstallFolderCheck;
 export type GameFolder = gen.GameFolder;
 export type DiskUsage = gen.DiskUsage;
 
+/** A game's launch entries (protocol 1.28). */
+export type LaunchChoice = gen.LaunchChoice;
+export type LaunchChoices = gen.LaunchChoices;
+
 export type GameCopy = gen.GameCopy;
 export type CopyComparison = gen.CopyComparison;
 export type CopyDiff = gen.CopyDiff;

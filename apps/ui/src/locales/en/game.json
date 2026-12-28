@@ -35,6 +35,15 @@
       "option": "PROTON_LOG=1 %command%"
     }
   },
+  "launchChoice": {
+    "title": "Which version do you want to launch?",
+    "group": "Versions of {{title}}",
+    "default": "Store default",
+    "remember": "Remember my choice",
+    "rememberHint": "You can change it in the game's settings.",
+    "launch": "Launch",
+    "saveError": "Couldn't save your choice"
+  },
   "play": {
     "play": "Play",
     "launching": "Launching",

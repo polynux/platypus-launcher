@@ -8,6 +8,7 @@ import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
 import { LauncherApi, onCloud } from '../effect/runtime';
 import { cloudNotice, cloudText } from '../lib/cloud';
+import { withPickedChoice } from '../lib/launchChoice';
 
 type Notify = (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
 
@@ -66,7 +67,8 @@ export function CloudSavesHost({
 
   if (!pending) return null;
   const close = () => setPending(null);
-  const game = games.find((g) => g.id === pending.gameId);
+  const listed = games.find((g) => g.id === pending.gameId);
+  const game = listed && withPickedChoice(listed); // the launch goes on with the entry picked for it
   const { title } = pending;
   // Every action needs the game itself. One that left the library gets a
   // dialog that only says what is pending.
