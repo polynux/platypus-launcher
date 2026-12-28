@@ -109,6 +109,10 @@ func TestPrefixFolderCreationFails(t *testing.T) {
 	if apperr.CodeOf(err) != "prefix.createFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], file) {
 		t.Fatalf("BuildCommandFor over a file: %v, want prefix.createFailed with the path", err)
 	}
+	// Logs and clients without the catalog still read what failed.
+	if !strings.Contains(err.Error(), "Wine prefix folder") || strings.Contains(apperr.ParamsOf(err)["error"], "Wine prefix folder") {
+		t.Fatalf("BuildCommandFor over a file: message %q, param %q; want the context in the message only", err, apperr.ParamsOf(err)["error"])
+	}
 }
 
 // Issue #37: a launch with a global prefixes folder creates the game's

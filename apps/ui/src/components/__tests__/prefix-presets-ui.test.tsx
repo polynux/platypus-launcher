@@ -114,6 +114,19 @@ describe('Applying a preset', () => {
     expect(await screen.findByText('already applied')).toBeTruthy();
   });
 
+  it('shows a coded failure in the user language, with its cause', async () => {
+    api.applyPrefixPreset.mockRejectedValue(Object.assign(new Error('raw'), {
+      data: { code: 'prefix.createFailed', params: { error: 'mkdir /x/pfx: not a directory' } },
+    }));
+    open(game());
+    openPresets();
+    fireEvent.click(await screen.findByRole('option', { name: 'My preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply preset' }));
+
+    expect(await screen.findByText("Couldn't create the Wine prefix folder: mkdir /x/pfx: not a directory.")).toBeTruthy();
+    expect(screen.queryByText('raw')).toBeNull();
+  });
+
   it('tells the library, whose copy the next save starts from', async () => {
     const onChanged = vi.fn();
     api.getGameSettings.mockResolvedValue({ 'custom-1': { prefix_preset: 'user-1' } });

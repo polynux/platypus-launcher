@@ -13,6 +13,7 @@ import (
 	"platypus/internal/jobs"
 	"platypus/internal/platform"
 	"platypus/internal/plugins"
+	"platypus/internal/runner"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -359,7 +360,7 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 	var mkdirErr error
 	if answer.ClientOwnsLocation {
 		if err := os.MkdirAll(clientDir, 0o755); err != nil {
-			mkdirErr = apperr.Wrap("prefix.createFailed", err, nil)
+			mkdirErr = runner.PrefixCreateFailed(err)
 		}
 	} else {
 		mkdirErr = os.MkdirAll(j.InstallDir, 0o755)

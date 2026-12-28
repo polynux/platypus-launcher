@@ -1232,7 +1232,7 @@ func (a *App) prepareWineClient(game types.Game, cl *stores.ClientLaunch, previe
 	defer unlock()
 	if !preview {
 		if err := os.MkdirAll(clientDir, 0o755); err != nil {
-			return nil, apperr.Wrap("prefix.createFailed", err, nil)
+			return nil, runner.PrefixCreateFailed(err)
 		}
 	}
 	w := cl.Wine
