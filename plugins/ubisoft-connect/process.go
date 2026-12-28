@@ -126,19 +126,26 @@ func procInPrefix(procs []proc, prefix string, names map[string]bool) bool {
 		if !named {
 			continue
 		}
-		if p.hasPrefix {
-			if want[normPath(p.wineprefix)] {
-				return true
-			}
-			if real, err := filepath.EvalSymlinks(p.wineprefix); err == nil && want[normPath(real)] {
-				return true
-			}
-			continue
+		if p.runsIn(prefix, want) {
+			return true
 		}
-		for _, part := range p.parts {
-			if strings.Contains(part, prefix) {
-				return true
-			}
+	}
+	return false
+}
+
+// runsIn is procInPrefix for one process, whatever it runs; want is the
+// prefix's prefixForms.
+func (p proc) runsIn(prefix string, want map[string]bool) bool {
+	if p.hasPrefix {
+		if want[normPath(p.wineprefix)] {
+			return true
+		}
+		real, err := filepath.EvalSymlinks(p.wineprefix)
+		return err == nil && want[normPath(real)]
+	}
+	for _, part := range p.parts {
+		if strings.Contains(part, prefix) {
+			return true
 		}
 	}
 	return false
@@ -179,19 +186,16 @@ func clientRunning(prefix string) bool {
 	return procInPrefix(scanProcesses(), prefix, clientNamesLower)
 }
 
-// programIn is the pid of a process running a Windows program from dir (a
-// resolved folder), or "": known, while it still does, else a new scan's.
-func programIn(dir, known string) string {
+// programIn is the pid of a process of this prefix that runs a Windows program
+// from dir (a resolved folder), or "": known, while it still does, else one of
+// the last scan's.
+func programIn(prefix, dir, known string) string {
 	if dir == "" || known != "" && runsFrom(known, dir) {
 		return known
 	}
-	forgetProcesses()
+	want := prefixForms(prefix)
 	for _, p := range scanProcesses() {
-		wine := p.hasPrefix // the others' memory maps aren't worth reading
-		for name := range p.basenames {
-			wine = wine || strings.HasSuffix(name, ".exe")
-		}
-		if wine && runsFrom(p.pid, dir) {
+		if p.runsIn(prefix, want) && runsFrom(p.pid, dir) {
 			return p.pid
 		}
 	}

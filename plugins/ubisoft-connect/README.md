@@ -83,11 +83,17 @@ registry selects.** Each run:
    the session ended, the client is asked to quit all the same: it refuses
    if a game runs). A program that never talks to the client (a settings tool
    among the launch entries, say) gets no session: from `MessagePlayStart` until
-   there is one, the game also counts as `running` while a program from its
-   install folder does (the rule "Arrêter" closes them by, below), except while
-   the client installs its dependencies. 3 s after the last one ended, the
-   status goes `idle` and the client is asked to quit. Once there is a session,
-   only the client's messages count;
+   there is one, the game also counts as `running` once a program runs in this
+   prefix from its install folder (the rule "Arrêter" closes them by, below),
+   except while the client runs its install scripts and dependency installers
+   (`MessageRunningInstallScript` or `MessageInstallingDependency`, to
+   `MessagePlayLaunchingGame`). For an entry other than the default, the client
+   is asked to quit 3 s after the last program ended; the default one is a game
+   that talks to the client, whose launcher can end well before the game shows,
+   so only the client's messages and the 10 minutes above end it. The client is
+   neither asked to quit nor stopped while such a program runs, and the status
+   goes `idle` only once it quit. Once there is a session, only the client's
+   messages count;
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
    quits nor refuses is stopped through the core (`client.bridgeStop`), never

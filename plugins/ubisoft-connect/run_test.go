@@ -37,3 +37,12 @@ func TestRunKeepsNoEventOnceItsDriverReturned(t *testing.T) {
 		t.Errorf("s1Busy = %q, want the live run to hold starts", busy)
 	}
 }
+
+// "Arrêter" pressed on a tool that just ended finds no program to close: the
+// core ends the run 4 s later (internal/session, noGameWait), and the client
+// must have been asked to quit by then.
+func TestQuitAskedBeforeTheCoreStops(t *testing.T) {
+	if asked := s1Defaults["GONE"] + s1Defaults["PROGRAM"]; asked > 4 {
+		t.Errorf("the client is asked to quit up to %v s after the last program ended, want 4 at most", asked)
+	}
+}
