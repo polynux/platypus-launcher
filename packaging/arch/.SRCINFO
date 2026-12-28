@@ -48,7 +48,7 @@ pkgbase = platypus-launcher-bin
 	options = !debug
 	source = https://github.com/polynux/platypus-launcher/releases/download/v0.2.0/Platypus-0.2.0-x64.tar.gz
 	source = io.github.polynux.platypus.desktop
-	sha256sums = 89dbee90c26ed1ab73625796dee22d728194c8a2b82f8a869a567a51ae20397a
+	sha256sums = 6578f0c5427eb471bdf118f4b33bdc8225511c9d4c36033494bf3a345538801a
 	sha256sums = b7047be3d0780577111928f83d415390618553596608405a640841dc1ab9f220
 
 pkgname = platypus-launcher-bin

@@ -29,7 +29,7 @@ options=('!strip' '!debug')
 _dir="Platypus-$pkgver-x64"
 source=("$url/releases/download/v$pkgver/$_dir.tar.gz"
         'io.github.polynux.platypus.desktop')
-sha256sums=('89dbee90c26ed1ab73625796dee22d728194c8a2b82f8a869a567a51ae20397a'
+sha256sums=('6578f0c5427eb471bdf118f4b33bdc8225511c9d4c36033494bf3a345538801a'
             'b7047be3d0780577111928f83d415390618553596608405a640841dc1ab9f220')
 
 package() {

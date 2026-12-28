@@ -98,33 +98,30 @@ bun run package
 ```
 
 Builds the UI, the shell and the core (`-trimpath`, `CGO_ENABLED=0`,
-linux-x64), then packs `packaging/dist/Platypus-0.0.0.AppImage` (plus a
-tar.gz) with electron-builder (`packaging/electron-builder.yml`). The
-AppImage bundles the app's own pinned Electron (apps/desktop's exact
-`electron` dependency, passed as `-c.electronVersion`), the built UI
-(`resources/frontend`) and the core binary (`resources/platypus-core`); the
-shell finds them next to itself when packaged (`apps/desktop/src/paths.ts`),
-so no repo checkout is needed to run it.
+linux-x64), then packs the AppImage and a tar.gz into `packaging/dist` with
+electron-builder (`packaging/electron-builder.yml`), and zips the store plugins
+that aren't bundled. The app is packed with its own pinned Electron
+(apps/desktop's exact `electron` dependency, passed as `-c.electronVersion`),
+the built UI (`resources/frontend`) and the core binary
+(`resources/platypus-core`); the shell finds them next to itself when packaged
+(`apps/desktop/src/paths.ts`), so no repo checkout is needed to run it.
+
+[packaging.md](packaging.md) has the rest: the Arch package, the smoke test,
+the version, releases, the sandbox and what the host must have.
 
 The Steam, Linux compatibility and runner plugins are bundled
-(`resources/plugins`) and installed on first start (docs/packaging.md). The
-other store plugins are not: they install per user with
-`plugins/install.sh <name>` (default dir `~/.local/share/platypus/plugins`,
-override with `PLATYPUS_PLUGINS`), and approval pins the installed folder.
-Bundling them would ship code the user never approved and rot with the
-release; the curated data plugins could one day be baked in instead
-(follow-up).
+(`resources/plugins`) and installed on first start. The other store plugins are
+not: they install per user, from their zip or with `plugins/install.sh <name>`
+(default dir `~/.local/share/platypus/plugins`, override with
+`PLATYPUS_PLUGINS`), and approval pins the installed folder. Bundling them would
+ship code the user never approved and rot with the release; the curated data
+plugins could one day be baked in instead (follow-up).
 
 Trying the AppImage without touching your data:
 
 ```sh
-HOME=/tmp/platypus-try ./packaging/dist/Platypus-0.0.0.AppImage --no-sandbox
-# then, in another shell:
-PLATYPUS_PLUGINS=/tmp/platypus-try/.local/share/platypus/plugins sh plugins/install.sh echo
+HOME=/tmp/platypus-try ./packaging/dist/Platypus-*-x86_64.AppImage
 ```
-
-(`--no-sandbox` only where the kernel forbids user namespaces, e.g. some
-containers; a normal desktop does not need it.)
 
 ## Pieces
 

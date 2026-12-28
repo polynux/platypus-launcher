@@ -3,8 +3,8 @@
 # exact dependency, never the system one), the built UI, a trimmed
 # platypus-core binary for linux-x64, and the bundled plugins (steam,
 # linux-compat and runner, in <resources>/plugins next to the core, which
-# installs them on first start). Other store plugins still install per user
-# with plugins/install.sh and approval pins them (see docs/electron.md).
+# installs them on first start). The other store plugins are zipped apart, and
+# approval pins them (see docs/packaging.md).
 appId: io.github.polynux.platypus
 productName: Platypus
 # <version>: the root package.json's, passed by apps/desktop/scripts/package.mjs.
