@@ -1,4 +1,4 @@
-# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.27)
+# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.28)
 
 Ubisoft games through the official Ubisoft Connect client in one
 Platypus-managed Wine prefix. The client owns installs and launches; this
@@ -15,8 +15,9 @@ and issues
 
 The plugin starts no process of its own: only the core runs Wine (installer,
 client, client commands), from the specs this plugin answers. It speaks
-protocol 1.20, 1.23, 1.25, 1.26 and 1.27 (the `install` capability is on only
-over 1.23; stage 1 below needs 1.26, a library refresh 1.27).
+protocol 1.20, 1.23, 1.25, 1.26, 1.27 and 1.28 (the `install` capability is
+on only over 1.23; stage 1 below needs 1.26, a library refresh 1.27, launch
+choices 1.28).
 
 It is a Go binary (issue #217; it was a Python script up to 0.3.1, and the
 Go port answers the same JSON, checked by a differential run against it).
