@@ -125,6 +125,17 @@ describe('InstallDialog ("Install to…")', () => {
     expect(screen.getAllByRole('radio')).toHaveLength(3);
   });
 
+  it('offers no folder when the store client picks it, and still installs', async () => {
+    api.getInstallLocations.mockResolvedValue([{ folder: '', kind: 'client', free_bytes: -1, exists: false }]);
+    const { onClose } = open();
+    expect(await screen.findByText('Echo chooses its own install folder.')).toBeTruthy();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Choose folder/ })).toBeNull();
+    fireEvent.click(installBtn());
+    await waitFor(() => expect(api.installGameTo).toHaveBeenCalledWith(game, ''));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
   it('reports an install core refuses without closing', async () => {
     api.installGameTo.mockRejectedValue(new Error('you can\'t write to /mnt'));
     const { onNotify, onClose } = open();

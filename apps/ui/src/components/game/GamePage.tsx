@@ -30,7 +30,7 @@ import { ThemeLayout } from '../../lib/layout';
 import { BUILTIN_LAYOUTS } from '../../gen/builtinLayouts';
 import { GameTabsView } from '../GameTabs';
 import type { ThemeLayout as GameLayoutData } from '../../types';
-import { offers } from '../../lib/capabilities';
+import { clientOwnsLocation, offers } from '../../lib/capabilities';
 import { isCustomized } from '../../lib/customize';
 import { useInstallSize, type InstallSize } from '../../lib/installSize';
 import type { GameSettingsTab } from '../../lib/gameSettingsTabs';
@@ -504,7 +504,7 @@ export function GamePage(p: GamePageProps) {
             canChooseOptions={canChooseOptions}
             canChooseVersion={canChooseVersion}
             onInstall={() => (canChooseOptions ? setOptionsOpen(true) : plugin ? setInstallTo(true) : p.onJob('install'))}
-            onInstallTo={plugin && !canChooseOptions ? () => setInstallTo(true) : undefined}
+            onInstallTo={plugin && !canChooseOptions && !clientOwnsLocation(plugin) ? () => setInstallTo(true) : undefined}
             onOpenVersions={() => setSettingsTab('versions')}
             onOpenPlugins={() => p.onNavigate({ name: 'plugins' })}
             media={media}
@@ -588,7 +588,7 @@ export function GamePage(p: GamePageProps) {
       onStop: p.onStop,
       onForceStop: p.onForceStop,
       onInstall: () => (canChooseOptions ? setOptionsOpen(true) : p.onJob('install')),
-      onInstallTo: plugin && !canChooseOptions ? () => setInstallTo(true) : undefined,
+      onInstallTo: plugin && !canChooseOptions && !clientOwnsLocation(plugin) ? () => setInstallTo(true) : undefined,
       onSettings: () => setSettingsTab('general'),
       onOpenStore,
       onAllowFolder: p.onAllowFolder,

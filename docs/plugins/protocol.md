@@ -1739,7 +1739,9 @@ clientRun = { exe, args?, env?, redact?, isolation? }
   job's `installDir` doesn't apply: the core passes `installDir` as usual but
   skips creating or claiming it, and the game's path is whatever the next
   `library.list` reports. Without it the core uses `installDir` as for any
-  other install.
+  other install. Say it before any install too, with the `clientOwnsLocation`
+  feature of `install` in `initialize`: the install dialog then offers no
+  folder, which the client would ignore.
 - **`size`.** The download bytes for the free-space check. Without it the
   check is skipped.
 - **Holds.** While a clientRun job runs, the client's games refuse to launch

@@ -1013,8 +1013,9 @@ type Relocation struct {
 // InstallLocation is a place the install dialog offers: Folder is the install
 // folder the plugin is sent (games land in a folder of their own inside it).
 // Kind is "default" (the store's install folder), "library" (inside one of the
-// user's game folders; Root names it) or "recent" (a folder picked by hand
-// before). FreeBytes is -1 when the disk can't be read.
+// user's game folders; Root names it), "recent" (a folder picked by hand
+// before) or "client" (no Folder: the store's client picks the place).
+// FreeBytes is -1 when the disk can't be read.
 type InstallLocation struct {
 	Folder    string `json:"folder"`
 	Kind      string `json:"kind"`

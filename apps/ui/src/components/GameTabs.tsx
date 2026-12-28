@@ -30,6 +30,7 @@ import { useCompat } from '../lib/useCompat';
 import { LauncherApi, onCloud, onSession } from '../effect/runtime';
 import { useVariant } from '../lib/theme';
 import { formatBytes, lastPlayedAgo, storeLabel } from '../lib/games';
+import { clientOwnsLocation } from '../lib/capabilities';
 import { plainError } from '../lib/plainError';
 import { sessionNote } from './PlayButton';
 import { currentLocale, formatClock, formatDate, formatPercentValue } from '../lib/format';
@@ -526,7 +527,7 @@ function ActionStrip({ d }: { d: GameTabsData }) {
   // The game's own note lives in LaunchNotesRow under the strip; only the
   // install/version links stay inline at the end of the strip.
   const failedInstall = !d.game.is_installed && d.job?.state === 'failed' && (d.job.kind === 'install' || d.job.kind === 'update');
-  const showNote = !active && d.installing;
+  const showNote = !active && d.installing && !clientOwnsLocation(d.plugin);
   // The live transfer figures sit under the strip while a job runs (R4-12):
   // "1.3 MB of 41.9 MB · 140 KB/s · about 4 min left".
   const jobNote = (() => {

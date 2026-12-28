@@ -13,6 +13,7 @@ const core = vi.hoisted(() => ({
   slowSettings: null as null | Promise<void>,
   jobs: [] as unknown[],
   runnersRead: 0,
+  pluginsRead: 0,
   partial: null as null | ((lib: unknown) => void),
 }));
 const events = vi.hoisted(() => new Map<string, Set<(data: unknown) => void>>());
@@ -30,7 +31,7 @@ vi.mock('../../effect/runtime', async (importOriginal) => {
   const api: Record<string, (...a: never[]) => unknown> = {
     getLibrary: async () => { const lib = core.library; await core.slow; return lib; },
     getProtonVersions: () => { core.runnersRead++; return []; },
-    listPlugins: () => [], getSessions: () => [], getTweaks: () => [], listCollections: () => [],
+    listPlugins: () => { core.pluginsRead++; return []; }, getSessions: () => [], getTweaks: () => [], listCollections: () => [],
     socialViews: () => [], chatUnread: () => [], listJobs: () => core.jobs, getGameSettings: async () => { await core.slowSettings; return {}; }, getLauncherSettings: () => ({}),
   };
   return {
@@ -62,7 +63,7 @@ const game = {
 
 const clientEvent = () => act(async () => { for (const cb of events.get('client') ?? []) cb('ubisoft-connect'); });
 
-afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; core.slowSettings = null; core.jobs = []; core.runnersRead = 0; window.localStorage.clear(); window.location.hash = ''; });
+afterEach(() => { cleanup(); core.library = { games: [], warnings: [] }; core.slow = null; core.slowSettings = null; core.jobs = []; core.runnersRead = 0; core.pluginsRead = 0; window.localStorage.clear(); window.location.hash = ''; });
 
 describe('a library read by its client', () => {
   it('shows it being read, then its games', async () => {
@@ -112,6 +113,17 @@ describe('a library read by its client', () => {
     await act(async () => { release(); });
     await clientEvent();
     expect(core.runnersRead).toBe(1);
+  }, 20_000);
+
+  // A plugin says what it offers once started, which the listing does.
+  it('reads the plugins after the library', async () => {
+    let release = () => {};
+    core.slow = new Promise((r) => { release = r; });
+    render(<App />);
+    await waitFor(() => expect(core.runnersRead).toBe(1));
+    expect(core.pluginsRead).toBe(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(core.pluginsRead).toBe(1));
   }, 20_000);
 
   it('never puts a partial startup listing over a newer full read', async () => {

@@ -170,6 +170,7 @@
     "heading": "install to",
     "loading": "looking for folders…",
     "group": "Install location",
+    "client": "{{store}} chooses its own install folder.",
     "kinds": {
       "default": "Default",
       "library": "Game folder",

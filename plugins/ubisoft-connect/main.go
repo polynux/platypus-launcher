@@ -413,7 +413,8 @@ type initResult struct {
 	Protocol     string   `json:"protocol"`
 	Capabilities []string `json:"capabilities"`
 	Missing      []string `json:"missing"`
-	// Features: over 1.27, the core may have the library read again.
+	// Features: over 1.23, the client picks where its games install; over
+	// 1.27, the core may have the library read again.
 	Features map[string]map[string]bool `json:"features,omitempty"`
 }
 
@@ -442,8 +443,11 @@ func initialize(p params) (any, error) {
 	resetClientSeen()
 	res := initResult{Name: "Ubisoft Connect", Version: pluginVersion, API: api,
 		Protocol: picked, Capabilities: caps, Missing: []string{}}
+	if negotiated123() {
+		res.Features = map[string]map[string]bool{"install": {"clientOwnsLocation": true}}
+	}
 	if negotiated127() {
-		res.Features = map[string]map[string]bool{"library": {"clientRefresh": true}}
+		res.Features["library"] = map[string]bool{"clientRefresh": true}
 	}
 	return res, nil
 }

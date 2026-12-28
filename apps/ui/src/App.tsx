@@ -426,7 +426,9 @@ export function AppContent() {
       return Promise.all([
         libraryCall,
         settle(LauncherApi.getProtonVersions()),
-        settle(LauncherApi.listPlugins()),
+        // After the library: listing it starts the plugins, and only a started
+        // one says what it offers.
+        libraryCall.then(() => settle(LauncherApi.listPlugins())),
         // A missing session snapshot (old backend) shouldn't block the library either.
         settle(LauncherApi.getSessions()),
       ])

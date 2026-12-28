@@ -377,13 +377,13 @@ func TestUbisoftHandshake(t *testing.T) {
 	}
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26", "1.27"}}, &init)
-	if init.Protocol != "1.27" || !init.Features["library"]["clientRefresh"] {
-		t.Fatalf("initialize = %+v, want the 1.27 pick with library refreshes", init)
+	if init.Protocol != "1.27" || !init.Features["library"]["clientRefresh"] || !init.Features["install"]["clientOwnsLocation"] {
+		t.Fatalf("initialize = %+v, want the 1.27 pick with library refreshes and installs where the client wants", init)
 	}
 	init.Features = nil
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
-	if init.Protocol != "1.26" || init.Features != nil {
+	if init.Protocol != "1.26" || init.Features["library"] != nil || !init.Features["install"]["clientOwnsLocation"] {
 		t.Fatalf("initialize = %+v, want the 1.26 pick without library refreshes", init)
 	}
 	wantCode(t, s, "client.refreshSpec", map[string]any{"prefix": "/x", "jobId": "r"}, jsonrpc.CodeMethodNotFound)
