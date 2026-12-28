@@ -131,9 +131,10 @@ type launchAnswer struct {
 
 // launchSpec answers the wine-client delegate for the game (protocol 1.20):
 // the client exe with `uplay://launch/<id>/<index>` (the chosen launch
-// entry's, 0 without a choice), and find carries the game's exe name from the client's own product catalogue, never anything matching
-// the client command. It is answered from Windows paths without
-// preflighting the client: a missing client exe is the core's
+// entry's, 0 without a choice), and find carries the game's exe name from
+// the client's own product catalogue, never anything matching the client
+// command. It is answered from Windows paths without preflighting the
+// client: a missing client exe is the core's
 // client.notSetUp, not a plugin error. Over 1.26, when stage 1 can run, it
 // is the hidden isolated upc.exe instead, with no find: the run's driver
 // sends MessagePlayGame and reports the game through game.clientStatus

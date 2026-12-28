@@ -574,7 +574,8 @@ func privateBranchInfo(cm *steamcm.Session, kv *steam.KV, appID uint32, token ui
 }
 
 // versionResult adds what the plugin records for the install ledger to an
-// install/update result: the branch, the build id, the app's launch entries and the manifest gid per
+// install/update result: the branch, the build id, the app's launch entries
+// and the manifest gid per depot.
 func versionResult(rt resolvedTarget, depots []fetchedDepot, res map[string]any) map[string]any {
 	manifests := map[uint32]uint64{}
 	for _, d := range depots {
