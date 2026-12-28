@@ -97,7 +97,7 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 				map[string]string{"client": client, "tool": u.Tool})
 		}
 		return nil, nil, apperr.New("client.isolationBlocked",
-			fmt.Sprintf("%s can't run its client isolated: the system blocks user namespaces (on Ubuntu, AppArmor does)", client),
+			fmt.Sprintf("the system blocks the isolation Platypus needs, so %s games can't be read or started hidden; on Ubuntu, AppArmor does (sysctl kernel.apparmor_restrict_unprivileged_userns = 1): an administrator can allow it by setting that to 0, for every app (a fix is tracked in Platypus issue #10)", client),
 			map[string]string{"client": client})
 	}
 	start := a.isolatedStart

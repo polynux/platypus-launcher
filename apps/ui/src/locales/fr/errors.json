@@ -48,7 +48,7 @@
     "open": "« {{client}} » est ouvert ; quittez-le (depuis son icône dans la zone de notification aussi), puis réessayez.",
     "busy": "« {{client}} » est occupé ({{actionFr}}) ; réessayez une fois terminé.",
     "isolationTool": "« {{client}} » a besoin de {{tool}} pour lancer son client isolé ; installez-le puis réessayez.",
-    "isolationBlocked": "« {{client}} » ne peut pas lancer son client isolé : le système bloque les espaces de noms utilisateur (sur Ubuntu, c'est AppArmor).",
+    "isolationBlocked": "Le système bloque l'isolation dont Platypus a besoin, donc les jeux {{client}} ne peuvent être ni lus ni lancés de façon cachée. Sur Ubuntu, c'est AppArmor (sysctl kernel.apparmor_restrict_unprivileged_userns = 1) : un administrateur peut l'autoriser en passant ce réglage à 0, pour toutes les applications. Le correctif est suivi dans le ticket #10 de Platypus.",
     "runNeverEnded": "« {{client}} » a arrêté son client sans terminer {{actionFr}} ; réessayez.",
     "runPluginStopped": "« {{client}} » s'est arrêté pendant {{actionFr}} ; réessayez.",
     "runFailed": "Le client de « {{client}} » n'a pas démarré ou s'est arrêté sur une erreur : {{error}}",

@@ -1831,8 +1831,8 @@ and a `client.openSpec` answer:
   Ubuntu 23.10 and later block them by default through AppArmor
   (`kernel.apparmor_restrict_unprivileged_userns=1`), so that is what Ubuntu
   24.04 users get; an administrator can allow them (an AppArmor profile that
-  grants `userns`, or that sysctl set to 0). The UI only says the system
-  blocks them. An `isolation` from a plugin that didn't
+  grants `userns`, or that sysctl set to 0). The UI says so, and names the
+  sysctl. An `isolation` from a plugin that didn't
   negotiate 1.26, or on a direct or store-client launch, is refused as a
   broken spec.
 - **`wine`** (optional). `"plain"` runs the client with the runner's own
