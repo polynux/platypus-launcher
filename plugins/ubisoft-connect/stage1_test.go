@@ -1516,8 +1516,8 @@ func mustJSON(t *testing.T, v any) string {
 	return string(data)
 }
 
-// "Arrêter" on a stage-1 launch: the core stops the isolated run, the game
-// with it. The run closing ends the launch: its status goes idle, and the
+// "Forcer l'arrêt" on a stage-1 launch: the core stops the isolated run, the
+// game with it. The run closing ends the launch: its status goes idle, and the
 // plugin sends the client nothing more (no shutdown, no second stop).
 func TestStage1StopEndsTheLaunch(t *testing.T) {
 	sess, fc, prefix := stage1Start(t, nil)

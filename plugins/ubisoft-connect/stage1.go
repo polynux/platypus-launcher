@@ -1131,7 +1131,7 @@ func (r *s1Run) play() error {
 		quit := false
 		switch errKind(err) {
 		case "closed":
-			quit = true // or the core stopped the run ("Arrêter"), the game with it
+			quit = true // or the core stopped the run ("Forcer l'arrêt"), the game with it
 		case "timeout":
 			logf("info", "stage 1 run "+r.id+": no "+what+"; asking the client to quit")
 			if !ran {

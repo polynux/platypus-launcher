@@ -65,6 +65,7 @@ type Tracker struct {
 	pollEvery     time.Duration
 	idleGrace     time.Duration
 	signinCeiling time.Duration
+	clientEnd     time.Duration // see clientEndWait
 }
 
 // entry is one tracked launch. cmd is the direct-launch process (nil for
@@ -100,12 +101,15 @@ type entry struct {
 	runExited <-chan struct{}
 	runStop   func(force bool)
 	runGiveUp func()
+	// clientGame tells the game of such a run from its client; nil when
+	// stopping it ends the run (WithClientGame).
+	clientGame *clientGame
 }
 
 func NewTracker(emit Emit) *Tracker {
 	return &Tracker{emit: emit, grace: defaultGrace, active: map[string]*entry{}, crashed: map[string]string{},
 		clientCrashed: map[string]time.Time{}, clientQuick: clientQuickExit,
-		pollEvery: pollEvery, idleGrace: clientIdleGrace, signinCeiling: signinCeiling}
+		pollEvery: pollEvery, idleGrace: clientIdleGrace, signinCeiling: signinCeiling, clientEnd: clientEndWait}
 }
 
 // CrashLog returns the log file of gameID's last direct launch when that run

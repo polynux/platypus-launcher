@@ -203,6 +203,9 @@ func waitGameJob(pid int) {
 	}
 }
 
+// gameProcesses finds nothing: isolated client runs are Linux-only.
+func gameProcesses(int, string) ([]int, []string) { return nil, nil }
+
 // killProcesses signals the session. A graceful stop asks the windows of the
 // game's processes to close. Without any, a directly launched game gets
 // CTRL_BREAK, which only reaches a console program that shares ours; a

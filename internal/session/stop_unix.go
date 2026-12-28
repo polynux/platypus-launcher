@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -99,6 +101,58 @@ func descendants(root int) []int {
 		for _, c := range children[p] {
 			out = append(out, c)
 			queue = append(queue, c)
+		}
+	}
+	return out
+}
+
+// gameProcesses finds the game in a client run: the processes below run whose
+// Windows programs are all in dir, and those programs' file names. Parent
+// links can't tell the game from the client: Wine gives every process it
+// starts to the namespace's init. A file name the client's side uses too is
+// left out, so that closing by name never reaches the client.
+func gameProcesses(run int, dir string) (pids []int, programs []string) {
+	var theirs []string
+	for _, pid := range descendants(run) {
+		var names []string
+		game := true
+		for _, exe := range windowsPrograms(pid) {
+			names = append(names, filepath.Base(exe))
+			game = game && strings.HasPrefix(exe, dir+"/")
+		}
+		switch {
+		case len(names) == 0:
+		case game:
+			pids = append(pids, pid)
+			programs = append(programs, names...)
+		default:
+			theirs = append(theirs, names...)
+		}
+	}
+	slices.Sort(programs)
+	programs = slices.DeleteFunc(slices.Compact(programs), func(name string) bool {
+		return slices.ContainsFunc(theirs, func(their string) bool { return strings.EqualFold(their, name) })
+	})
+	return pids, programs
+}
+
+// windowsPrograms lists the .exe files pid has in memory: Wine maps the
+// program a process runs from its file.
+func windowsPrograms(pid int) []string {
+	maps, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "maps"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for line := range strings.Lines(string(maps)) {
+		// address perms offset dev inode path; only the path holds a slash.
+		i := strings.IndexByte(line, '/')
+		if i < 0 {
+			continue
+		}
+		path := strings.TrimSuffix(strings.TrimSuffix(line[i:], "\n"), " (deleted)")
+		if strings.EqualFold(filepath.Ext(path), ".exe") && !slices.Contains(out, path) {
+			out = append(out, path)
 		}
 	}
 	return out

@@ -21,6 +21,10 @@ const (
 	// How long StopAll waits for killed games to be reaped.
 	killWait = 2 * time.Second
 
+	// How long a client gets to say that its game ended, once a stop closed
+	// or killed it, before the whole client run is ended.
+	clientEndWait = 30 * time.Second
+
 	// Shown as the reason of a "stopped" event when the user asked for it.
 	stoppedByUserMsg = "Stopped by user"
 
@@ -53,6 +57,24 @@ func WithStopHook(hook func(force bool)) StartOption {
 // its start timeout.
 func WithClientRun(exited <-chan struct{}, stop func(force bool), giveUp func()) StartOption {
 	return func(e *entry) { e.runExited, e.runStop, e.runGiveUp = exited, stop, giveUp }
+}
+
+// clientGame is what tells a game from the client that runs it (WithClientGame).
+type clientGame struct {
+	dir    string
+	client string
+	close  func(programs []string)
+}
+
+// WithClientGame makes a stop close the game of a client run (WithClientRun),
+// not the run: the client stays up to finish, syncing the saves say, and quits
+// as after any game. The game's processes are those whose program is in dir,
+// its install folder with symlinks resolved. closeWindows asks the windows of
+// these programs (file names) to close, so the game can save; what still runs
+// after the grace period is killed. The run is ended as without this option
+// when no process is the game's, or when the client doesn't report the end.
+func WithClientGame(dir, client string, closeWindows func(programs []string)) StartOption {
+	return func(e *entry) { e.clientGame = &clientGame{dir, client, closeWindows} }
 }
 
 // WithSessionLog attaches an output log to the launch (a wine-client
@@ -123,11 +145,20 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 	if force {
 		e.forceReq = true
 	}
-	pid, runStop := e.pid, e.runStop
+	pid, runStop, game := e.pid, e.runStop, e.clientGame
 	t.mu.Unlock()
 
 	if first {
-		t.emit(types.SessionEvent{GameID: gameID, State: "stopping", PID: pid})
+		var note types.Notice
+		if game != nil && pid != 0 && !force {
+			if pids, _ := gameProcesses(pid, game.dir); len(pids) > 0 {
+				note = types.NewNotice("session.clientFinishing",
+					"The game is closing, then "+game.client+" finishes in the background (syncing your saves, for example), which can take a few minutes. A forced stop cuts that short too.",
+					map[string]string{"client": game.client})
+			}
+		}
+		t.setMessage(gameID, note)
+		t.emit(noticeEvent(gameID, "stopping", pid, note))
 	}
 	switch {
 	case pid == 0 && runStop != nil:
@@ -158,9 +189,13 @@ func (t *Tracker) deliverPending(e *entry) {
 	t.deliver(e, false)
 }
 
-// deliver sends SIGTERM and schedules the SIGKILL fallback.
+// deliver sends SIGTERM and schedules the SIGKILL fallback, unless closing
+// the game alone is enough (stopClientGame).
 func (t *Tracker) deliver(e *entry, force bool) {
 	go func() {
+		if !force && t.stopClientGame(e) {
+			return
+		}
 		t.kill(e, force)
 		if force {
 			return
@@ -171,6 +206,44 @@ func (t *Tracker) deliver(e *entry, force bool) {
 			t.kill(e, true)
 		}
 	}()
+}
+
+// stopClientGame stops the game of a client run and leaves its client up (see
+// WithClientGame). It returns once the session ended, or false when the run
+// has to end instead.
+func (t *Tracker) stopClientGame(e *entry) bool {
+	t.mu.Lock()
+	run, game := e.pid, e.clientGame
+	t.mu.Unlock()
+	if game == nil {
+		return false
+	}
+	pids, programs := gameProcesses(run, game.dir)
+	if len(pids) == 0 {
+		return false
+	}
+	if len(programs) > 0 {
+		game.close(programs)
+	}
+	kill := time.Now().Add(t.grace)
+	giveUp := kill.Add(t.clientEnd)
+	for time.Now().Before(giveUp) {
+		select {
+		case <-e.done:
+			return true
+		case <-time.After(200 * time.Millisecond):
+		}
+		if time.Now().Before(kill) {
+			continue
+		}
+		pids, _ := gameProcesses(run, game.dir)
+		for _, pid := range pids {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+	}
+	return false
 }
 
 // kill signals the game's processes: the whole process group for direct

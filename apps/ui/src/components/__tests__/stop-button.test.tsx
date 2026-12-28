@@ -90,6 +90,11 @@ describe('PlayButton', () => {
     expect(onForceStop).toHaveBeenCalledTimes(1);
   });
 
+  it('stopping: says that the client finishes after the game', () => {
+    setup({ ...ev('stopping'), message: 'The game is closing', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } });
+    expect(screen.getByRole('status').textContent).toMatch(/Ubisoft Connect finishes in the background.*A forced stop cuts that short too/);
+  });
+
   it('the Force stop timer restarts for the next stop', () => {
     vi.useFakeTimers();
     const { rerender } = setup(ev('stopping'));

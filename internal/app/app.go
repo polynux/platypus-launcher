@@ -99,6 +99,10 @@ type App struct {
 	// isolatedStart starts an isolated client run: clientns.Start when nil.
 	// Tests that must not create namespaces run the command directly.
 	isolatedStart func(*exec.Cmd, clientns.Options) (*clientns.Box, error)
+	// enterRun is the command prefix that runs a command inside an isolated
+	// client run, by its process: enterNamespaces when nil. Tests whose runs
+	// have no namespace replace it.
+	enterRun func(pid int) []string
 	// pluginEndWait overrides the pluginEndWait constant (tests).
 	pluginEndWait time.Duration
 	// wineMu guards wineNotes: the wine clients running now, so SetupClient
@@ -1544,13 +1548,18 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 	if find == nil {
 		// An isolated client run reports its game over its bridge (protocol
 		// 1.26): the game runs while the run lasts and the plugin says
-		// "running", and stopping it ends the run (its namespace takes the
-		// game down). The run is the client: its exit clears the note.
+		// "running". Stopping it closes the game alone where the core can
+		// tell it from the client (clientGameStop), else it ends the run (its
+		// namespace takes the game down). The run is the client: its exit
+		// clears the note.
 		giveUp = run.giveUp
 		run.launches(game.ID)
 		status = func(time.Time) (*types.ClientStatus, error) { return cl.ClientStatus(asked) }
 		find = clientRunFind(run, status)
 		opts = append(opts, session.WithClientRun(started.exited, started.stop, giveUp))
+		if stop := a.clientGameStop(game, cl, cmd, started); stop != nil {
+			opts = append(opts, stop)
+		}
 		go func() {
 			<-started.exited
 			freeClient()
@@ -1571,8 +1580,8 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 }
 
 // clientRunFind follows a game an isolated client run reports over its
-// bridge: it is the run's pid (so a stop ends the run, and the game with
-// it) while the run lasts and the plugin's game.clientStatus says
+// bridge: it is the run's pid (what a stop looks for the game under, or
+// ends with the game in it) while the run lasts and the plugin's game.clientStatus says
 // "running", else 0. A status the plugin can't answer keeps the last one,
 // and so does a run whose plugin exited: the next one knows nothing of it.
 func clientRunFind(run *bridgeRun, status func(time.Time) (*types.ClientStatus, error)) func() int {

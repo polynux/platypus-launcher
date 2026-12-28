@@ -419,7 +419,8 @@
     "clientDownloading": "{{client}} télécharge",
     "clientValidating": "{{client}} vérifie les fichiers du jeu",
     "clientLaunching": "{{client}} démarre le jeu",
-    "clientSignin": "{{client}} vous attend"
+    "clientSignin": "{{client}} vous attend",
+    "clientFinishing": "Le jeu se ferme, puis {{client}} termine en arrière-plan (il synchronise vos sauvegardes, par exemple), ce qui peut prendre quelques minutes. Forcer l’arrêt l’interrompt aussi."
   },
   "launch": {
     "asked": "{{client}} démarre {{title}}",

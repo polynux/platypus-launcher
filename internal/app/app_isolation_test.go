@@ -148,8 +148,8 @@ func TestIsolatedClientPlainWine(t *testing.T) {
 // An isolated client with a bridge reports its game through
 // game.clientStatus instead of a process to find (protocol 1.26): the game
 // reads as running only while the plugin says "running", at the run's pid,
-// so Stop ends the run (its namespace would take the game down); the game
-// ending on its own leaves the client run alone. No namespace is made here:
+// so Stop ends the run (its namespace would take the game down) when the game
+// has no known folder; the game ending on its own leaves the client run alone. No namespace is made here:
 // the seam starts the run directly.
 func TestIsolatedLaunchFollowsTheClient(t *testing.T) {
 	var checks atomic.Int32
@@ -197,6 +197,91 @@ func TestIsolatedLaunchFollowsTheClient(t *testing.T) {
 	waitSessionState(t, e, game.ID, "stopped")
 	if syscall.Kill(run.Process.Pid, 0) != nil {
 		t.Fatal("the game's end killed the client run")
+	}
+}
+
+// Stopping an isolated game asks its windows to close, with the client's own
+// Wine inside the run, and leaves the client up to sync the saves (#195). The
+// programs are copies of the shell named like Windows ones, and a fake
+// taskkill delivers SIGTERM for WM_CLOSE.
+func TestStopClosesTheIsolatedGame(t *testing.T) {
+	dir := t.TempDir()
+	path := func(name string) string { return filepath.Join(dir, name) }
+	setStatus := func(s string) { mustWrite(t, path("status"), []byte(s), 0o644) }
+	setStatus("updating")
+	game := wineGame()
+	game.InstallDir = path("My Game")
+	mustDir(t, game.InstallDir)
+	shell, err := os.ReadFile("/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(game.InstallDir, "Game.exe"), shell, 0o755)
+	mustDir(t, path("bin"))
+	mustWrite(t, path("bin/taskkill"), []byte("#!/bin/sh\necho \"$RUN $WINEPREFIX $*\" > "+path("asked")+"\nkill $(cat "+path("pid")+")\n"), 0o755)
+	t.Setenv("PATH", path("bin")+":"+os.Getenv("PATH"))
+
+	var checks atomic.Int32
+	e := isolationEnv(t, wineClientIsolationManifest, map[string]string{"ECHO_NO_FIND": "1", "ECHO_CLIENT_STATUS_FILE": path("status"),
+		"ECHO_ISOLATION": strings.Replace(echoIsolation, "{", `{"wine":"plain",`, 1)}, nil, &checks)
+	runs := directRuns(t, e, "")
+	e.a.enterRun = func(pid int) []string { return []string{"env", "RUN=" + strconv.Itoa(pid)} }
+	setupEchoClient(t, e)
+	mustWrite(t, clientExe(t, e), []byte("#!/bin/sh\n'"+game.InstallDir+"/Game.exe' -c 'echo $$ > "+path("pid")+
+		"; trap \"echo y > "+path("saved")+"; exit 0\" TERM; while :; do sleep 0.05; done' &\nwait $!\nprintf idle > "+path("status")+"\nexec sleep 300\n"), 0o755)
+
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	run := <-runs
+	waitSessionState(t, e, game.ID, "starting")
+	setStatus("running")
+	waitSessionState(t, e, game.ID, "running")
+	if err := e.a.StopGame(game.ID); err != nil {
+		t.Fatalf("StopGame: %v", err)
+	}
+	if ev := waitSessionState(t, e, game.ID, "stopping"); ev.Code != "session.clientFinishing" {
+		t.Errorf("stopping = %+v, want it to say the client finishes", ev)
+	}
+	waitSessionState(t, e, game.ID, "stopped")
+	if _, err := os.Stat(path("saved")); err != nil {
+		t.Errorf("the game was killed before it saved: %v", err)
+	}
+	want := fmt.Sprintf("%d %s /IM Game.exe\n", run.Process.Pid, clientPrefix(t, e))
+	if asked, _ := os.ReadFile(path("asked")); string(asked) != want {
+		t.Errorf("taskkill ran as %q, want %q", asked, want)
+	}
+	if syscall.Kill(run.Process.Pid, 0) != nil {
+		t.Fatal("Stop ended the client with its game")
+	}
+}
+
+// A game its folder can't tell from the client, or one under no plain Wine, is
+// stopped with its run.
+func TestIsolatedGameStoppedWithItsRun(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "client", "client.exe")
+	mustDir(t, filepath.Dir(exe))
+	mustDir(t, filepath.Join(dir, "client", "games"))
+	mustWrite(t, exe, nil, 0o755)
+	stops := func(installDir string, plain bool, args ...string) bool {
+		cl := &stores.ClientLaunch{Wine: &stores.WineClientLaunch{Exe: exe, Isolation: &stores.Isolation{PlainWine: plain}}}
+		return (&App{}).clientGameStop(types.Game{InstallDir: installDir}, cl, exec.Command("wine", args...), nil) != nil
+	}
+	games := filepath.Join(dir, "client", "games")
+	if !stops(games, true, exe) {
+		t.Error("a game in a folder of its own is stopped with its run")
+	}
+	for name, got := range map[string]bool{
+		"no folder":          stops("", true, exe),
+		"a missing folder":   stops(filepath.Join(dir, "gone"), true, exe),
+		"the client's":       stops(filepath.Join(dir, "client"), true, exe),
+		"not plain Wine":     stops(games, false, exe),
+		"an unknown command": stops(games, true, "other.exe"),
+	} {
+		if got {
+			t.Errorf("%s: the stop closes the game alone", name)
+		}
 	}
 }
 

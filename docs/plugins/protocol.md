@@ -573,10 +573,17 @@ prefix from setup.
 what stopping signals. An [isolated client](#isolated-clients-126) with a
 `bridge` may leave `find` out (protocol 1.26): it hears its game over the
 bridge, so the game counts as running while the client run lasts and
-`game.clientStatus` answers `running`, at the run's pid; Stop ends the whole
-run (its namespace takes the game down), a Stop before the game started ends
-the run too, and a run that exits before the game started fails the launch at
-once, with the last `idle` status `label` as the reason. A client that self-updates, logs in, or compiles
+`game.clientStatus` answers `running`, at the run's pid. With
+`isolation.wine: "plain"`, Stop closes the game and leaves the client up:
+Platypus asks the windows of the programs that run from the game's
+`installPath` to close (Wine's `taskkill`, inside the run), kills the ones
+still there after a few seconds, and leaves the plugin to report the end and
+to quit the client, as after any game. Without a process of the game's, or
+when `game.clientStatus` still says `running` 30 seconds later, Stop ends the
+whole run (its namespace takes the game down), and so does a forced stop. A
+Stop before the game started ends the run too, and a run that exits before
+the game started fails the launch at once, with the last `idle` status
+`label` as the reason. A client that self-updates, logs in, or compiles
 shaders on first run should report `game.clientStatus` (1.18) while it works,
 or the start timeout fails the launch.
 
