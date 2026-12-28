@@ -1175,7 +1175,7 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 	if status.State != "launching" {
 		t.Fatalf("clientStatus = %+v, want launching with nothing running", status)
 	}
-	wantLabel("Lancement de 635 dans Ubisoft Connect")
+	wantLabel("Lancement de Game dans Ubisoft Connect")
 	// A client process in this prefix without the game: waiting for the
 	// user in the client. (bash's exec -a sets argv[0], which the /proc
 	// scan reads; dash's exec has no -a. WINEPREFIX scopes the match to

@@ -470,7 +470,7 @@ func (r *s1Run) observe(ev s1Event) {
 		}
 		if g == r.launch {
 			r.started = true
-			setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), g))
+			setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), gameTitle(r.prefix, g)))
 		}
 	case "MessagePlaySessionStarted":
 		if g != "" {

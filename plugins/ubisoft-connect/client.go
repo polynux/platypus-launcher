@@ -275,7 +275,7 @@ func clientStatus(p params) (any, error) {
 		return status{"idle", tr("status_not_set_up")}, nil
 	}
 	waitingClient := status{"updating", tr("status_waiting")}
-	launching := status{"launching", fmt.Sprintf(tr("status_launching"), app)}
+	launching := status{"launching", fmt.Sprintf(tr("status_launching"), gameTitle(prefix, app))}
 	exe := gameExeName(prefix, app)
 	if exe == "" {
 		forgetClientSeen(prefix, app)

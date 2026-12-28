@@ -725,6 +725,9 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 	// the game still counts as running until the client says it ended.
 	fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
 	waitFor(t, "clientStatus launching", 10*time.Second, func() bool { return status() == "launching" })
+	if _, label := launchStatus(t, sess); label != "Starting Game in Ubisoft Connect" {
+		t.Errorf("launching label = %q, want the game's title, not its number", label)
+	}
 	fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
 	waitFor(t, "clientStatus running", 10*time.Second, func() bool { return status() == "running" })
 	time.Sleep(500 * time.Millisecond)

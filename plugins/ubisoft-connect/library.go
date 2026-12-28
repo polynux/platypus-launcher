@@ -1005,6 +1005,16 @@ func knownLibrary(prefix string) library {
 	return keptGames(prefix)
 }
 
+// gameTitle is app's title in the library, the one library.list gives.
+func gameTitle(prefix, app string) string {
+	for _, g := range knownLibrary(prefix).games {
+		if g.ID == app {
+			return g.Title
+		}
+	}
+	return "Ubisoft " + app
+}
+
 // libraryList answers the owned games from the client's caches (issue
 // #192), else from the library the client's backend answered in the last
 // stage-1 run, with when that was (protocol 1.27: the core has an old one
