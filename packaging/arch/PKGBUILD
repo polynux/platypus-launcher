@@ -1,0 +1,49 @@
+# Maintainer: polynux
+# The release tar.gz, repackaged (docs/packaging.md says why -bin). Change the
+# version with `bun run set-version`; `bun run package:arch` updates the
+# checksums and .SRCINFO, and checks the result.
+pkgname=platypus-launcher-bin
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Game launcher with store plugins'
+arch=('x86_64')
+url='https://github.com/polynux/platypus-launcher'
+# Platypus, then the Electron and Chromium it carries.
+license=('Apache-2.0' 'MIT' 'BSD-3-Clause')
+depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'expat' 'glib2' 'glibc' 'gtk3' 'hicolor-icon-theme'
+         'libcups' 'libgcc' 'libx11' 'libxcb' 'libxcomposite' 'libxdamage' 'libxext' 'libxfixes'
+         'libxkbcommon' 'libxrandr' 'mesa' 'nspr' 'nss' 'pango' 'systemd-libs' 'xdg-utils')
+optdepends=('gamemode: per-game GameMode option'
+            'gamescope: per-game gamescope option'
+            'mangohud: per-game overlay option'
+            'passt: hidden runs of a store client, such as Ubisoft Connect'
+            'python: store plugins written in Python (Epic, GOG, Amazon, Steam without its client)'
+            'steam: launch Steam games through the Steam client'
+            'umu-launcher: run Windows games with Proton outside Steam'
+            'wine: run Windows games with the system Wine'
+            'winetricks: apply Windows components to a game')
+provides=("platypus-launcher=$pkgver")
+# The AUR's platypus is another program that installs /usr/bin/platypus too.
+conflicts=('platypus-launcher' 'platypus')
+options=('!strip' '!debug')
+_dir="Platypus-$pkgver-x64"
+source=("$url/releases/download/v$pkgver/$_dir.tar.gz"
+        'io.github.polynux.platypus.desktop')
+sha256sums=('89dbee90c26ed1ab73625796dee22d728194c8a2b82f8a869a567a51ae20397a'
+            'b7047be3d0780577111928f83d415390618553596608405a640841dc1ab9f220')
+
+package() {
+  # Not /opt: namcap refuses ELF files there.
+  install -d "$pkgdir/usr/lib" "$pkgdir/usr/bin"
+  cp -r "$_dir" "$pkgdir/usr/lib/platypus"
+  cd "$pkgdir/usr/lib/platypus"
+  chmod -R u=rwX,go=rX .
+  # Chromium's own sandbox helper, for kernels without unprivileged user namespaces.
+  chmod 4755 chrome-sandbox
+  ln -s /usr/lib/platypus/platypus "$pkgdir/usr/bin/platypus"
+
+  install -Dm644 "$srcdir/io.github.polynux.platypus.desktop" -t "$pkgdir/usr/share/applications"
+  install -Dm644 resources/platypus.png -t "$pkgdir/usr/share/icons/hicolor/512x512/apps"
+  install -Dm644 LICENSE LICENSE.electron.txt LICENSES.chromium.html -t "$pkgdir/usr/share/licenses/$pkgname"
+  rm LICENSE LICENSE.electron.txt LICENSES.chromium.html resources/platypus.png
+}

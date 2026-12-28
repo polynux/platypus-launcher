@@ -30,7 +30,10 @@
     "test:all": "PLATYPUS_TEST_SLOW=1 PLATYPUS_TEST_NETWORK=1 go test ./... && PLATYPUS_TEST_SLOW=1 PLATYPUS_TEST_NETWORK=1 bun run test",
     "gen-ts": "go run ./cmd/gen-ts",
     "package": "node apps/desktop/scripts/package.mjs",
-    "package:smoke": "node apps/desktop/scripts/smoke.mjs"
+    "package:smoke": "node apps/desktop/scripts/smoke.mjs",
+    "package:arch": "bash packaging/arch/build.sh",
+    "package:check": "bun run package && bun run package:smoke && bun run package:arch",
+    "set-version": "node apps/desktop/scripts/set-version.mjs"
   },
   "trustedDependencies": [
     "electron"
