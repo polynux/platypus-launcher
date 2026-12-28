@@ -4,6 +4,7 @@ package session
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -399,17 +400,21 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 // (the namespace's), a client, and the game, started by the root like Wine's
 // orphans are by the namespace's init. The programs are copies of the shell
 // named like Windows ones, so they show in /proc as Wine's do. The client says
-// the game ended (find's status) once it is gone, unless deaf, then syncs. The
+// the game ended (find's status) that long after it is gone, or never, then syncs. The
 // root takes everything down with it on SIGTERM, like the namespace. A
 // game that saves does it on SIGTERM, which stands in for WM_CLOSE here.
 type clientGameRun struct {
 	root, client, game int
+	launcher           int    // the game's other program
 	games              string // the game's folder
 	saved, synced      string // files the game and the client write
 	find               func() int
 }
 
-func startClientGameRun(t *testing.T, gameScript string, deaf bool) clientGameRun {
+// never is a client that doesn't report its game's end.
+const never = -1
+
+func startClientGameRun(t *testing.T, gameScript string, reports time.Duration) clientGameRun {
 	t.Helper()
 	sh, err := filepath.EvalSymlinks("/bin/sh")
 	if err != nil {
@@ -439,13 +444,13 @@ func startClientGameRun(t *testing.T, gameScript string, deaf bool) clientGameRu
 	}
 	ended := filepath.Join(dir, "ended")
 	wait := "while :; do sleep 0.05; done"
-	watch := "while kill -0 $(cat " + dir + "/game.pid) 2>/dev/null; do sleep 0.05; done; echo y > " + ended + "; sleep 0.3; echo y > " + r.synced + "; "
-	if deaf {
+	watch := "while kill -0 $(cat " + dir + "/game.pid) 2>/dev/null; do sleep 0.05; done; sleep " + fmt.Sprint(reports.Seconds()) + "; echo y > " + ended + "; sleep 0.3; echo y > " + r.synced + "; "
+	if reports == never {
 		watch = ""
 	}
 	script := filepath.Join(dir, "run.sh")
 	body := "'" + program + "' -c \"echo \\$\\$ > " + dir + "/game.pid; " + strings.ReplaceAll(gameScript, "$SAVED", r.saved) + "; " + wait + "\" &\n" +
-		"'" + theirName + "' -c 'trap \"exit 0\" TERM; " + wait + "' &\n" +
+		"'" + theirName + "' -c 'echo $$ > " + dir + "/launcher.pid; trap \"exit 0\" TERM; " + wait + "' &\n" +
 		"'" + helper + "' -c '" + wait + "' &\n" +
 		"while [ ! -s " + dir + "/game.pid ]; do sleep 0.01; done\n" +
 		"'" + upc + "' -c 'echo $$ > " + dir + "/client.pid; " + watch + wait + "' &\n" +
@@ -462,6 +467,7 @@ func startClientGameRun(t *testing.T, gameScript string, deaf bool) clientGameRu
 	go func() { _ = cmd.Wait() }()
 	t.Cleanup(func() { _ = syscall.Kill(-r.root, syscall.SIGKILL) })
 	r.game, r.client = readPid(t, filepath.Join(dir, "game.pid")), readPid(t, filepath.Join(dir, "client.pid"))
+	r.launcher = readPid(t, filepath.Join(dir, "launcher.pid"))
 	r.find = func() int {
 		if _, err := os.Stat(ended); err == nil || !alive(r.root) {
 			return 0
@@ -472,8 +478,9 @@ func startClientGameRun(t *testing.T, gameScript string, deaf bool) clientGameRu
 }
 
 // stopClientGameRun plays, then stops, the run's game, and returns the
-// "stopping" event and the names each close asked for.
-func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Duration) (stopping types.SessionEvent, asked [][]string) {
+// "stopping" event, the names each close asked for, and how long the session
+// took to end.
+func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Duration) (stopping types.SessionEvent, asked [][]string, took time.Duration) {
 	t.Helper()
 	rec := newRecorder()
 	tr := NewTracker(rec.emit)
@@ -487,6 +494,7 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 		t.Fatal("WatchClient refused")
 	}
 	rec.waitState(t, "running", 5*time.Second)
+	began := time.Now()
 	if err := tr.Stop("cg", false); err != nil {
 		t.Fatal(err)
 	}
@@ -494,18 +502,19 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 	if ev := rec.waitState(t, "stopped", 15*time.Second); ev.Message != stoppedByUserMsg {
 		t.Fatalf("stopped = %+v, want stopped by the user", ev)
 	}
+	took = time.Since(began)
 	for len(closes) > 0 {
 		asked = append(asked, <-closes)
 	}
-	return stopping, asked
+	return stopping, asked, took
 }
 
 // Stopping the game of a client run closes the game, which saves, and leaves
 // the client up to sync (#195). The client is asked nothing, not even by a
 // program name the game shares with it.
 func TestStopClosesTheGameNotItsClientRun(t *testing.T) {
-	r := startClientGameRun(t, "trap 'echo y > $SAVED; exit 0' TERM", false)
-	stopping, asked := stopClientGameRun(t, r, 5*time.Second, 10*time.Second)
+	r := startClientGameRun(t, "trap 'echo y > $SAVED; exit 0' TERM", 0)
+	stopping, asked, _ := stopClientGameRun(t, r, 5*time.Second, 10*time.Second)
 	if stopping.Code != "session.clientFinishing" || stopping.Params["client"] != "Ubisoft Connect" {
 		t.Errorf("stopping = %+v, want it to say the client finishes", stopping)
 	}
@@ -529,7 +538,7 @@ func TestStopClosesTheGameNotItsClientRun(t *testing.T) {
 
 // A game that ignores the request is killed after the grace period, alone.
 func TestStopKillsOnlyTheGameThatStays(t *testing.T) {
-	r := startClientGameRun(t, "trap '' TERM", false)
+	r := startClientGameRun(t, "trap '' TERM", 0)
 	stopClientGameRun(t, r, 300*time.Millisecond, 10*time.Second)
 	waitDead(t, r.game, 2*time.Second)
 	if !alive(r.client) || !alive(r.root) {
@@ -537,19 +546,47 @@ func TestStopKillsOnlyTheGameThatStays(t *testing.T) {
 	}
 }
 
-// A client that doesn't report its game's end is ended with its run, and so is
-// a run where no process is the game's: nothing else would stop the game.
+// A game the user quit before pressing Stop has no process left, and its
+// client is about to say so: the stop waits for that and touches nothing.
+func TestStopWaitsForTheEndOfAGameAlreadyGone(t *testing.T) {
+	r := startClientGameRun(t, ":", time.Second)
+	for _, pid := range []int{r.game, r.launcher} {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		waitDead(t, pid, 2*time.Second)
+	}
+	stopping, asked, _ := stopClientGameRun(t, r, 300*time.Millisecond, time.Hour)
+	if len(asked) != 0 || stopping.Code != "" {
+		t.Errorf("stopping = %+v, asked %v to close; want nothing to close", stopping, asked)
+	}
+	if !alive(r.client) || !alive(r.root) {
+		t.Fatal("the stop ended the client that was syncing the saves")
+	}
+}
+
+// A client that doesn't report its game's end is ended with its run once it had
+// the time to, and so is a run where no process is the game's: nothing else
+// would stop the game.
 func TestStopEndsTheRunOfADeafClient(t *testing.T) {
-	r := startClientGameRun(t, "trap '' TERM", true)
-	stopClientGameRun(t, r, 300*time.Millisecond, 500*time.Millisecond)
+	r := startClientGameRun(t, "trap '' TERM", never)
+	// Longer than the tracker takes to see the run gone.
+	stopping, asked, took := stopClientGameRun(t, r, 300*time.Millisecond, 3*time.Second)
+	if len(asked) != 1 || !slices.Equal(asked[0], []string{"Game.exe"}) || stopping.Code != "session.clientFinishing" {
+		t.Errorf("stopping = %+v, asked %v to close; want Game.exe, once", stopping, asked)
+	}
+	if took < 3300*time.Millisecond {
+		t.Errorf("the run was ended %v after the stop, before the client had its time to report", took)
+	}
 	waitDead(t, r.client, 2*time.Second)
 	waitDead(t, r.root, 2*time.Second)
 
-	r = startClientGameRun(t, "trap '' TERM", true)
+	r = startClientGameRun(t, "trap '' TERM", never)
 	r.games = t.TempDir()
-	stopping, asked := stopClientGameRun(t, r, 300*time.Millisecond, time.Hour)
+	stopping, asked, took = stopClientGameRun(t, r, 300*time.Millisecond, time.Hour)
 	if len(asked) != 0 || stopping.Code != "" {
 		t.Errorf("stopping = %+v, asked %v to close; want a plain stop of the run", stopping, asked)
+	}
+	if took < noGameWait {
+		t.Errorf("the run was ended %v after the stop, want %v for the client to report", took, noGameWait)
 	}
 	waitDead(t, r.game, 2*time.Second)
 	waitDead(t, r.client, 2*time.Second)

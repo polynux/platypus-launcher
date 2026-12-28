@@ -578,9 +578,10 @@ bridge, so the game counts as running while the client run lasts and
 Platypus asks the windows of the programs that run from the game's
 `installPath` to close (Wine's `taskkill`, inside the run), kills the ones
 still there after a few seconds, and leaves the plugin to report the end and
-to quit the client, as after any game. Without a process of the game's, or
-when `game.clientStatus` still says `running` 30 seconds later, Stop ends the
-whole run (its namespace takes the game down), and so does a forced stop. A
+to quit the client, as after any game. When `game.clientStatus` still says
+`running` 30 seconds after that, or 4 seconds after a Stop that finds no
+process of the game's, Stop ends the whole run (its namespace takes the game
+down), and so does a forced stop. A
 Stop before the game started ends the run too, and a run that exits before
 the game started fails the launch at once, with the last `idle` status
 `label` as the reason. A client that self-updates, logs in, or compiles

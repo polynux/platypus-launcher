@@ -25,6 +25,10 @@ const (
 	// or killed it, before the whole client run is ended.
 	clientEndWait = 30 * time.Second
 
+	// How long a stop that finds no process of the game's waits for the client
+	// to report its end, before the whole client run is ended: two polls.
+	noGameWait = 2 * pollEvery
+
 	// Shown as the reason of a "stopped" event when the user asked for it.
 	stoppedByUserMsg = "Stopped by user"
 
@@ -72,7 +76,8 @@ type clientGame struct {
 // its install folder with symlinks resolved. closeWindows asks the windows of
 // these programs (file names) to close, so the game can save; what still runs
 // after the grace period is killed. The run is ended as without this option
-// when no process is the game's, or when the client doesn't report the end.
+// when the client doesn't report the end: within noGameWait when no process is
+// the game's, else within clientEndWait.
 func WithClientGame(dir, client string, closeWindows func(programs []string)) StartOption {
 	return func(e *entry) { e.clientGame = &clientGame{dir, client, closeWindows} }
 }
@@ -218,29 +223,31 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 	if game == nil {
 		return false
 	}
-	pids, programs := gameProcesses(run, game.dir)
-	if len(pids) == 0 {
-		return false
-	}
-	if len(programs) > 0 {
-		game.close(programs)
-	}
-	kill := time.Now().Add(t.grace)
-	giveUp := kill.Add(t.clientEnd)
+	var kill time.Time // set once the game was asked to close
+	// No process may only mean that the game just ended: its client reports
+	// that seconds later, and may be syncing the saves already.
+	giveUp := time.Now().Add(noGameWait)
 	for time.Now().Before(giveUp) {
+		pids, programs := gameProcesses(run, game.dir)
+		switch {
+		case len(pids) == 0:
+		case kill.IsZero():
+			if len(programs) > 0 {
+				game.close(programs)
+			}
+			kill = time.Now().Add(t.grace)
+			giveUp = kill.Add(t.clientEnd)
+		case time.Now().After(kill):
+			for _, pid := range pids {
+				if p, err := os.FindProcess(pid); err == nil {
+					_ = p.Kill()
+				}
+			}
+		}
 		select {
 		case <-e.done:
 			return true
 		case <-time.After(200 * time.Millisecond):
-		}
-		if time.Now().Before(kill) {
-			continue
-		}
-		pids, _ := gameProcesses(run, game.dir)
-		for _, pid := range pids {
-			if p, err := os.FindProcess(pid); err == nil {
-				_ = p.Kill()
-			}
 		}
 	}
 	return false
