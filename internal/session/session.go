@@ -65,6 +65,7 @@ type Tracker struct {
 	pollEvery     time.Duration
 	idleGrace     time.Duration
 	signinCeiling time.Duration
+	clientEnd     time.Duration // see clientEndWait
 }
 
 // entry is one tracked launch. cmd is the direct-launch process (nil for
@@ -100,12 +101,15 @@ type entry struct {
 	runExited <-chan struct{}
 	runStop   func(force bool)
 	runGiveUp func()
+	// clientGame tells the game of such a run from its client; nil when
+	// stopping it ends the run (WithClientGame).
+	clientGame *ClientGame
 }
 
 func NewTracker(emit Emit) *Tracker {
 	return &Tracker{emit: emit, grace: defaultGrace, active: map[string]*entry{}, crashed: map[string]string{},
 		clientCrashed: map[string]time.Time{}, clientQuick: clientQuickExit,
-		pollEvery: pollEvery, idleGrace: clientIdleGrace, signinCeiling: signinCeiling}
+		pollEvery: pollEvery, idleGrace: clientIdleGrace, signinCeiling: signinCeiling, clientEnd: clientEndWait}
 }
 
 // CrashLog returns the log file of gameID's last direct launch when that run
@@ -444,7 +448,13 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			if note := t.takeNote(e); note.Message != "" {
 				t.emit(noticeEvent(gameID, "running", pid, note))
 			}
-			time.Sleep(pollEvery)
+			// The stop of a client run's game gives up soon after: its end,
+			// once reported, must not wait for the usual look.
+			if e.clientGame != nil && t.userStopped(e) {
+				time.Sleep(stopPoll)
+			} else {
+				time.Sleep(pollEvery)
+			}
 		}
 		stoppedByUser := t.userStopped(e)
 		t.mu.Lock()

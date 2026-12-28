@@ -242,6 +242,20 @@ func TestInstallLocationsListDefaultLibrariesAndRecents(t *testing.T) {
 	}
 }
 
+// A store whose client picks the install folder has no place to choose: the
+// folder would be ignored (#195).
+func TestInstallLocationsOfAStoreWhoseClientPicks(t *testing.T) {
+	t.Setenv("ECHO_FEATURES", `{"install":{"clientOwnsLocation":true}}`)
+	e := installEnv(t, allVersions, echoCaps)
+	if _, err := e.a.plugins.Initialize(t.Context(), "echo"); err != nil {
+		t.Fatal(err)
+	}
+	locs, err := e.a.GetInstallLocations(e.game)
+	if want := []types.InstallLocation{{Kind: "client", FreeBytes: -1}}; err != nil || !slices.Equal(locs, want) {
+		t.Fatalf("locations = %+v, %v; want %+v", locs, err, want)
+	}
+}
+
 func TestGameFoldersAreChecked(t *testing.T) {
 	t.Parallel()
 	e := struct{ a *App }{bareInstallApp(t)}

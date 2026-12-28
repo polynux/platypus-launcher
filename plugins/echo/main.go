@@ -923,7 +923,7 @@ func library() (any, error) {
 			"id": id, "title": g.title, "installed": installed, "installable": g.external == "" && !g.client && !g.wine && g.lentBy == "",
 			"version": "1.0", "note": g.note, "native": g.native,
 		}
-		if g.wine {
+		if g.client || g.wine {
 			e["clientLaunch"] = true
 		}
 		// Offline-launch fixtures (protocol 1.15, issue #44).

@@ -112,19 +112,25 @@ const game = (o: Partial<Game> = {}): Game =>
 
 describe('mixed themes: dialogs follow their flow (issue #168)', () => {
   it('install dialog follows the game structure, not the shell', async () => {
+    api.getInstallLocations.mockResolvedValue([
+      { folder: '/games/echo', kind: 'default', free_bytes: 100_000_000_000, exists: true },
+      { folder: '/mnt/ssd/echo', kind: 'recent', free_bytes: 100_000_000_000, exists: true },
+    ]);
     theme.shell = 'sidebar';
     theme.structure = 'tabs';
     render(<InstallDialog game={game()} plugin={plugin()} onClose={noop} onChanged={noop} onNotify={noop} />);
-    // Tabs review the size and the place: the foot names the folder.
-    expect(await screen.findByRole('button', { name: 'Install to Choose folder…' })).toBeInTheDocument();
+    // Tabs review the size and the place: the foot names the chosen folder.
+    fireEvent.click(await screen.findByRole('radio', { name: /Recent/ }));
+    expect(screen.getByRole('button', { name: 'Install to echo' })).toBeInTheDocument();
     cleanup();
 
     theme.shell = 'sourcebar';
     theme.structure = 'sections';
     render(<InstallDialog game={game()} plugin={plugin()} onClose={noop} onChanged={noop} onNotify={noop} />);
     // Sections install at once: the plain Install action, no folder naming.
-    expect(await screen.findByRole('button', { name: /^Install$/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Install to Choose folder…' })).toBeNull();
+    fireEvent.click(await screen.findByRole('radio', { name: /Recent/ }));
+    expect(screen.getByRole('button', { name: /^Install$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install to echo' })).toBeNull();
   });
 
   it('the location rows follow the game structure too', async () => {

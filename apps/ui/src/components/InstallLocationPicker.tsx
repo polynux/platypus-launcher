@@ -16,6 +16,8 @@ type Row = Omit<InstallLocation, 'kind'> & { kind: InstallLocation['kind'] | 'pi
 
 export interface InstallLocationPickerProps {
   game: Game;
+  /** The store plugin's name, for a client that picks the folder itself. */
+  store: string;
   /** Bytes the install needs (null when unknown): places it doesn't fit in say so. */
   needBytes: number | null;
   /** The chosen install folder; '' is the store's own. */
@@ -26,9 +28,10 @@ export interface InstallLocationPickerProps {
 }
 
 /** Where a game installs: the store's own folder, the user's game folders, folders
- *  they installed into before, and "Choose folder…". A folder picked by hand is
+ *  they installed into before, and "Choose folder…". A store whose client picks
+ *  the folder gets no choice, only a line that says so. A folder picked by hand is
  *  checked by core before it can be chosen; a refusal is shown and nothing changes. */
-export function InstallLocationPicker({ game, needBytes, value, onChange, disabled }: InstallLocationPickerProps) {
+export function InstallLocationPicker({ game, store, needBytes, value, onChange, disabled }: InstallLocationPickerProps) {
   const { t } = useTranslation('gameOps');
   // Where a game installs (issue #168): the picker's rows follow the game
   // structure with the dialogs that host it, not the shell.
@@ -79,6 +82,10 @@ export function InstallLocationPicker({ game, needBytes, value, onChange, disabl
       setBusy(false);
     }
   };
+
+  if (rows?.some((r) => r.kind === 'client')) {
+    return <p className="flex items-center gap-1.5 pb-4 text-[12.5px] text-text-muted"><Folder className="size-3.5 flex-none" aria-hidden />{t('gameOps:location.client', { store })}</p>;
+  }
 
   return (
     <section>

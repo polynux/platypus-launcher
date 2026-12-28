@@ -151,6 +151,16 @@ describe('/22 game strip states (issue #137)', () => {
     expect(screen.queryByRole('button', { name: /^Play/ })).toBeNull();
   });
 
+  it('not installed: offers another folder, unless the store client picks it', async () => {
+    const { unmount } = page(game({ is_installed: false }));
+    expect(await screen.findByRole('button', { name: 'Change folder' })).toBeInTheDocument();
+    unmount();
+    const offers = [{ name: 'install', on: true, known: true, orchestrated: true, features: { clientOwnsLocation: true } }];
+    page(game({ is_installed: false }), { plugin: { ...plugin(), offers } });
+    expect(await screen.findByRole('button', { name: /Install/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change folder' })).toBeNull();
+  });
+
   it('running session: Stop with live elapsed, no Play', async () => {
     page(game(), { session: { game_id: 'x', state: 'running' }, sessionStartedAt: Date.now() - 65000 });
     expect(await screen.findByRole('button', { name: /Stop/ })).toBeInTheDocument();

@@ -725,6 +725,9 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 	// the game still counts as running until the client says it ended.
 	fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 635})
 	waitFor(t, "clientStatus launching", 10*time.Second, func() bool { return status() == "launching" })
+	if _, label := launchStatus(t, sess); label != "Starting Game in Ubisoft Connect" {
+		t.Errorf("launching label = %q, want the game's title, not its number", label)
+	}
 	fc.event("r1", "MessagePlaySessionStarted", map[string]any{"myGameId": 635})
 	waitFor(t, "clientStatus running", 10*time.Second, func() bool { return status() == "running" })
 	time.Sleep(500 * time.Millisecond)
@@ -1444,8 +1447,8 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
 		t.Fatalf("kept library = %s (%v), want:\n%s", got, err, want)
 	}
 	pop := filepath.Join(prefix, "drive_c", "Games", "PoP")
-	wantList := `[{"id":"635","title":"Assassin's Creed® III","installed":false,"installable":true},` +
-		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":true,"installable":true,"installPath":` + mustJSON(t, pop) + `}]`
+	wantList := `[{"id":"635","title":"Assassin's Creed® III","installed":false,"installable":true,"clientLaunch":true},` +
+		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":true,"installable":true,"clientLaunch":true,"installPath":` + mustJSON(t, pop) + `}]`
 	if got := listGames(t, sess); got != wantList {
 		t.Fatalf("library.list = %s\nwant %s", got, wantList)
 	}
@@ -1503,8 +1506,8 @@ func TestStage1KeptLibraryFollowsTheClient(t *testing.T) {
 	fc.event("r2", "MessageGameStateUpdated", map[string]any{"myGameId": 635, "myState": 3, "myInstallDir": `C:\Games\AC3`})
 	fc.event("r2", "MessageGameStateUpdated", map[string]any{"myGameId": 111, "myState": 1})
 	ac3 := filepath.Join(prefix, "drive_c", "Games", "AC3")
-	want := `[{"id":"635","title":"Assassin's Creed® III","installed":true,"installable":true,"installPath":` + mustJSON(t, ac3) + `},` +
-		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":false,"installable":true}]`
+	want := `[{"id":"635","title":"Assassin's Creed® III","installed":true,"installable":true,"clientLaunch":true,"installPath":` + mustJSON(t, ac3) + `},` +
+		`{"id":"111","title":"Prince of Persia: The Sands of Time™","installed":false,"installable":true,"clientLaunch":true}]`
 	waitFor(t, "the pushed install states", 10*time.Second, func() bool { return listGames(t, sess) == want })
 	fc.event("r2", "MessagePlayStart", map[string]any{"myGameId": 111})
 	fc.event("r2", "MessagePlayEnd", map[string]any{"myGameId": 111})
@@ -1522,8 +1525,8 @@ func mustJSON(t *testing.T, v any) string {
 	return string(data)
 }
 
-// "Arrêter" on a stage-1 launch: the core stops the isolated run, the game
-// with it. The run closing ends the launch: its status goes idle, and the
+// "Forcer l'arrêt" on a stage-1 launch: the core stops the isolated run, the
+// game with it. The run closing ends the launch: its status goes idle, and the
 // plugin sends the client nothing more (no shutdown, no second stop).
 func TestStage1StopEndsTheLaunch(t *testing.T) {
 	sess, fc, prefix := stage1Start(t, nil)

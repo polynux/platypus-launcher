@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -99,6 +101,69 @@ func descendants(root int) []int {
 		for _, c := range children[p] {
 			out = append(out, c)
 			queue = append(queue, c)
+		}
+	}
+	return out
+}
+
+// gameProcesses finds the game in a client run: the processes below run whose
+// Windows programs are all in its folder, and those programs' file names.
+// Parent links can't tell the game from the client: Wine gives every process
+// it starts to the namespace's init. A file name that a running program of the
+// client's or of Wine's has too is left out, so that closing by name never
+// reaches them.
+func gameProcesses(run int, game *ClientGame) (pids []int, programs []string) {
+	var theirs []string
+	for _, pid := range descendants(run) {
+		var names []string
+		outside := false
+		for _, exe := range windowsPrograms(pid) {
+			if strings.HasPrefix(exe, game.Dir+"/") {
+				names = append(names, filepath.Base(exe))
+				continue
+			}
+			outside = true
+			if clientOrWine(exe, game.ClientDir) {
+				theirs = append(theirs, filepath.Base(exe))
+			}
+		}
+		if len(names) > 0 && !outside {
+			pids = append(pids, pid)
+			programs = append(programs, names...)
+		}
+	}
+	slices.Sort(programs)
+	programs = slices.DeleteFunc(slices.Compact(programs), func(name string) bool {
+		return slices.ContainsFunc(theirs, func(their string) bool { return strings.EqualFold(their, name) })
+	})
+	return pids, programs
+}
+
+// clientOrWine says whether a program outside the game's folder is the
+// client's, or one of Wine's own: in its build (…/x86_64-windows) or in the
+// prefix's Windows folder. Any other may be a helper of the game's.
+func clientOrWine(exe, clientDir string) bool {
+	return strings.HasPrefix(exe, clientDir+"/") || strings.HasSuffix(filepath.Dir(exe), "-windows") ||
+		strings.Contains(strings.ToLower(exe), "/drive_c/windows/")
+}
+
+// windowsPrograms lists the .exe files pid has in memory: Wine maps the
+// program a process runs from its file.
+func windowsPrograms(pid int) []string {
+	maps, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "maps"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for line := range strings.Lines(string(maps)) {
+		// address perms offset dev inode path; only the path holds a slash.
+		i := strings.IndexByte(line, '/')
+		if i < 0 {
+			continue
+		}
+		path := strings.TrimSuffix(strings.TrimSuffix(line[i:], "\n"), " (deleted)")
+		if strings.EqualFold(filepath.Ext(path), ".exe") && !slices.Contains(out, path) {
+			out = append(out, path)
 		}
 	}
 	return out

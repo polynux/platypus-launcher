@@ -184,6 +184,7 @@ export function InstallOptionsDialog({ game, plugin, mode, onClose, onChanged, o
         <div className="mt-6">
           <InstallLocationPicker
             game={game}
+            store={plugin.name}
             needBytes={total}
             value={folder}
             onChange={(f, fr) => { setFolder(f); setFolderFree(fr); }}

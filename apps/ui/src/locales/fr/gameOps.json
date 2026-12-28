@@ -170,6 +170,7 @@
     "heading": "installer vers",
     "loading": "recherche des dossiers…",
     "group": "Emplacement d'installation",
+    "client": "{{store}} choisit lui-même le dossier d'installation.",
     "kinds": {
       "default": "Par défaut",
       "library": "Dossier de jeu",

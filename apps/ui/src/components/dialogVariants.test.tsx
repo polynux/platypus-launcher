@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Game, StorePlugin } from '../types';
 import type * as ThemeModule from '../lib/theme';
 import { InstallDialog } from './InstallDialog';
@@ -20,12 +20,15 @@ vi.mock('../lib/theme', async (importOriginal) => ({
 vi.mock('../effect/runtime', () => ({ LauncherApi: {} }));
 // The install dialog's own data calls are not under test: only its chrome is.
 vi.mock('../lib/installSize', () => ({ useInstallSize: () => ({ state: 'unknown' }) }));
-vi.mock('./InstallLocationPicker', () => ({ InstallLocationPicker: () => null }));
+vi.mock('./InstallLocationPicker', () => ({
+  InstallLocationPicker: ({ onChange }: { onChange: (folder: string, free: number) => void }) => <button type="button" onClick={() => onChange('/mnt/ssd/echo', 1)}>pick</button>,
+}));
 
 afterEach(() => {
   cleanup();
   state.variants['dialog.presentation'] = 'dialog';
   state.variants['dialog.size'] = 'auto';
+  delete state.variants['game.structure'];
 });
 
 const game = { id: 'g1', title: 'Echo', install_dir: '/games/echo' } as Game;
@@ -43,6 +46,16 @@ describe('dialogs follow the dialog variants (issue #114)', () => {
     state.variants['dialog.presentation'] = 'sheet';
     render(<InstallDialog game={game} plugin={{ name: 'Echo', capabilities: [] } as unknown as StorePlugin} onClose={() => {}} onChanged={() => {}} onNotify={() => {}} />);
     expect(screen.getByRole('dialog', { name: /Install Echo/i }).className).toContain('w-[min(42rem,92vw)]');
+  });
+
+  // The tabs layout names the folder on the button, once there is one to name:
+  // '' is the store's own folder, not "Choose folder…" (#195).
+  it('names only a chosen folder on the install button', () => {
+    state.variants['game.structure'] = 'tabs';
+    render(<InstallDialog game={game} plugin={{ name: 'Echo', capabilities: [] } as unknown as StorePlugin} onClose={() => {}} onChanged={() => {}} onNotify={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Install' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'pick' }));
+    expect(screen.getByRole('button', { name: 'Install to echo' })).toBeTruthy();
   });
 
   it('keeps each dialog built-in size under dialog.size = auto', () => {

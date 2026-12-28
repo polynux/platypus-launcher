@@ -428,7 +428,9 @@ export function AppContent() {
       return Promise.all([
         libraryCall,
         settle(LauncherApi.getProtonVersions()),
-        settle(LauncherApi.listPlugins()),
+        // After the library: listing it starts the plugins, and only a started
+        // one says what it offers.
+        libraryCall.then(() => settle(LauncherApi.listPlugins())),
         // A missing session snapshot (old backend) shouldn't block the library either.
         settle(LauncherApi.getSessions()),
       ])
@@ -819,8 +821,12 @@ export function AppContent() {
     read();
   }, []);
 
-  // A plugin's playtime report changed a library value (protocol 1.7).
-  useEffect(() => onPlaytime(() => refreshLibraryQuietly(mergePlaytime)), [refreshLibraryQuietly]);
+  // A session ended: its game comes with the event, for no store to be listed
+  // again. Or a plugin's playtime report changed library values (protocol 1.7).
+  useEffect(() => onPlaytime((game) => {
+    if (game) setGames((prev) => mergePlaytime(prev, [game]));
+    else refreshLibraryQuietly(mergePlaytime);
+  }), [refreshLibraryQuietly]);
 
   // A save conflict appeared or was settled after the last scan (issue #144):
   // any event carrying a conflict status flags the game — a launch prompt,

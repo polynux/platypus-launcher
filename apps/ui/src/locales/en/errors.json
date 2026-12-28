@@ -419,7 +419,8 @@
     "clientDownloading": "{{client}} is downloading",
     "clientValidating": "{{client}} is checking the game's files",
     "clientLaunching": "{{client}} is starting the game",
-    "clientSignin": "{{client}} is waiting for you"
+    "clientSignin": "{{client}} is waiting for you",
+    "clientFinishing": "The game is closing, then {{client}} finishes in the background (syncing your saves, for example), which can take a few minutes. Forcing the stop now closes {{client}} too, before it can do that."
   },
   "launch": {
     "asked": "Asked {{client}} to start {{title}}",

@@ -485,6 +485,9 @@ func (s Suite) Conformance(t *testing.T) *Session {
 		if l.Direct == nil && l.Client == nil {
 			t.Fatalf("launchSpec returned neither direct nor client: %+v", l)
 		}
+		if l.Client != nil && !installed.ClientLaunch {
+			t.Fatal("a game its store's client launches must be listed with clientLaunch: it has no prefix of its own")
+		}
 		// Negative cases: an id the plugin never installed has no spec, and a
 		// game installed outside the plugin's folder is refused.
 		if _, err := sess.Store.Launch(ctx, types.Game{StoreAppID: "no-such-game-0xdead"}, false); err == nil {

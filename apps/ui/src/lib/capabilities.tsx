@@ -77,6 +77,11 @@ export function availability(plugin: StorePlugin | undefined, capability: Capabi
 export const offers = (plugin: StorePlugin | undefined, capability: Capability, opts?: AvailabilityOptions): boolean =>
   availability(plugin, capability, opts).available;
 
+/** Whether the store's own client picks where its games install (a depth flag
+ *  of `install`, protocol 1.23): there is no folder to offer. */
+export const clientOwnsLocation = (plugin: StorePlugin | undefined): boolean =>
+  plugin?.offers?.find((o) => o.name === 'install')?.features?.clientOwnsLocation === true;
+
 /** Renders its children only when the plugin (and game) offers the capability.
  *  When the capability exists but is unavailable and the plugin wrote a reason,
  *  that text stands in; otherwise nothing renders. */

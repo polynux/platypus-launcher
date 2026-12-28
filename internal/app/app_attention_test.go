@@ -71,12 +71,15 @@ func TestLibraryFlagsSaveConflictsAndDamagedPrefixes(t *testing.T) {
 	home := t.TempDir()
 	a.optHome = home
 	// A short local session for missing-local-log: last-played without minutes.
+	// client ran here too, in its store client's prefix: it never had its own.
 	pl, err := playlog.Open(filepath.Join(t.TempDir(), "play-sessions.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	pl.StartAt("missing-local-log", time.Now().Add(-time.Minute))
-	pl.FinishAt("missing-local-log", time.Now().Add(-55*time.Second))
+	for _, id := range []string{"missing-local-log", "client"} {
+		pl.StartAt(id, time.Now().Add(-time.Minute))
+		pl.FinishAt(id, time.Now().Add(-55*time.Second))
+	}
 	a.playlog = pl
 	prefixOf := func(id string) string {
 		for _, g := range src.games {

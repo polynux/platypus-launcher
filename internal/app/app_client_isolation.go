@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,7 +18,9 @@ import (
 	"platypus/internal/clientns"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/plugins"
+	"platypus/internal/session"
 	"platypus/internal/stores"
+	"platypus/internal/types"
 )
 
 // Bridge call bounds (protocol 1.26): a call's timeoutMs defaults to 30 s
@@ -138,6 +143,66 @@ func (a *App) startClientCommand(cmd *exec.Cmd, iso *stores.Isolation, source, c
 	run.proc = newClientProc(box.Cmd, isolatedStopGrace) // before the box admits calls
 	run.setBox(box)
 	return run.proc, run, nil
+}
+
+// closeWindowsTimeout bounds asking a game's windows to close: a Wine process
+// starts, posts its messages and exits.
+const closeWindowsTimeout = 5 * time.Second
+
+// clientGameStop makes a stop close the game an isolated client run started
+// and leave its client up, to sync the saves and quit as after any game. nil
+// when the game can't be told from its client by its folder, or when the
+// run isn't plain Wine: a Proton script would wait for the prefix to empty.
+// Stopping then ends the whole run.
+func (a *App) clientGameStop(game types.Game, cl *stores.ClientLaunch, client *exec.Cmd, run *bridgeRun) session.StartOption {
+	wine := slices.Index(client.Args, cl.Wine.Exe) // what comes before runs it
+	dir, err := filepath.EvalSymlinks(game.InstallDir)
+	if err != nil || !filepath.IsAbs(dir) || wine < 0 || !cl.Wine.Isolation.PlainWine {
+		return nil
+	}
+	exe, err := filepath.EvalSymlinks(cl.Wine.Exe)
+	if err != nil || strings.HasPrefix(exe, dir+string(filepath.Separator)) {
+		return nil
+	}
+	return session.WithClientGame(session.ClientGame{
+		Dir: dir, ClientDir: filepath.Dir(exe), Client: cl.Client,
+		Close: func(programs []string) {
+			if err := a.closeWindows(run.proc, client, client.Args[:wine], programs); err != nil {
+				a.warnf("stop %s: asking its windows to close: %v", game.ID, err)
+			}
+		},
+		Unfollowed: run.orphaned.Load,
+	})
+}
+
+// closeWindows asks the windows of an isolated run's programs to close, like
+// their close button: Wine's taskkill without /F posts them WM_CLOSE. It runs
+// as the client does (wine, the same environment and log) and inside the run,
+// where the prefix's Wine server is.
+func (a *App) closeWindows(run *clientProc, client *exec.Cmd, wine, programs []string) error {
+	enter := a.enterRun
+	if enter == nil {
+		enter = enterNamespaces
+	}
+	args := slices.Concat(enter(run.cmd.Process.Pid), wine, []string{"taskkill"})
+	for _, p := range programs {
+		args = append(args, "/IM", p)
+	}
+	ctx, cancel := context.WithTimeout(a.ctxOrBackground(), closeWindowsTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Env, cmd.Stdout, cmd.Stderr = client.Env, client.Stdout, client.Stderr
+	cmd.WaitDelay = time.Second
+	return cmd.Run()
+}
+
+// enterNamespaces is nsenter (util-linux, like the unshare that made them)
+// into the namespaces of an isolated run, from its unshare process: that one
+// stayed in the host's PID namespace, and its children are in the run's.
+func enterNamespaces(pid int) []string {
+	ns := fmt.Sprintf("/proc/%d/ns/", pid)
+	return []string{"nsenter", "--preserve-credentials", "--user=" + ns + "user", "--net=" + ns + "net",
+		"--mount=" + ns + "mnt", "--pid=" + ns + "pid_for_children", "--"}
 }
 
 // closeBridgeRun ends a bridge run: no new calls, every pending call
