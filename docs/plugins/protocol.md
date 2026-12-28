@@ -1991,7 +1991,8 @@ job.failed          { jobId, error, code? }    plugin -> core
   seconds (0 when that isn't known). Leave it out when the list needs no run
   to be current.
 - **When.** Platypus asks for a run by itself when `library.list` answers
-  `-32002` (there is no list to show) or a `refreshedAt` more than 7 days old,
+  `-32002` (there is no list to show) or a `refreshedAt` more than 7 days old
+  (1 day while automatic updates are on: only the client knows of an update),
   and when the user presses "Refresh library" on the plugin card. By itself it
   stops at the first run that fails or leaves the list as old as it was: only
   the user starts another, until Platypus restarts or a later `refreshedAt`
