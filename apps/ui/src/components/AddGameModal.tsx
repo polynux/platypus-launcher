@@ -30,16 +30,24 @@ export interface AddGameOptions {
   releaseYear?: number;
 }
 
-/** Whether a release-year input holds a usable year: empty clears it (unknown).
- *  The `code` lets callers render the failure from their own catalogs. */
-export function parseReleaseYear(raw: string): { year?: number; error?: string; code?: 'format' | 'range' } {
+/** The year a release-year input holds (none when empty: unknown), or the
+ *  library key of why it isn't usable, for releaseYearError. */
+export function parseReleaseYear(raw: string): { year?: number; error?: 'yearFormatError' | 'yearRangeError' } {
   const s = raw.trim();
   if (!s) return {};
-  if (!/^\d{4}$/.test(s)) return { error: 'The release year is four digits, e.g. 2011.', code: 'format' };
+  if (!/^\d{4}$/.test(s)) return { error: 'yearFormatError' };
   const year = Number(s);
-  const max = new Date().getFullYear() + 1;
-  if (year < 1970 || year > max) return { error: `The release year is between 1970 and ${max}.`, code: 'range' };
+  if (year < 1970 || year > maxReleaseYear()) return { error: 'yearRangeError' };
   return { year };
+}
+
+const maxReleaseYear = () => new Date().getFullYear() + 1;
+
+/** parseReleaseYear's error in the UI's language. */
+export function releaseYearError(t: (key: string, opts?: Record<string, unknown>) => string, error: 'yearFormatError' | 'yearRangeError'): string {
+  return error === 'yearFormatError'
+    ? t('library:addDialog.yearFormatError')
+    : t('library:addDialog.yearRangeError', { max: maxReleaseYear() });
 }
 
 /** Adding is all-or-nothing: either it resolves or it throws, and the dialog
@@ -90,11 +98,6 @@ export function AddGameModal({ onClose, onAdd }: { onClose: () => void; onAdd: (
   const effectiveNative = runMode === 'native' ? true : runMode === 'wine' ? false : (detected?.native ?? false);
   const advancedSet = (workingDir.trim() ? 1 : 0) + (!effectiveNative && winePrefix.trim() ? 1 : 0) + (runMode !== 'auto' ? 1 : 0) + (yearParsed.year ? 1 : 0);
 
-  const yearErrorText = (code: 'format' | 'range'): string =>
-    code === 'format'
-      ? t('library:addDialog.yearFormatError')
-      : t('library:addDialog.yearRangeError', { max: new Date().getFullYear() + 1 });
-
   const browseExe = () => {
     Effect.runPromise(LauncherApi.pickGameExecutable(exe.trim()))
       .then((picked) => {
@@ -141,7 +144,7 @@ export function AddGameModal({ onClose, onAdd }: { onClose: () => void; onAdd: (
     }
     const parsed = parseReleaseYear(releaseYear);
     if (parsed.error) {
-      setYearError(yearErrorText(parsed.code ?? 'format'));
+      setYearError(releaseYearError(t, parsed.error));
       setAdvancedOpen(true); // a field error must be visible, not folded shut
       return;
     }

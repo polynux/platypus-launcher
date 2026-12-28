@@ -8,12 +8,13 @@ import type { Game } from '../types';
 import { Button } from '@/components/ds/button';
 import { Input } from '@/components/ds/input';
 import { useVariant } from '../lib/theme';
-import { parseReleaseYear } from './AddGameModal';
+import { coreErrMsg } from '../lib/coreError';
+import { parseReleaseYear, releaseYearError } from './AddGameModal';
 import { LauncherApi } from '../effect/runtime';
 import { ErrorNotice } from './ErrorNotice';
 
 export function CustomGameYear({ game, onChanged }: { game: Game; onChanged: () => void }) {
-  const { t } = useTranslation('gameSettings');
+  const { t } = useTranslation(['gameSettings', 'library']);
   const plainKicker = useVariant('label.style') === 'plain';
   const [raw, setRaw] = useState(game.release_year ? String(game.release_year) : '');
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export function CustomGameYear({ game, onChanged }: { game: Game; onChanged: () 
     setError(null);
     Effect.runPromise(LauncherApi.setCustomGameYear(game.id, parsed.year ?? 0)).then(
       () => { setSaving(false); onChanged(); },
-      (e) => { setSaving(false); setError(e instanceof Error ? e.message : String(e)); },
+      (e) => { setSaving(false); setError(coreErrMsg(e)); },
     );
   };
   return (
@@ -62,7 +63,7 @@ export function CustomGameYear({ game, onChanged }: { game: Game; onChanged: () 
               setError(null);
               Effect.runPromise(LauncherApi.setCustomGameYear(game.id, 0)).then(
                 () => { setRaw(''); setSaving(false); onChanged(); },
-                (e) => { setSaving(false); setError(e instanceof Error ? e.message : String(e)); },
+                (e) => { setSaving(false); setError(coreErrMsg(e)); },
               );
             }}
           >
@@ -71,7 +72,7 @@ export function CustomGameYear({ game, onChanged }: { game: Game; onChanged: () 
         )}
       </form>
       {parsed.error
-        ? <p role="alert" className="mt-1 font-mono text-hint text-orange-300">{parsed.error}</p>
+        ? <p role="alert" className="mt-1 font-mono text-hint text-orange-300">{releaseYearError(t, parsed.error)}</p>
         : error && <ErrorNotice message={error} fallback={t('gameSettings:year.saveError')} />}
     </div>
   );

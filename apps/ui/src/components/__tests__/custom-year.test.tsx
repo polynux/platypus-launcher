@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import i18n from '../../lib/i18n';
 import type { Game } from '../../types';
 
 const api = vi.hoisted(() => ({
@@ -78,6 +79,24 @@ describe('CustomGameYear (issue #35)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save year' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/between 1970/);
     expect(api.setCustomGameYear).not.toHaveBeenCalled();
+  });
+
+  it("says why in the user's language", async () => {
+    await i18n.changeLanguage('fr');
+    try {
+      api.setCustomGameYear.mockRejectedValue(Object.assign(new Error('raw'), { data: { code: 'game.notFound', params: { id: 'custom-1' } } }));
+      modal(custom());
+      const year = screen.getByLabelText('Année de sortie');
+      fireEvent.change(year, { target: { value: '1899' } });
+      expect(screen.getByRole('alert')).toHaveTextContent(/^L'année de sortie est entre 1970 et \d{4}\.$/);
+      fireEvent.change(year, { target: { value: '20' } });
+      expect(screen.getByRole('alert')).toHaveTextContent("L'année de sortie comporte quatre chiffres, p. ex. 2011.");
+      fireEvent.change(year, { target: { value: '2011' } });
+      fireEvent.click(screen.getByRole('button', { name: "Enregistrer l'année" }));
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('errors:game.notFound', { id: 'custom-1' })));
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('shows a backend refusal', async () => {
