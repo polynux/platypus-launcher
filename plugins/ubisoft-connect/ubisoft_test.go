@@ -349,11 +349,11 @@ func TestUbisoftHandshake(t *testing.T) {
 	if err := json.Unmarshal(data, &man); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26", "1.27"}) {
-		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26 1.27]", man.Protocol.Versions)
+	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28"}) {
+		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26 1.27 1.28]", man.Protocol.Versions)
 	}
-	if man.Version != "0.6.0" {
-		t.Fatalf("manifest version = %q, want 0.6.0", man.Version)
+	if man.Version != "0.7.0" {
+		t.Fatalf("manifest version = %q, want 0.7.0", man.Version)
 	}
 	// The store in the Store browser: the sign-in (connect.ubisoft.com) and
 	// the account pages are subdomains of the first domain, and the store's
@@ -376,10 +376,17 @@ func TestUbisoftHandshake(t *testing.T) {
 		Features     map[string]map[string]bool `json:"features"`
 	}
 	call(t, s, "initialize",
+		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28"}}, &init)
+	if init.Protocol != "1.28" || !init.Features["library"]["clientRefresh"] {
+		t.Fatalf("initialize = %+v, want the 1.28 pick with library refreshes", init)
+	}
+	init.Features = nil
+	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26", "1.27"}}, &init)
 	if init.Protocol != "1.27" || !init.Features["library"]["clientRefresh"] {
 		t.Fatalf("initialize = %+v, want the 1.27 pick with library refreshes", init)
 	}
+	wantCode(t, s, "game.launchChoices", map[string]any{"id": "635"}, jsonrpc.CodeMethodNotFound)
 	init.Features = nil
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)

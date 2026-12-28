@@ -116,6 +116,7 @@ type s1Run struct {
 	id     string
 	job    *s1Job // an install, an uninstall or a library refresh
 	launch string // the game of a launch
+	choice string // the launch entry the user picked for it, if any
 	prefix string
 
 	mu     sync.Mutex
@@ -149,8 +150,8 @@ type s1Run struct {
 }
 
 type s1Launch struct {
-	app, prefix string
-	at          time.Time
+	app, prefix, choice string
+	at                  time.Time
 }
 
 // launchState is what clientStatus answers for a stage-1 launch, and when
@@ -195,7 +196,7 @@ func s1AddJob(key string, id json.RawMessage, app, action, prefix string) {
 
 // s1AddLaunch records a launch answered with a stage-1 spec; the next run
 // without a jobId claims the newest one.
-func s1AddLaunch(app, prefix string) {
+func s1AddLaunch(app, prefix, choice string) {
 	s1.Lock()
 	defer s1.Unlock()
 	kept := s1.launches[:0]
@@ -204,7 +205,7 @@ func s1AddLaunch(app, prefix string) {
 			kept = append(kept, l)
 		}
 	}
-	s1.launches = append(kept, s1Launch{app: app, prefix: prefix, at: time.Now()})
+	s1.launches = append(kept, s1Launch{app: app, prefix: prefix, choice: choice, at: time.Now()})
 	s1.status[app] = launchState{status{"updating", tr("status_starting")}, time.Now()}
 }
 
@@ -387,7 +388,7 @@ func s1Start(id, jobID string) {
 	} else if n := len(s1.launches); n > 0 && time.Since(s1.launches[n-1].at) < 10*time.Minute {
 		l := s1.launches[n-1]
 		s1.launches = s1.launches[:n-1]
-		r.launch, r.prefix = l.app, l.prefix
+		r.launch, r.prefix, r.choice = l.app, l.prefix, l.choice
 		// The core's launch time comes after its run started, which can
 		// be long after launchSpec (a slow wrap, the namespace start): the
 		// record counts from the run that claims it.
@@ -1111,13 +1112,13 @@ func (r *s1Run) uninstall() error {
 // sync) shuts the client down, unless it refuses because another game
 // still runs. So does a game that never gets a session, or a session's end
 // with no MessagePlayEnd, after a while (GAME): no idle client. The client
-// refuses then too if a game runs after all. myExeIndex is the first
-// executable the client lists for the game (kept with its library; 0
-// without it): the protocol has no per-game launch choice to offer the
-// others.
+// refuses then too if a game runs after all. myExeIndex is the launch entry
+// the user chose (protocol 1.28), else the first one the client lists for
+// the game (kept with its library; 0 without it).
 func (r *s1Run) play() error {
 	app := r.launch
-	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": exeIndex(r.prefix, app),
+	g := keptGameOf(r.prefix, app)
+	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": exeIndex(g, r.choice, g.firstExe()),
 		"myExeArguments": "", "myLaunchSource": "SHELL", "myProtocolSource": "BETACLIENT"})
 	if err != nil {
 		return err

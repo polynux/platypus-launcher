@@ -71,8 +71,8 @@ registry selects.** Each run:
    `MessageDownloadProgress`/`QueryDownloadProgress` as `job.progress` until
    `MessageInstallCompleted`); uninstall (`MessageUninstallGame`, then
    `MessageUninstallGameConfirmed` with the confirmation's uplay id); launch
-   (`MessagePlayGame {myGameId, myExeIndex}`: the protocol has no
-   per-game launch choice yet, so the first of the client's executables;
+   (`MessagePlayGame {myGameId, myExeIndex}`: the launch entry the user
+   picked, else the first of the client's executables;
    the game is followed from the client's own messages, not from process
    names: `game.clientStatus` says `launching` on `MessagePlayStart`,
    `running` on `MessagePlaySessionStarted`, `idle` on
@@ -102,16 +102,25 @@ PC game, with its title, install state (`myState` 3 = installed) and
 folder, and its executables, though the client's caches on disk are the
 encrypted `.vdat`. The plugin keeps that answer in `PLATYPUS_PLUGIN_DATA`
 (`library.json`: game id, title, install state, the client's Windows
-install folder and executable indexes, for the remembered prefix; no user,
-profile or session id, and the observer passes only those fields of each
-game), and keeps it current from the client's `MessageGameStateUpdated`
+install folder, and the index and name of each executable, for the remembered
+prefix; no user, profile or session id, and the observer passes only those
+fields of each game: of an executable, `myIndex` and `myDescription`), and keeps it current from the client's `MessageGameStateUpdated`
 pushes. An empty answer (a client not signed in yet) keeps what was there.
 `library.list` and `game.details` answer from it whenever the caches on
 disk can't be read; the plaintext caches, where a client still writes
 them, keep the reader below. A game counts as installed when the client's
 install registry lists it, else when the kept library says so, and its
-path is the folder the client reported. A launch sends the first of the
-game's executable indexes (0 when none is kept).
+path is the folder the client reported.
+
+Those executables are the game's launch entries (protocol 1.28, "Launch
+choices": "Singleplayer", "Multiplayer", a safe mode): `game.launchChoices`
+lists them under the client's own names, by index, the first one its default.
+The hidden client gets the picked one as `myExeIndex`, the visible one as
+`uplay://launch/<id>/<index>`, and there the game is found by the executable at
+that position in the plaintext catalogue. With no pick, or one the client no
+longer lists, a launch sends the first index (0 when none is kept), and the
+visible client gets 0. A library kept before 0.7.0 has indexes without names:
+nothing is listed until the next run reads it again, which every run does.
 
 The core can have the library read again (protocol 1.27, "Library
 refreshes"): `client.refreshSpec` answers the same hidden client, and its run

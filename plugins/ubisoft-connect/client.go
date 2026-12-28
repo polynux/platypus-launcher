@@ -72,18 +72,34 @@ func findClientExe(prefix string) string {
 	return ""
 }
 
-// gameExeName is the exe name launchSpec tracks, or "" when the game isn't
-// installed (or the catalogue names no game exe, or names the client
-// itself, which find must never match).
-func gameExeName(prefix, app string) string {
+// gameExeName is the exe name launchSpec tracks for the launch entry at
+// index (the client's index is its position in the catalogue's list), or ""
+// when the game isn't installed (or the catalogue names no game exe, or names
+// the client itself, which find must never match).
+func gameExeName(prefix, app string, index int) string {
 	if installDir(prefix, app) == "" {
 		return ""
 	}
-	exe := readLibrary(prefix).exes[app]
+	exes := readLibrary(prefix).exes[app]
+	exe := exes.first
+	if index > 0 && index < len(exes.list) && exes.list[index] != "" {
+		exe = exes.list[index]
+	}
 	if exe == "" || clientNamesLower[strings.ToLower(exe)] {
 		return ""
 	}
 	return exe
+}
+
+// gameUp says whether one of the game's executables runs in this prefix,
+// whichever launch entry started it.
+func gameUp(prefix, app string) bool {
+	for i := range max(1, len(readLibrary(prefix).exes[app].list)) {
+		if exe := gameExeName(prefix, app, i); exe != "" && gameRunning(prefix, exe) {
+			return true
+		}
+	}
+	return false
 }
 
 // specPrefix is the request's prefix, else the one client.setup remembered.
@@ -114,8 +130,8 @@ type launchAnswer struct {
 }
 
 // launchSpec answers the wine-client delegate for the game (protocol 1.20):
-// the client exe with `uplay://launch/<id>/0`, and find carries the game's
-// exe name from the client's own product catalogue, never anything matching
+// the client exe with `uplay://launch/<id>/<index>` (the chosen launch
+// entry's, 0 without a choice), and find carries the game's exe name from the client's own product catalogue, never anything matching
 // the client command. It is answered from Windows paths without
 // preflighting the client: a missing client exe is the core's
 // client.notSetUp, not a plugin error. Over 1.26, when stage 1 can run, it
@@ -148,17 +164,18 @@ func launchSpec(p params) (any, error) {
 		}
 		if stage1 {
 			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
-			s1AddLaunch(app, prefix)
+			s1AddLaunch(app, prefix, p.str("choice"))
 			return ans, nil
 		}
 		s1ForgetLaunch(app)
 	}
-	exe := gameExeName(prefix, app)
+	index := exeIndex(keptGameOf(prefix, app), p.str("choice"), 0)
+	exe := gameExeName(prefix, app, index)
 	if exe == "" {
 		return nil, errorf(-32000, app+" is installed, but its game executable "+
 			"isn't in Ubisoft Connect's catalogue cache")
 	}
-	ans.Exe, ans.Args, ans.Find = clientExeWindows, []string{"uplay://launch/" + app + "/0"}, &launchFind{Cmdline: []string{exe}}
+	ans.Exe, ans.Args, ans.Find = clientExeWindows, []string{fmt.Sprintf("uplay://launch/%s/%d", app, index)}, &launchFind{Cmdline: []string{exe}}
 	return ans, nil
 }
 
@@ -187,7 +204,7 @@ func openSpec(p params) (any, error) {
 // the prefix ready and no client in it, whatever the core's own isolation
 // check says: a run that starts beside a client would stop it when it ends.
 func refreshSpec(p params) (any, error) {
-	if !negotiated127() {
+	if !negotiatedSince("1.27") {
 		return nil, errorf(-32601, "method not found: client.refreshSpec")
 	}
 	prefix, err := specPrefix(p)
@@ -276,12 +293,11 @@ func clientStatus(p params) (any, error) {
 	}
 	waitingClient := status{"updating", tr("status_waiting")}
 	launching := status{"launching", fmt.Sprintf(tr("status_launching"), app)}
-	exe := gameExeName(prefix, app)
-	if exe == "" {
+	if gameExeName(prefix, app, 0) == "" {
 		forgetClientSeen(prefix, app)
 		return waitingClient, nil
 	}
-	if gameRunning(prefix, exe) {
+	if gameUp(prefix, app) {
 		forgetClientSeen(prefix, app)
 		return launching, nil
 	}

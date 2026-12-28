@@ -114,7 +114,7 @@ func canonicalJSON(raw json.RawMessage) (json.RawMessage, bool) {
 // An update keeps the visible uplay:// command (no bridge flow for it is
 // verified yet), but not beside a live hidden run.
 func startClientCommand(p params, action string) (any, error) {
-	if !negotiated123() {
+	if !negotiatedSince("1.23") {
 		return nil, errorf(-32601, "method not found: game."+action)
 	}
 	if !p.truthy("id") || !p.truthy("jobId") {

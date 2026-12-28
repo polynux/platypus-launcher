@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -305,18 +306,21 @@ type hints struct {
 	ulc        bool
 	thirdParty bool
 	exe        string
+	exes       []string // the first executables list, by position ("" for one with no path)
 }
 
 // configHints reads one product's YAML config. A deliberately small key
 // scanner, not a YAML parser: it follows the `root:` block by indentation
 // and reads only the keys the library needs
 // (docs/research/ubisoft-library-format.md §2). exe is the basename of the
-// first `start_game` executable. -1 is an unset indent.
+// first `start_game` executable, exes those of its whole first list (the
+// offline one repeats it). -1 is an unset indent.
 func configHints(text string) hints {
 	var h hints
 	identifier := ""
 	inRoot := false
 	childIndent, installerIndent, startIndent, execIndent := -1, -1, -1, -1
+	itemIndent, lists := -1, 0
 	for _, raw := range splitLines(text) {
 		line := strings.TrimRight(raw, "\r")
 		stripped := pyStrip(line)
@@ -350,7 +354,8 @@ func configHints(text string) hints {
 			case indent <= startIndent:
 				startIndent, execIndent = -1, -1
 			case key == "executables":
-				execIndent = indent
+				execIndent, itemIndent = indent, -1
+				lists++
 			case execIndent >= 0:
 				// The list items sit either below the key or at its own
 				// indent ("executables:" then "- path:"); the first
@@ -358,8 +363,21 @@ func configHints(text string) hints {
 				// updater entry may follow it).
 				if indent <= execIndent && !strings.HasPrefix(stripped, "- ") {
 					execIndent = -1
-				} else if key == "relative" && h.exe == "" {
-					h.exe = pyBase(strings.ReplaceAll(yamlValue(value), `\`, "/"))
+					break
+				}
+				if lists == 1 && strings.HasPrefix(stripped, "- ") && (itemIndent < 0 || indent == itemIndent) {
+					itemIndent = indent
+					h.exes = append(h.exes, "")
+				}
+				if key != "relative" {
+					break
+				}
+				exe := pyBase(strings.ReplaceAll(yamlValue(value), `\`, "/"))
+				if h.exe == "" {
+					h.exe = exe
+				}
+				if n := len(h.exes); lists == 1 && n > 0 && h.exes[n-1] == "" {
+					h.exes[n-1] = exe
 				}
 			}
 		}
@@ -711,17 +729,24 @@ type game struct {
 }
 
 // library is what the client's caches say: the owned launchable games, or
-// unreadable, and each game's exe name (the launch find).
+// unreadable, and each game's exe names (the launch find).
 type library struct {
 	games      []game
 	unreadable bool
-	exes       map[string]string
+	exes       map[string]gameExes
 	// refreshedAt is when a client run read a kept library (Unix seconds);
 	// nil for the caches, which the client itself keeps current.
 	refreshedAt *int64
 }
 
-var unreadable = library{games: []game{}, unreadable: true, exes: map[string]string{}}
+// gameExes are the exe names of a game in the client's product catalogue:
+// the first one, and all of them by their position in its list.
+type gameExes struct {
+	first string
+	list  []string
+}
+
+var unreadable = library{games: []game{}, unreadable: true, exes: map[string]gameExes{}}
 
 // readLibrary reads the client's caches (stat-cached). Missing, encrypted or
 // garbage caches all answer unreadable; a cache that parses with nothing
@@ -782,7 +807,7 @@ func parseLibrary(prefix string) library {
 		return unreadable
 	}
 	installed := installs(prefix)
-	lib := library{games: []game{}, exes: map[string]string{}}
+	lib := library{games: []game{}, exes: map[string]gameExes{}}
 	seen := map[uint64]bool{}
 	for _, p := range configs {
 		if !owned[p.id] || seen[p.id] {
@@ -802,7 +827,7 @@ func parseLibrary(prefix string) library {
 			g.Installed = true
 			g.InstallPath = windowsPath(prefix, win)
 		}
-		lib.exes[id] = h.exe
+		lib.exes[id] = gameExes{h.exe, h.exes}
 		lib.games = append(lib.games, g)
 	}
 	sort.SliceStable(lib.games, func(i, j int) bool {
@@ -827,7 +852,18 @@ type keptGame struct {
 	Title      string `json:"title"`
 	State      int    `json:"state"`
 	InstallDir string `json:"installDir,omitempty"` // the client's Windows path
-	ExeIndexes []int  `json:"exeIndexes,omitempty"` // myExecutableList's myIndex values
+	// Exes are the client's launch entries, in its order (myExecutableList).
+	Exes []keptExe `json:"exes,omitempty"`
+	// ExeIndexes is what a file from before 0.7.0 has instead: the indexes
+	// alone. readKept turns them into Exes.
+	ExeIndexes []int `json:"exeIndexes,omitempty"`
+}
+
+// keptExe is one launch entry: the index MessagePlayGame takes and the
+// client's own name for it ("Multiplayer"), "" when it isn't known.
+type keptExe struct {
+	Index int    `json:"index"`
+	Name  string `json:"name,omitempty"`
 }
 
 // keptLibrary is the kept library of one prefix.
@@ -850,6 +886,13 @@ func readKept(prefix string) (keptLibrary, bool) {
 	if err != nil || json.Unmarshal(data, &kept) != nil || prefix == "" || kept.Prefix != prefix {
 		return keptLibrary{}, false
 	}
+	for i := range kept.Games {
+		g := &kept.Games[i]
+		for _, index := range g.ExeIndexes {
+			g.Exes = append(g.Exes, keptExe{Index: index})
+		}
+		g.ExeIndexes = nil
+	}
 	return kept, true
 }
 
@@ -870,7 +913,8 @@ func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
 		State  int    `json:"myState"`
 		Folder string `json:"myInstallationFolder"`
 		Exes   []struct {
-			Index int `json:"myIndex"`
+			Index int    `json:"myIndex"`
+			Name  string `json:"myDescription"`
 		} `json:"myExecutableList"`
 	}
 	if err := json.Unmarshal(raw, &games); err != nil {
@@ -892,7 +936,7 @@ func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
 			k.InstallDir = g.Folder
 		}
 		for _, e := range g.Exes {
-			k.ExeIndexes = append(k.ExeIndexes, e.Index)
+			k.Exes = append(k.Exes, keptExe{e.Index, pyStrip(e.Name)})
 		}
 		kept.Games = append(kept.Games, k)
 	}
@@ -963,16 +1007,74 @@ func clientInstallDir(prefix, app string) string {
 	return keptInstallDir(prefix, app, kept)
 }
 
-// exeIndex is the first executable the client lists for app (its
-// MessagePlayGame myExeIndex), 0 when the kept library has none.
-func exeIndex(prefix, app string) int {
+// keptGameOf is app in the library kept for prefix, empty when it has none.
+func keptGameOf(prefix, app string) keptGame {
 	kept, _ := readKept(prefix)
 	for _, g := range kept.Games {
-		if g.ID == app && len(g.ExeIndexes) > 0 {
-			return g.ExeIndexes[0]
+		if g.ID == app {
+			return g
 		}
 	}
-	return 0
+	return keptGame{}
+}
+
+// exeIndex is the index of the launch entry to start app with: the user's
+// choice (a launch choice's id) while the client lists it, else def.
+func exeIndex(g keptGame, choice string, def int) int {
+	for _, e := range g.Exes {
+		if strconv.Itoa(e.Index) == choice {
+			return e.Index
+		}
+	}
+	return def
+}
+
+// firstExe is the index of the first entry the client lists, which its own
+// Play starts; 0 when the kept library has none.
+func (g keptGame) firstExe() int {
+	if len(g.Exes) == 0 {
+		return 0
+	}
+	return g.Exes[0].Index
+}
+
+type launchChoice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+type launchChoicesAnswer struct {
+	Choices []launchChoice `json:"choices"`
+	Default string         `json:"default,omitempty"`
+}
+
+// launchChoices lists the client's launch entries of a game (protocol 1.28)
+// from the kept library, the first one its default. An entry with no name
+// goes by the game's title; when none has one (a library kept before 0.7.0,
+// until the client answers it again) there is nothing to tell them apart by,
+// and none is listed.
+func launchChoices(p params) (any, error) {
+	if !negotiatedSince("1.28") {
+		return nil, errorf(-32601, "method not found: game.launchChoices")
+	}
+	app, err := p.required("id")
+	if err != nil {
+		return nil, err
+	}
+	g := keptGameOf(rememberedPrefix(), app)
+	ans := launchChoicesAnswer{Choices: []launchChoice{}}
+	if !slices.ContainsFunc(g.Exes, func(e keptExe) bool { return e.Name != "" }) {
+		return ans, nil
+	}
+	for _, e := range g.Exes {
+		label := e.Name
+		if label == "" {
+			label = g.Title
+		}
+		ans.Choices = append(ans.Choices, launchChoice{strconv.Itoa(e.Index), label})
+	}
+	ans.Default = strconv.Itoa(g.firstExe())
+	return ans, nil
 }
 
 // keptGames is the kept library as library.list games; unreadable when
@@ -982,7 +1084,7 @@ func keptGames(prefix string) library {
 	if !ok {
 		return unreadable
 	}
-	lib := library{games: []game{}, exes: map[string]string{}, refreshedAt: &kept.RefreshedAt}
+	lib := library{games: []game{}, exes: map[string]gameExes{}, refreshedAt: &kept.RefreshedAt}
 	for _, g := range kept.Games {
 		e := game{ID: g.ID, Title: g.Title, Installable: true}
 		if win := keptInstallDir(prefix, g.ID, kept); win != "" {
@@ -1018,7 +1120,7 @@ func libraryList(params) (any, error) {
 		return nil, needsClient()
 	}
 	res := map[string]any{"games": lib.games}
-	if lib.refreshedAt != nil && negotiated127() {
+	if lib.refreshedAt != nil && negotiatedSince("1.27") {
 		res["refreshedAt"] = *lib.refreshedAt
 	}
 	return res, nil

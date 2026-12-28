@@ -66,3 +66,20 @@ describe('the sign-in form', () => {
     expect((w.__pbAlive as () => number)()).toBe(1);
   });
 });
+
+describe('the library', () => {
+  it('passes the index and the name of each executable, and nothing else of it', () => {
+    w.umpMessage = () => {};
+    (w.umpMessage as (name: string, payload: unknown) => void)('QueryResultGetConnectGameStateInfo', {
+      myTicket: 'secret',
+      myGamesMap: { 565: { myName: 'Black Flag', myState: 3, myInstallationFolder: 'C:\\AC4', mySpaceId: 'space', myExecutableList: [
+        { myIndex: 0, myDescription: 'Singleplayer', myPath: 'C:\\AC4\\AC4BFSP.exe', myArguments: '-ticket=secret' },
+        { myIndex: 1, myDescription: 'Multiplayer' },
+      ] } },
+    });
+    expect(seen.map((s) => JSON.parse(s))).toEqual([{ d: 'n', n: 'QueryResultGetConnectGameStateInfo', p: { myGamesMap: { 565: {
+      myName: 'Black Flag', myState: 3, myInstallationFolder: 'C:\\AC4',
+      myExecutableList: [{ myIndex: 0, myDescription: 'Singleplayer' }, { myIndex: 1, myDescription: 'Multiplayer' }],
+    } } } }]);
+  });
+});

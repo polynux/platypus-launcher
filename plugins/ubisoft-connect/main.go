@@ -11,7 +11,7 @@
 //
 // Speaks Platypus's plugin protocol (api 1, docs/plugins/protocol.md): JSON-RPC
 // 2.0 over stdin/stdout, one object per line. Negotiates 1.20, 1.23, 1.25,
-// 1.26 or 1.27 (whichever the core offers highest): the `install` capability is on only
+// 1.26, 1.27 or 1.28 (whichever the core offers highest): the `install` capability is on only
 // over 1.23 and later, where game.install/game.update/game.uninstall answer a
 // clientRun command (`uplay://install/<id>` / `uplay://uninstall/<id>`) the
 // core runs in the pinned client prefix as part of the plugin's job, and the
@@ -60,16 +60,17 @@ import (
 
 const (
 	api           = 1
-	pluginVersion = "0.6.0"
+	pluginVersion = "0.7.0"
 )
 
 // protocols are the versions spoken: 1.20 (setup + launch), 1.23 (plus
 // install via clientRun, and the signin clientStatus state) and 1.25 (plus
 // client.openSpec, so the card can open the client with no game), 1.26
-// (plus isolated client runs and their page bridge: stage 1) and 1.27 (plus
-// client.refreshSpec, so the core can have the library read again). The
+// (plus isolated client runs and their page bridge: stage 1), 1.27 (plus
+// client.refreshSpec, so the core can have the library read again) and 1.28
+// (plus game.launchChoices, the client's launch entries of a game). The
 // install capability is on only when 1.23 or later is negotiated.
-var protocols = []string{"1.20", "1.23", "1.25", "1.26", "1.27"}
+var protocols = []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28"}
 
 // codeUnavailable is the "library not readable" state: -32002 is the
 // protocol's "unavailable right now", which the core shows as a library
@@ -372,38 +373,24 @@ func tr(key string) string {
 // needsClient is the one status every unreadable library answers.
 func needsClient() *rpcError { return errorf(codeUnavailable, tr("needs_client")) }
 
-// pickProtocol is the highest protocol both sides speak (1.20, 1.23, 1.25,
-// 1.26 or 1.27); 1.20 when the core offers no later one.
+// pickProtocol is the highest protocol both sides speak; 1.20 when the core
+// offers no later one.
 func pickProtocol(offered []string) string {
-	for _, version := range []string{"1.27", "1.26", "1.25", "1.23"} {
-		if slices.Contains(offered, version) && slices.Contains(protocols, version) {
+	for _, version := range slices.Backward(protocols) {
+		if slices.Contains(offered, version) {
 			return version
 		}
 	}
-	return "1.20"
+	return protocols[0]
 }
 
-// negotiated123 reports whether 1.23 or later was negotiated (the install
-// capability).
-func negotiated123() bool {
+// negotiatedSince reports whether version, one of protocols, or a later one
+// was negotiated: 1.23 for the install capability, 1.26 for isolated runs
+// (stage 1), 1.27 for library refreshes, 1.28 for launch choices.
+func negotiatedSince(version string) bool {
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	return negotiated != "1.20"
-}
-
-// negotiated126 reports whether 1.26 or later was negotiated (isolated runs:
-// stage 1).
-func negotiated126() bool {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-	return negotiated == "1.26" || negotiated == "1.27"
-}
-
-// negotiated127 reports whether 1.27 was negotiated (library refreshes).
-func negotiated127() bool {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-	return negotiated == "1.27"
+	return slices.Index(protocols, negotiated) >= slices.Index(protocols, version)
 }
 
 type initResult struct {
@@ -442,7 +429,7 @@ func initialize(p params) (any, error) {
 	resetClientSeen()
 	res := initResult{Name: "Ubisoft Connect", Version: pluginVersion, API: api,
 		Protocol: picked, Capabilities: caps, Missing: []string{}}
-	if negotiated127() {
+	if negotiatedSince("1.27") {
 		res.Features = map[string]map[string]bool{"library": {"clientRefresh": true}}
 	}
 	return res, nil
@@ -460,6 +447,7 @@ var methods = map[string]func(params) (any, error){
 	"client.openSpec":    openSpec,
 	"client.refreshSpec": refreshSpec,
 	"game.launchSpec":    launchSpec,
+	"game.launchChoices": launchChoices,
 	"game.clientStatus":  clientStatus,
 }
 

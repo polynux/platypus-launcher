@@ -1426,9 +1426,15 @@ func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
       "title": "Prince of Persia: The Sands of Time™",
       "state": 3,
       "installDir": "C:\\Games\\PoP",
-      "exeIndexes": [
-        2,
-        3
+      "exes": [
+        {
+          "index": 2,
+          "name": "Prince of Persia Sands of Time"
+        },
+        {
+          "index": 3,
+          "name": "Safe mode"
+        }
       ]
     }
   ]

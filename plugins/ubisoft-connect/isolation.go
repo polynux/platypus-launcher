@@ -132,7 +132,7 @@ func winePrefixDir(prefix string) string {
 // stage1Why says why this start can't run stage 1 ("" when it can), short
 // of the per-start checks (client running, prefix preparation).
 func stage1Why(prefix string) string {
-	if !negotiated126() {
+	if !negotiatedSince("1.26") {
 		return "the core speaks an older protocol than 1.26"
 	}
 	if why := isolationBlocked(); why != "" {
