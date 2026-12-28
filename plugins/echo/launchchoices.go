@@ -49,6 +49,9 @@ func launchChoices(p params) (any, error) {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
 	list := choicesOf(p.ID)
+	if len(list) == 0 { // ECHO_CHOICES can filter every entry out
+		return map[string]any{"choices": []launchChoice{}}, nil
+	}
 	return map[string]any{"choices": list, "default": list[0].ID}, nil
 }
 

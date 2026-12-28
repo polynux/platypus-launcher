@@ -4648,9 +4648,10 @@ def family_launch_refusal(app):
 # executable, arguments, workingdir, description and type, and in config which
 # OS, architecture, beta branch and add-on each is for. The downloader reads
 # them with the depots, so every install and update records them ("launch" in
-# installed.json), as does a versions read: a game installed before 0.34.0 gets
-# them from the update check of the next library.list. Nothing is fetched at
-# Play.
+# installed.json), as does a versions read: a game installed before 0.34.0
+# with a recorded build gets them from the update check of the next
+# library.list; one with no build record, at its next update or versions read.
+# Nothing is fetched at Play.
 #
 # Without a choice the launch is what it always was: the executable
 # find_executable picked, with no arguments. A client-mode game lists none: the
