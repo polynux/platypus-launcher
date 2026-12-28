@@ -145,8 +145,9 @@ export function mergeRescannedGames(
   });
 }
 
-/** Take only the playtime fields from a fresh library read (protocol 1.7), so a
- *  playtime report updates the library without a rescan. Returns `prev` itself
+/** Take only the playtime fields and the last session's time from a fresh library
+ *  read, so a session's end or a playtime report (protocol 1.7) updates the
+ *  library without a rescan. Returns `prev` itself
  *  when nothing changed. */
 export function mergePlaytime(prev: Game[], fresh: Game[]): Game[] {
   const byId = new Map(fresh.map((x) => [x.id, x]));
@@ -157,7 +158,8 @@ export function mergePlaytime(prev: Game[], fresh: Game[]): Game[] {
     const same =
       g.playtime_minutes === f.playtime_minutes &&
       g.playtime_local_minutes === f.playtime_local_minutes &&
-      g.playtime_store_minutes === f.playtime_store_minutes;
+      g.playtime_store_minutes === f.playtime_store_minutes &&
+      g.last_played_at === f.last_played_at;
     if (same) return g;
     changed = true;
     return {
@@ -165,6 +167,7 @@ export function mergePlaytime(prev: Game[], fresh: Game[]): Game[] {
       playtime_minutes: f.playtime_minutes,
       playtime_local_minutes: f.playtime_local_minutes,
       playtime_store_minutes: f.playtime_store_minutes,
+      last_played_at: f.last_played_at,
     };
   });
   return changed ? next : prev;

@@ -19,7 +19,8 @@ import (
 // playSession records one session event in the log. "starting" and
 // "stopping" carry no time: only "running" opens a session and only
 // "stopped"/"failed" close one. A failure without a running state (the
-// store's client never started the game) closes nothing.
+// store's client never started the game) closes nothing. The UI hears of a
+// closed one: its game was last played now, whatever the store reports.
 func (a *App) playSession(e types.SessionEvent) {
 	if a.playlog == nil || e.GameID == "" {
 		return
@@ -28,7 +29,9 @@ func (a *App) playSession(e types.SessionEvent) {
 	case "running":
 		a.playlog.Start(e.GameID)
 	case "stopped", "failed":
-		a.playlog.Finish(e.GameID)
+		if _, ok := a.playlog.Finish(e.GameID); ok && a.host != nil {
+			a.host.Emit("playtime")
+		}
 	}
 }
 

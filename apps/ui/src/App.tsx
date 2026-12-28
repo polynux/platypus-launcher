@@ -811,7 +811,7 @@ export function AppContent() {
     read();
   }, []);
 
-  // A plugin's playtime report changed a library value (protocol 1.7).
+  // A session ended, or a plugin's playtime report changed a library value (protocol 1.7).
   useEffect(() => onPlaytime(() => refreshLibraryQuietly(mergePlaytime)), [refreshLibraryQuietly]);
 
   // A save conflict appeared or was settled after the last scan (issue #144):

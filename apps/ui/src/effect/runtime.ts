@@ -698,7 +698,7 @@ export function onNotice(cb: (n: Notice) => void): () => void {
   return onEvent('notice', cb);
 }
 
-/** Subscribe to playtime changes: a plugin's report changed a library value. */
+/** Subscribe to playtime changes: a session ended, or a plugin's report changed a library value. */
 export function onPlaytime(cb: () => void): () => void {
   return onEvent('playtime', cb);
 }

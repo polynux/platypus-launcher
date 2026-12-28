@@ -34,6 +34,12 @@ describe('playtime merge', () => {
     expect(merged.playtime_local_minutes).toBe(30);
   });
 
+  // A first, short session changes nothing else (#195).
+  it('takes when the game was last played', () => {
+    const [merged] = mergePlaytime([game()], [game({ last_played_at: 1000 })]);
+    expect(merged.last_played_at).toBe(1000);
+  });
+
   it('keeps the same list when no playtime changed', () => {
     const prev = [game({ playtime_minutes: 30 })];
     expect(mergePlaytime(prev, [game({ playtime_minutes: 30 })])).toBe(prev);

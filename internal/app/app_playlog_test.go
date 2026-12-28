@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -187,6 +188,26 @@ func TestSessionEventsOpenAndCloseLocalSessions(t *testing.T) {
 	a.playSession(types.SessionEvent{GameID: "never-ran", State: "failed"})
 	if a.playlog.LastPlayed("never-ran") != 0 {
 		t.Fatal("a failure without a session recorded play")
+	}
+}
+
+// The end of a session changes last played, and maybe the minutes: the UI
+// hears it whatever the game's store reports (#195).
+func TestSessionEndTellsThePlaytimeChanged(t *testing.T) {
+	t.Parallel()
+	a := playlogApp(t)
+	host := &diskHost{}
+	a.host = host
+	for _, state := range []string{"starting", "running", "stopping"} {
+		a.playSession(types.SessionEvent{GameID: "g", State: state})
+	}
+	a.playSession(types.SessionEvent{GameID: "never-ran", State: "failed"})
+	if len(host.events) != 0 {
+		t.Fatalf("events before the end = %v, want none", host.events)
+	}
+	a.playSession(types.SessionEvent{GameID: "g", State: "stopped"})
+	if !slices.Equal(host.events, []string{"playtime"}) {
+		t.Fatalf("events = %v, want one playtime", host.events)
 	}
 }
 
