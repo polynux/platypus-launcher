@@ -1472,6 +1472,7 @@ def launch_hints(app, installed):
 HEAD_TTL = 6 * 3600  # seconds a cached channel tip is trusted
 HEAD_BUDGET = 8      # seconds of tip lookups per library.list
 head_cache = None
+launch_tried = set()  # installs with no launch entries whose read was tried in this run
 
 
 def load_heads():
@@ -1488,14 +1489,15 @@ def save_heads():
         save_state("build-heads.json", head_cache)
 
 
-def branch_tip(app, channel, deadline):
+def branch_tip(app, channel, deadline, read=False):
     """The build the installed channel points at now, from the cache while it
     is fresh, else one versions read while the listing's budget lasts. A
-    failed read keeps the last known tip (or reports none)."""
+    failed read keeps the last known tip (or reports none). `read` asks for
+    the read all the same, for what else it brings."""
     heads = load_heads()
     entry = heads.get(str(app)) or {}
     key = channel or "public"
-    if (entry.get("channel") or "public") == key and entry.get("build") and \
+    if not read and (entry.get("channel") or "public") == key and entry.get("build") and \
             time.time() - float(entry.get("at") or 0) < HEAD_TTL:
         return str(entry["build"])
     if time.time() < deadline:
@@ -1525,7 +1527,12 @@ def mark_update_available(entry, ig, deadline):
     build = str(ig.get("build") or "")
     if not build:
         return
-    tip = branch_tip(entry["id"], str(ig.get("channel") or ""), deadline)
+    # An install from before 0.34.0 has no launch entries on record, and the
+    # read of its tip brings them: a cached tip doesn't spare it, once per run.
+    read = "launch" not in ig and entry["id"] not in launch_tried and time.time() < deadline
+    if read:
+        launch_tried.add(entry["id"])
+    tip = branch_tip(entry["id"], str(ig.get("channel") or ""), deadline, read)
     if tip:
         entry["updateAvailable"] = build != tip
 
@@ -4642,7 +4649,8 @@ def family_launch_refusal(app):
 # OS, architecture, beta branch and add-on each is for. The downloader reads
 # them with the depots, so every install and update records them ("launch" in
 # installed.json), as does a versions read: a game installed before 0.34.0 gets
-# them from the update check of library.list. Nothing is fetched at Play.
+# them from the update check of the next library.list. Nothing is fetched at
+# Play.
 #
 # Without a choice the launch is what it always was: the executable
 # find_executable picked, with no arguments. A client-mode game lists none: the
@@ -4662,8 +4670,9 @@ def remember_launch(app, entries):
 
 def path_in_game(game_dir, rel):
     """The file or folder an app info path names inside the game's folder, or
-    "" when it isn't there. Windows entries use backslashes, and their case
-    doesn't have to match the files'."""
+    "" when it isn't there, a link that leads out of the folder included.
+    Windows entries use backslashes, and their case doesn't have to match the
+    files'."""
     cur = game_dir
     for part in re.split(r"[\\/]+", rel.strip()):
         if part in ("", "."):
@@ -4680,7 +4689,8 @@ def path_in_game(game_dir, rel):
             if not exact:
                 return ""
         cur = exact
-    return cur
+    root, real = os.path.realpath(game_dir), os.path.realpath(cur)
+    return cur if real == root or real.startswith(root + os.sep) else ""
 
 
 def launch_entries(ig):

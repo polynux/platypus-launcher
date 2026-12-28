@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"platypus/internal/jobs"
@@ -167,18 +168,63 @@ func TestSteamLaunchChoicesDefault(t *testing.T) {
 	}
 }
 
+// A link that leads out of the game's folder is no program of the game's, one
+// inside it is, and the folder itself may be a link.
+func TestSteamLaunchEntriesStayInTheGame(t *testing.T) {
+	e := setup(t)
+	game := e.installWithEntries(t)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "evil.exe"), []byte("MZ"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), "game")
+	for link, to := range map[string]string{
+		filepath.Join(game.InstallDir, "out"):      outside,
+		filepath.Join(game.InstallDir, "evil.exe"): filepath.Join(outside, "evil.exe"),
+		filepath.Join(game.InstallDir, "in"):       filepath.Join(game.InstallDir, "data"),
+		folder:                                     game.InstallDir,
+	} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.setInstalledEntry("4321", func(ig map[string]any) {
+		ig["path"] = folder
+		ig["launch"] = []any{
+			map[string]any{"id": "0", "executable": "game.exe"},
+			map[string]any{"id": "1", "executable": "out/evil.exe"},
+			map[string]any{"id": "2", "executable": "evil.exe"},
+			map[string]any{"id": "3", "executable": "in/extra00.bin"},
+		}
+	})
+	if got := e.choiceIDs(t, game); !slices.Equal(got, []string{"0", "3"}) {
+		t.Errorf("listed %v, want the game's own programs, 0 and 3", got)
+	}
+}
+
 // A game installed before 0.34.0 has no entries on record: nothing to ask,
-// until the library's update check reads them.
+// until the next listing reads them, though its tip is cached. A read that
+// fails isn't tried at every listing.
 func TestSteamLaunchChoicesOfAnOlderInstall(t *testing.T) {
 	e := setup(t)
 	game := e.installWithEntries(t)
+	e.library()
+	reads := func() int { return strings.Count(e.cmLog(), "pics_info 4321") }
+	cached := reads()
+	if e.library(); reads() != cached {
+		t.Fatal("the tip isn't cached: this test checks nothing")
+	}
 	e.setInstalledEntry("4321", func(ig map[string]any) { delete(ig, "launch") })
 	if got := e.choiceIDs(t, game); len(got) != 0 {
 		t.Fatalf("without a record: %v", got)
 	}
 	e.library()
-	if got := e.choiceIDs(t, game); !slices.Equal(got, []string{"0", "1"}) {
-		t.Fatalf("after the update check: %v", got)
+	if got := e.choiceIDs(t, game); !slices.Equal(got, []string{"0", "1"}) || reads() != cached+1 {
+		t.Fatalf("after one listing: %v, %d reads", got, reads()-cached)
+	}
+	e.setInstalledEntry("4321", func(ig map[string]any) { delete(ig, "launch") })
+	if e.library(); reads() != cached+1 {
+		t.Errorf("a second listing read them again: %d reads", reads()-cached)
 	}
 }
 
