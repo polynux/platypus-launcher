@@ -17,7 +17,8 @@
   },
   "launch": {
     "choiceLabel": "Version à lancer",
-    "choiceHint": "Jouer demande laquelle lancer tant que vous n'en choisissez pas.",
+    "choiceHint": "Ce que Jouer lance quand le jeu a plusieurs versions.",
+    "choiceAsk": "Demander à chaque fois",
     "choiceDefault": "Choix de la boutique",
     "choiceError": "Impossible d'enregistrer votre choix",
     "argsKicker": "arguments de lancement",

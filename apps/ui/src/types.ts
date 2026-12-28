@@ -95,9 +95,11 @@ export type InstallFolderCheck = gen.InstallFolderCheck;
 export type GameFolder = gen.GameFolder;
 export type DiskUsage = gen.DiskUsage;
 
-/** A game's launch entries (protocol 1.28). */
+/** A game's launch entries (protocol 1.28), and what Play does with them: ask
+ *  which one, start the store's default, or start the picked one. */
 export type LaunchChoice = gen.LaunchChoice;
-export type LaunchChoices = gen.LaunchChoices;
+export type LaunchPick = { kind: 'ask' } | { kind: 'default' } | { kind: 'entry'; id: string };
+export type LaunchChoices = Omit<gen.LaunchChoices, 'pick'> & { pick: LaunchPick };
 
 export type GameCopy = gen.GameCopy;
 export type CopyComparison = gen.CopyComparison;

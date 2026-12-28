@@ -183,7 +183,7 @@ export const APP_PAGE_METHODS: readonly string[] = [
   'SetGameSteamAppID',
   'SetGameTone',
   'SetLanguage',
-  'SetLaunchChoice',
+  'SetLaunchPick',
   'SetMinimizeToTray',
   'SetPluginEnabled',
   'SetPluginInstallFolder',

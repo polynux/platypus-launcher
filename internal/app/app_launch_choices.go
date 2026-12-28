@@ -13,30 +13,27 @@ import (
 // the plugin answers from what it already knows.
 const launchChoicesTimeout = 5 * time.Second
 
-// GetLaunchChoices returns the game's launch entries (protocol 1.28), the
-// remembered pick, and whether Play asks first. A game with nothing to pick
-// from, and a store that can't say right now, answer no choices: the game then
-// starts as it always did.
+// GetLaunchChoices returns the game's launch entries (protocol 1.28) and what
+// Play does with them: ask, start the store's default, or start the picked one.
+// A game with nothing to pick from, and a store that can't say right now, answer
+// no choices: the game then starts as it always did.
 func (a *App) GetLaunchChoices(game types.Game) types.LaunchChoices {
 	c, err := a.launchChoices(game)
 	if err != nil {
 		a.warnf("launch choices of %s: %v", game.Title, err)
 	}
+	c.Pick = a.settings.LaunchPick(game.ID)
 	if len(c.Choices) == 0 {
-		return types.LaunchChoices{Choices: []types.LaunchChoice{}}
-	}
-	remembered := a.settings.LaunchChoice(game.ID)
-	c.Ask = remembered == ""
-	if listsChoice(c, remembered) {
-		c.Picked = remembered
+		c.Choices = []types.LaunchChoice{}
+	} else if c.Pick.Kind == types.LaunchPickEntry && !listsChoice(c, c.Pick.ID) {
+		c.Pick = types.LaunchPick{Kind: types.LaunchPickDefault}
 	}
 	return c
 }
 
-// SetLaunchChoice remembers the launch entry a game starts with; "" forgets
-// it, so Play asks again.
-func (a *App) SetLaunchChoice(gameID, choiceID string) error {
-	return a.settings.SetLaunchChoice(gameID, choiceID)
+// SetLaunchPick saves what Play does with a game's launch entries.
+func (a *App) SetLaunchPick(gameID string, pick types.LaunchPick) error {
+	return a.settings.SetLaunchPick(gameID, pick)
 }
 
 func (a *App) launchChoices(game types.Game) (types.LaunchChoices, error) {
@@ -51,13 +48,14 @@ func (a *App) launchChoices(game types.Game) (types.LaunchChoices, error) {
 }
 
 // launchChoice is the entry to start the game with: the one picked for this
-// launch, else the remembered one. An id the store no longer lists is ignored
-// (its default applies) and stays saved: the entry may come back. A list that
+// launch, else the saved one, else "" for the store's default. An id the store
+// no longer lists is ignored (its default applies) and stays saved: the entry
+// may come back. A list that
 // can't be read says nothing about the pick, which then goes to the plugin.
 func (a *App) launchChoice(game types.Game) string {
 	id := game.LaunchChoice
 	if id == "" && a.settings != nil {
-		id = a.settings.LaunchChoice(game.ID)
+		id = a.settings.LaunchPick(game.ID).ID
 	}
 	if id == "" {
 		return ""

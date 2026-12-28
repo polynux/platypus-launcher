@@ -30,7 +30,7 @@ export function withPickedChoice(game: Game): Game {
 }
 
 /** The game to launch at Play: asks which entry to start when it has several
- *  and the user has no saved pick. Null when they cancel. A store that can't
+ *  and Play is to ask. Null when they cancel. A store that can't
  *  list its entries never keeps the game from starting. */
 export async function chooseLaunch(game: Game): Promise<Game | null> {
   picked.delete(game.id);
@@ -38,7 +38,7 @@ export async function chooseLaunch(game: Game): Promise<Game | null> {
   try {
     choices = await Effect.runPromise(LauncherApi.getLaunchChoices(game));
   } catch { /* nothing to ask */ }
-  if (!choices?.ask || !host) return game;
+  if (!choices || choices.choices.length < 2 || choices.pick.kind !== 'ask' || !host) return game;
   const asked = choices;
   const id = await new Promise<string | null>((resolve) => host?.({ game, choices: asked, done: resolve }));
   if (id === null) return null;

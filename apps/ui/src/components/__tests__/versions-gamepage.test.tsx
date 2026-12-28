@@ -14,7 +14,7 @@ vi.mock('../../effect/runtime', async (importOriginal) => ({
     getRunnerEnv: () => Effect.succeed({ env: {}, wrappers: [] } as never),
     getLauncherSettings: () => Effect.succeed({ prefixes_folder: '', default_prefixes_folder: '/home/you/.local/share/platypus/prefixes' } as never),
     prefixUsage: () => Effect.succeed([] as never),
-    getLaunchChoices: () => Effect.succeed({ choices: [] } as never),
+    getLaunchChoices: () => Effect.succeed({ choices: [], pick: { kind: 'ask' } } as never),
     listPrefixPresets: () => Effect.succeed([] as never),
     previewCommand: () => Effect.succeed('wine game.exe'),
   },

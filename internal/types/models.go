@@ -171,7 +171,7 @@ type Game struct {
 	Features []string `json:"features"`
 	// LaunchChoice is the launch entry picked for this one launch (protocol
 	// 1.28): the UI sets it on the game it launches. Empty means the
-	// remembered pick, else the store's default.
+	// saved pick, else the store's default.
 	LaunchChoice string `json:"launch_choice,omitempty"`
 	// Pinned is the version the user holds the game at (the `versions`
 	// capability): its update prompt is off and updates install this.

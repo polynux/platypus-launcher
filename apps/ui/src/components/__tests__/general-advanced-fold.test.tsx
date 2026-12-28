@@ -22,7 +22,7 @@ vi.mock('../../effect/runtime', () => ({
     ] as never),
     getLauncherSettings: () => Effect.succeed({ prefixes_folder: '', default_prefixes_folder: '/home/you/.local/share/platypus/prefixes' } as never),
     prefixUsage: () => Effect.succeed([] as never),
-    getLaunchChoices: () => Effect.succeed({ choices: [] } as never),
+    getLaunchChoices: () => Effect.succeed({ choices: [], pick: { kind: 'ask' } } as never),
     listPrefixPresets: () => Effect.succeed([] as never),
     detectGameExecutable: () => Effect.succeed({ native: false, kind: 'windows-exe' } as never),
     isGameExecutable: () => Effect.succeed(true as never),

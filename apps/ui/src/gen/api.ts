@@ -187,7 +187,7 @@ export interface CoreApi {
   SetGameSteamAppID(game: types.Game, appID: string): Promise<types.Compat>;
   SetGameTone(tone: string): Promise<types.LauncherSettings>;
   SetLanguage(lang: string): Promise<types.LauncherSettings>;
-  SetLaunchChoice(gameID: string, choiceID: string): Promise<void>;
+  SetLaunchPick(gameID: string, pick: types.LaunchPick): Promise<void>;
   SetMinimizeToTray(on: boolean): Promise<types.LauncherSettings>;
   SetPluginEnabled(id: string, enabled: boolean): Promise<void>;
   SetPluginInstallFolder(id: string, path: string): Promise<void>;
@@ -400,7 +400,7 @@ export const coreMethods: (keyof CoreApi)[] = [
   'SetGameSteamAppID',
   'SetGameTone',
   'SetLanguage',
-  'SetLaunchChoice',
+  'SetLaunchPick',
   'SetMinimizeToTray',
   'SetPluginEnabled',
   'SetPluginInstallFolder',

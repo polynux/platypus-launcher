@@ -17,7 +17,8 @@
   },
   "launch": {
     "choiceLabel": "Version to launch",
-    "choiceHint": "Play asks which one to launch until you pick one.",
+    "choiceHint": "What Play launches when the game has several versions.",
+    "choiceAsk": "Ask every time",
     "choiceDefault": "Store default",
     "choiceError": "Couldn't save your choice",
     "argsKicker": "launch arguments",

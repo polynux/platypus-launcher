@@ -112,7 +112,7 @@ const api = vi.hoisted(() => ({
   getGameSaveBackup: vi.fn(),
   getAutoBackupState: vi.fn(),
   getLaunchChoices: vi.fn(),
-  setLaunchChoice: vi.fn(),
+  setLaunchPick: vi.fn(),
 }));
 const draftCtl = vi.hoisted(() => ({
   dirty: false,
@@ -174,7 +174,7 @@ describe('atlas drawer save model', () => {
     api.getSavePaths.mockResolvedValue([]);
     api.getGameSaveBackup.mockResolvedValue('');
     api.getAutoBackupState.mockResolvedValue(null);
-    api.getLaunchChoices.mockResolvedValue({ choices: [] });
+    api.getLaunchChoices.mockResolvedValue({ choices: [], pick: { kind: 'ask' } });
     draftCtl.dirty = false;
     draftCtl.discard.mockReset();
     draftCtl.markClean.mockReset();
@@ -278,13 +278,13 @@ describe('atlas drawer save model', () => {
     await waitFor(() => expect(api.previewCommand).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('combobox', { name: 'Version to launch' })).toBeNull();
     unmount();
-    api.getLaunchChoices.mockResolvedValue({ choices: [{ id: 'dx11', label: 'DX11' }, { id: 'dx12', label: 'DX12' }], default: 'dx11', ask: true });
+    api.getLaunchChoices.mockResolvedValue({ choices: [{ id: 'dx11', label: 'DX11' }, { id: 'dx12', label: 'DX12' }], default: 'dx11', pick: { kind: 'ask' } });
     render(<GameSettingsModal {...props()} />);
     await user.click(await screen.findByRole('button', { name: /^Launch/ }));
     await user.click(await screen.findByRole('combobox', { name: 'Version to launch' }));
     await waitFor(() => expect(api.previewCommand).toHaveBeenCalledTimes(2));
     await user.click(await screen.findByRole('option', { name: 'DX12' }));
-    expect(api.setLaunchChoice).toHaveBeenCalledWith('p.echo.tiny', 'dx12');
+    expect(api.setLaunchPick).toHaveBeenCalledWith('p.echo.tiny', { kind: 'entry', id: 'dx12' });
     await waitFor(() => expect(api.previewCommand).toHaveBeenCalledTimes(3));
   });
 

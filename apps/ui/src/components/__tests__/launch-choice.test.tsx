@@ -7,9 +7,9 @@ import { Effect } from 'effect';
 import type { Game, LaunchChoices, Notice } from '../../types';
 
 const h = vi.hoisted(() => ({
-  choices: { choices: [], default: '' } as LaunchChoices,
+  choices: { choices: [], pick: { kind: 'ask' } } as LaunchChoices,
   saveFails: '',
-  api: { getLaunchChoices: vi.fn(), setLaunchChoice: vi.fn(), launchGame: vi.fn(), launchGameAnyway: vi.fn() },
+  api: { getLaunchChoices: vi.fn(), setLaunchPick: vi.fn(), launchGame: vi.fn(), launchGameAnyway: vi.fn() },
   cloud: new Set<(e: object) => void>(),
   settings: null as object | null,
 }));
@@ -51,13 +51,14 @@ const three = {
   ],
   default: 'dx11',
 };
+const dx12 = { kind: 'entry', id: 'dx12' } as const;
 
 beforeEach(() => {
   h.saveFails = '';
   h.settings = null;
-  h.choices = { ...three, ask: true };
+  h.choices = { ...three, pick: { kind: 'ask' } };
   h.api.getLaunchChoices.mockImplementation(() => Effect.succeed(h.choices));
-  h.api.setLaunchChoice.mockImplementation(() => (h.saveFails ? Effect.fail(new Error(h.saveFails)) : Effect.void));
+  h.api.setLaunchPick.mockImplementation(() => (h.saveFails ? Effect.fail(new Error(h.saveFails)) : Effect.void));
   h.api.launchGame.mockImplementation(() => Effect.succeed({ message: 'started' } as Notice));
   h.api.launchGameAnyway.mockImplementation(() => Effect.succeed({ message: 'started' } as Notice));
 });
@@ -91,8 +92,26 @@ describe('Play', () => {
     fireEvent.click(entries[1]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
     await waitFor(() => expect(launched()).toEqual(['dx12']));
-    expect(h.api.setLaunchChoice.mock.calls).toEqual([['p.echo.renderers', 'dx12']]);
+    expect(h.api.setLaunchPick.mock.calls).toEqual([['p.echo.renderers', dx12]]);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('remembers the store default as such, not as the entry it is today', async () => {
+    await pressPlay();
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Launch' }));
+    await waitFor(() => expect(launched()).toEqual(['dx11']));
+    expect(h.api.setLaunchPick.mock.calls).toEqual([['p.echo.renderers', { kind: 'default' }]]);
+  });
+
+  it('marks no entry when the store names no default, and remembers the first one as itself', async () => {
+    h.choices = { choices: three.choices, pick: { kind: 'ask' } };
+    await pressPlay();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText('Store default')).toBeNull();
+    expect(within(dialog).getAllByRole('radio')[0]).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
+    await waitFor(() => expect(launched()).toEqual(['dx11']));
+    expect(h.api.setLaunchPick.mock.calls).toEqual([['p.echo.renderers', { kind: 'entry', id: 'dx11' }]]);
   });
 
   it('starts the pick for this launch alone when the box is not checked', async () => {
@@ -102,7 +121,7 @@ describe('Play', () => {
     fireEvent.click(within(dialog).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
     await waitFor(() => expect(launched()).toEqual(['vulkan']));
-    expect(h.api.setLaunchChoice).not.toHaveBeenCalled();
+    expect(h.api.setLaunchPick).not.toHaveBeenCalled();
     // The launch runs into a cloud prompt: its answer starts the same entry.
     act(() => h.cloud.forEach((cb) => cb({ game_id: 'p.echo.renderers', kind: 'prompt', prompt: 'offline', message: 'offline' })));
     fireEvent.click(await screen.findByRole('button', { name: /launch anyway/i }));
@@ -121,7 +140,7 @@ describe('Play', () => {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
     expect(h.api.launchGame).not.toHaveBeenCalled();
-    expect(h.api.setLaunchChoice).not.toHaveBeenCalled();
+    expect(h.api.setLaunchPick).not.toHaveBeenCalled();
     expect(screen.queryByText(/Launching Echo Renderers/)).toBeNull();
   });
 
@@ -138,8 +157,9 @@ describe('Play', () => {
   });
 
   it.each<[string, () => Effect.Effect<LaunchChoices, Error>]>([
-    ['a remembered pick', () => Effect.succeed({ ...three, picked: 'dx12' })],
-    ['nothing to pick from', () => Effect.succeed({ choices: [] })],
+    ['a saved entry', () => Effect.succeed({ ...three, pick: dx12 })],
+    ['the store default saved', () => Effect.succeed({ ...three, pick: { kind: 'default' } })],
+    ['nothing to pick from', () => Effect.succeed({ choices: [], pick: { kind: 'ask' } })],
     ['a store that can\'t say', () => Effect.fail(new Error('offline'))],
   ])('starts at once with %s', async (_what, answer) => {
     h.api.getLaunchChoices.mockImplementation(answer);
@@ -162,32 +182,47 @@ describe('Play', () => {
 describe('the settings select', () => {
   const Row = () => <LaunchChoiceSelect {...useLaunchChoices({ id: 'p.echo.renderers', is_installed: true } as Game)} />;
 
-  it('shows the saved pick, changes it and clears it', async () => {
-    h.choices = { ...three, picked: 'dx12' };
+  it('shows the saved pick and changes it: an entry, the store default, or asking every time', async () => {
+    h.choices = { ...three, pick: dx12 };
     const user = userEvent.setup();
     render(<Row />);
     const select = screen.getByRole('combobox', { name: 'Version to launch' });
     await waitFor(() => expect(select).toHaveTextContent('Echo Renderers (DX12) · DirectX 12'));
     await user.click(select);
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(
-      ['Store default', 'Echo Renderers · DirectX 11', 'Echo Renderers (DX12) · DirectX 12', 'Echo Renderers (Vulkan)']);
+      ['Ask every time', 'Store default', 'Echo Renderers · DirectX 11', 'Echo Renderers (DX12) · DirectX 12', 'Echo Renderers (Vulkan)']);
     await user.click(screen.getByRole('option', { name: 'Echo Renderers (Vulkan)' }));
     await waitFor(() => expect(select).toHaveTextContent('Echo Renderers (Vulkan)'));
+    for (const name of ['Store default', 'Ask every time']) {
+      await user.click(select);
+      await user.click(await screen.findByRole('option', { name }));
+      await waitFor(() => expect(select).toHaveTextContent(name));
+    }
+    expect(h.api.setLaunchPick.mock.calls.map(([, pick]) => pick)).toEqual([{ kind: 'entry', id: 'vulkan' }, { kind: 'default' }, { kind: 'ask' }]);
+  });
+
+  it('keeps a store\'s own "default" and "ask" ids apart from the two others', async () => {
+    h.choices = { choices: [{ id: 'default', label: 'Default renderer' }, { id: 'ask', label: 'Ask-a-lot mode' }], pick: { kind: 'entry', id: 'default' } };
+    const user = userEvent.setup();
+    render(<Row />);
+    const select = screen.getByRole('combobox', { name: 'Version to launch' });
+    await waitFor(() => expect(select).toHaveTextContent('Default renderer'));
     await user.click(select);
-    await user.click(await screen.findByRole('option', { name: 'Store default' }));
-    await waitFor(() => expect(select).toHaveTextContent('Store default'));
-    expect(h.api.setLaunchChoice.mock.calls).toEqual([['p.echo.renderers', 'vulkan'], ['p.echo.renderers', '']]);
+    await user.click(await screen.findByRole('option', { name: 'Ask-a-lot mode' }));
+    await waitFor(() => expect(select).toHaveTextContent('Ask-a-lot mode'));
+    expect(h.api.setLaunchPick.mock.calls).toEqual([['p.echo.renderers', { kind: 'entry', id: 'ask' }]]);
   });
 
   it('keeps the old pick when the new one could not be saved, in French too', async () => {
-    h.choices = { ...three };
+    h.choices = { ...three, pick: { kind: 'default' } };
     h.saveFails = 'disk full';
     await i18n.changeLanguage('fr');
     const user = userEvent.setup();
     render(<Row />);
     const select = screen.getByRole('combobox', { name: 'Version à lancer' });
-    await waitFor(() => expect(h.api.getLaunchChoices).toHaveBeenCalled());
+    await waitFor(() => expect(select).toHaveTextContent('Choix de la boutique'));
     await user.click(select);
+    expect(await screen.findByRole('option', { name: 'Demander à chaque fois' })).toBeInTheDocument();
     await user.click(await screen.findByRole('option', { name: /DX12/ }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(select).toHaveTextContent('Choix de la boutique');

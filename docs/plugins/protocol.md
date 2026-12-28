@@ -2038,11 +2038,11 @@ game.launchSpec    { id, ..., choice? }    -> LaunchSpec
   the store hasn't told yet.
 - **Nothing to ask.** Zero or one entry, or a game with the user's own
   executable (`executable`, 1.15): Play starts the game at once.
-- **The pick.** Platypus asks at Play when a game has two entries or more and
-  the user has no saved pick, and keeps the pick with the game when they say so.
-  It can be changed or cleared in the game's settings. The join of a [game
-  invite](#game-invites-124) never asks: it takes the saved pick, or the
-  default.
+- **The pick.** Platypus asks at Play when a game has two entries or more, until
+  the user saves a pick: one of the entries, or the store's default whatever
+  that is. The game's settings change it, or have Play ask every time again. The
+  join of a [game invite](#game-invites-124) never asks: it takes the saved
+  pick, or the default.
 - **`choice`.** The `id` of the entry to start, in every kind of launch,
   previews and `via` included. Left out, the plugin starts the store's default,
   exactly as before 1.28. A saved pick the plugin no longer lists isn't sent,

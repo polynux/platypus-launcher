@@ -615,8 +615,12 @@ export namespace types {
   export interface LaunchChoices {
     choices: types.LaunchChoice[];
     default?: string;
-    picked?: string;
-    ask?: boolean;
+    pick: types.LaunchPick;
+  }
+
+  export interface LaunchPick {
+    kind: string;
+    id?: string;
   }
 
   export interface LauncherSettings {

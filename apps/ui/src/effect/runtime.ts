@@ -38,6 +38,7 @@ import type {
   InstallChoices,
   Job,
   LaunchChoices,
+  LaunchPick,
   Notice,
   LauncherSettings,
   Library,
@@ -150,14 +151,13 @@ export const LauncherApi = {
 
   launchGame: (game: Game) => call<Notice>('LaunchGame', () => App.LaunchGame(backend(game))),
 
-  // The game's launch entries (protocol 1.28), with `ask` when Play asks which
-  // one to start. '' forgets the saved pick.
+  // The game's launch entries (protocol 1.28) and what Play does with them.
   getLaunchChoices: (game: Game) =>
     call<LaunchChoices>('GetLaunchChoices', async () => {
       const c = await App.GetLaunchChoices(backend(game));
       return { ...c, choices: c.choices ?? [] };
     }),
-  setLaunchChoice: (gameId: string, choiceId: string) => call<void>('SetLaunchChoice', () => App.SetLaunchChoice(gameId, choiceId)),
+  setLaunchPick: (gameId: string, pick: LaunchPick) => call<void>('SetLaunchPick', () => App.SetLaunchPick(gameId, pick)),
 
   // A game invite's Join: the same launch with the raw join fragment, which
   // the core parses against the allowlist before anything runs (1.24).

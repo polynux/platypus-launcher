@@ -13,8 +13,10 @@ import { ErrorNotice } from './ErrorNotice';
 import { Modal, ModalFoot, ModalHead } from './Modal';
 
 /** Asks which of a game's launch entries to start (protocol 1.28): the store's
- *  own list, its default first and picked. "Remember" saves the pick before
- *  the launch; one that can't be saved says so and launches nothing yet. */
+ *  own list, the first one picked, its default marked when it names one.
+ *  "Remember" saves the pick before the launch (the store's default as such,
+ *  whichever entry that is later); one that can't be saved says so and
+ *  launches nothing yet. */
 export function LaunchChoiceDialog({ game, choices, onDone }: {
   game: Game;
   choices: LaunchChoices;
@@ -33,7 +35,7 @@ export function LaunchChoiceDialog({ game, choices, onDone }: {
     setBusy(true);
     setError(null);
     try {
-      if (remember) await Effect.runPromise(LauncherApi.setLaunchChoice(game.id, id));
+      if (remember) await Effect.runPromise(LauncherApi.setLaunchPick(game.id, id === choices.default ? { kind: 'default' } : { kind: 'entry', id }));
       onDone(id);
     } catch (e) {
       setError(coreErrMsg(e));
