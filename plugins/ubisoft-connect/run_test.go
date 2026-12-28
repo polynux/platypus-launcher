@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"io"
 	"testing"
+	"time"
 )
 
 // A run whose driver returned (a game keeps its client up, say) still holds
@@ -38,11 +39,53 @@ func TestRunKeepsNoEventOnceItsDriverReturned(t *testing.T) {
 	}
 }
 
-// "Arrêter" pressed on a tool that just ended finds no program to close: the
-// core ends the run 4 s later (internal/session, noGameWait), and the client
-// must have been asked to quit by then.
-func TestQuitAskedBeforeTheCoreStops(t *testing.T) {
-	if asked := s1Defaults["GONE"] + s1Defaults["PROGRAM"]; asked > 4 {
-		t.Errorf("the client is asked to quit up to %v s after the last program ended, want 4 at most", asked)
+// "Arrêter" on a running tool stays polite only if the client quit before the
+// core's stop gives up on it, clientEndWait after the tool closed
+// (internal/session; copied here, as is the client's quit seen live). This
+// only checks the constants, not a stop.
+func TestQuitFitsTheCoreStop(t *testing.T) {
+	const clientEndWait, clientQuit, margin = 30, 8, 5
+	if took := s1Defaults["GONE"] + s1Defaults["PROGRAM"] + clientQuit; took > clientEndWait-margin {
+		t.Errorf("the client is gone up to %v s after the tool closed, want %v at most", took, clientEndWait-margin)
+	}
+}
+
+// The core takes any status but "running" for the game's end and never follows
+// it again: what the client says before the real end leaves "running" alone.
+func TestRunningIsNotTakenBack(t *testing.T) {
+	outMu.Lock()
+	stdout := out
+	out = bufio.NewWriter(io.Discard)
+	outMu.Unlock()
+	t.Cleanup(func() {
+		s1.Lock()
+		delete(s1.status, "635")
+		s1.Unlock()
+		outMu.Lock()
+		out = stdout
+		outMu.Unlock()
+	})
+	for _, tc := range []struct {
+		name     string
+		followed bool // by its programs, without a session
+		messages []string
+	}{
+		{"started again during a session", false, []string{"MessagePlayStart", "MessagePlaySessionStarted", "MessagePlayStart"}},
+		{"play ended under a program without a session", true, []string{"MessagePlayStart", "MessagePlayEnd"}},
+	} {
+		s1.Lock()
+		s1.status["635"] = launchState{asked: time.Now()}
+		s1.Unlock()
+		r := &s1Run{id: "r1", launch: "635", playing: map[string]bool{}}
+		for i, name := range tc.messages {
+			r.observe(s1Event{Name: name, P: []byte(`{"myGameId":635}`)})
+			if i == 0 && tc.followed {
+				r.followed = true
+				setLaunchStatus("635", "running", "")
+			}
+		}
+		if st, _ := s1LaunchStatus("635", 0); st.State != "running" {
+			t.Errorf("%s: status %q, want running", tc.name, st.State)
+		}
 	}
 }

@@ -67,7 +67,8 @@ var s1Defaults = map[string]float64{
 	"DISK":     15,   // the install registry catching up after the run closed
 	"GAME":     600,  // a launch with no game session (starting, or saves syncing after it) and no news
 	"PROGRAM":  1,    // between two looks at the game's processes while it has no session
-	"GONE":     3,    // none of them left for this long: an entry other than the default ended
+	"GONE":     10,   // none of them left for this long (a launcher starting its game from a cold disk): an entry other than the default ended
+	"INSTALL":  120,  // no install news for this long: the install is over, unsaid (seen live: 25 s from its first message to the game's launch)
 }
 
 func s1Timeout(name string) time.Duration {
@@ -152,9 +153,14 @@ type s1Run struct {
 	// other: the user picked another launch entry than the default: it may be
 	// a tool that never gets a session.
 	other bool
-	// installing: the client runs the game's install scripts and dependency
-	// installers, which can be in the game's folder, before the game.
-	installing bool
+	// running: the launch was reported running. The core takes any other
+	// status for the game's end: only "idle" may follow.
+	running bool
+	// installing is the client's last word on the game's install scripts and
+	// dependency installers, which can be in the game's folder and run before
+	// the game ("" when none run), and installSeen when it came.
+	installing  string
+	installSeen time.Time
 	// followed: with no session, a program from dir, the launched game's
 	// folder, was seen running; program is its pid, and programSeen when one
 	// last ran (zero once they ended).
@@ -490,20 +496,19 @@ func (r *s1Run) observe(ev s1Event) {
 		}
 		if g == r.launch {
 			r.started = true
-			// Said again under a followed program, it changes nothing: the
-			// core takes any state but "running" for the game's end.
-			if !r.followed || r.session {
-				r.statusLaunching()
+			if !r.running {
+				setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), gameTitle(r.prefix, g)))
 			}
 		}
 	case "MessageRunningInstallScript", "MessageInstallingDependency":
-		r.installing = true
-		if r.followed && !r.session { // that was an installer
-			r.followed, r.program, r.programSeen = false, "", time.Time{}
-			r.statusLaunching()
+		if r.installing != ev.Name {
+			logf("info", "stage 1 run "+r.id+": the client installs ("+ev.Name+")")
 		}
+		r.installing, r.installSeen = ev.Name, time.Now()
+		r.program, r.programSeen = "", time.Time{} // that was an installer
 	case "MessagePlayLaunchingGame":
-		r.installing = false
+		logf("info", "stage 1 run "+r.id+": the client launches the game ("+ev.Name+")")
+		r.installing = ""
 	case "MessagePlaySessionStarted":
 		if g != "" {
 			r.playing[g] = true
@@ -512,7 +517,7 @@ func (r *s1Run) observe(ev s1Event) {
 		// game.clientStatus (no process to find, protocol 1.26).
 		if g == r.launch {
 			r.session = true
-			setLaunchStatus(r.launch, "running", "")
+			r.statusRunning()
 		}
 	case "MessagePlaySessionEnded":
 		was := r.playing[g]
@@ -556,8 +561,19 @@ func (r *s1Run) observe(ev s1Event) {
 	}
 }
 
-func (r *s1Run) statusLaunching() {
-	setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), gameTitle(r.prefix, r.launch)))
+func (r *s1Run) statusRunning() {
+	r.running = true
+	setLaunchStatus(r.launch, "running", "")
+}
+
+// installs says whether the client still installs what the game needs, as far
+// as it told.
+func (r *s1Run) installs() bool {
+	if r.installing != "" && time.Since(r.installSeen) >= s1Timeout("INSTALL") {
+		logf("info", "stage 1 run "+r.id+": no install news since "+r.installing+"; following the game's programs again")
+		r.installing = ""
+	}
+	return r.installing != ""
 }
 
 // wait takes items until done accepts one (and returns it), the run
@@ -1195,7 +1211,7 @@ func (r *s1Run) play() error {
 			if end == quitRefused && !ran {
 				// The game runs, though the client never said so.
 				ran = true
-				setLaunchStatus(app, "running", "")
+				r.statusRunning()
 			}
 		case "":
 			ran = ran || r.playing[app]
@@ -1242,10 +1258,11 @@ func (r *s1Run) waitPlay(bound time.Duration, what string) (s1Item, error) {
 			return it, err
 		}
 		_, playing := r.playing[r.launch]
+		installs := r.installs()
 		switch {
-		case r.look():
+		case !installs && r.look():
 			began = r.programSeen
-		case (r.other || !playing) && !r.programSeen.IsZero() && time.Since(r.programSeen) >= s1Timeout("GONE"):
+		case !installs && (r.other || !playing) && !r.programSeen.IsZero() && time.Since(r.programSeen) >= s1Timeout("GONE"):
 			r.programSeen = time.Time{}
 			return it, s1Fail("ended", what)
 		case time.Since(began) >= bound:
@@ -1257,7 +1274,7 @@ func (r *s1Run) waitPlay(bound time.Duration, what string) (s1Item, error) {
 // look says whether a program of the launched game's runs, while the client
 // started it and announces no session; the game then counts as running.
 func (r *s1Run) look() bool {
-	if !r.started || r.session || r.installing {
+	if !r.started || r.session {
 		return false
 	}
 	if r.program = programIn(r.prefix, r.dir, r.program); r.program == "" {
@@ -1267,11 +1284,12 @@ func (r *s1Run) look() bool {
 		logf("info", "stage 1 run "+r.id+": the game runs without a session; following its programs")
 	}
 	r.followed, r.programSeen = true, time.Now()
-	setLaunchStatus(r.launch, "running", "")
+	r.statusRunning()
 	return true
 }
 
-// lookAgain is look on a fresh scan, for what can't be undone.
+// lookAgain is look on a fresh scan, for what can't be undone: not even an
+// installer is cut.
 func (r *s1Run) lookAgain() bool {
 	forgetProcesses()
 	return r.look()

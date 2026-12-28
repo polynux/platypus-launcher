@@ -266,18 +266,45 @@ func TestStage1DependenciesAreNoGame(t *testing.T) {
 				p.fc.event("r1", tc.message, nil)
 			}
 			end := p.program("_CommonRedist/vcredist_x64.exe")
+			status := "launching"
 			if tc.seenFirst {
-				p.waitStatus("running")
+				status = "running" // the core heard it: taking it back would end the game
+				p.waitStatus(status)
 				p.fc.event("r1", tc.message, nil)
-				p.waitStatus("launching")
 			}
-			p.stays("launching", 2500*time.Millisecond)
+			p.stays(status, 2500*time.Millisecond)
 			end()
-			p.stays("launching", 1500*time.Millisecond)
+			p.stays(status, 1500*time.Millisecond)
 			p.event("MessagePlayLaunchingGame")
 			p.program("SettingsApplication.exe")
 			p.waitStatus("running")
 			p.quits()
 		})
 	}
+}
+
+// A client that tells of an install script and never that it launches the game:
+// the programs are followed again once it said nothing of an install for a
+// while. Until then the client isn't asked to quit under one that runs.
+func TestStage1InstallNeverSaidOver(t *testing.T) {
+	p := startPlay(t, "1", map[string]string{"PLATYPUS_UBISOFT_T_INSTALL": "3"})
+	p.fc.event("r1", "MessageRunningInstallScript", nil)
+	end := p.program("SettingsApplication.exe")
+	p.stays("launching", 1500*time.Millisecond)
+	p.waitStatus("running")
+	end()
+	p.fc.waitSend("MessageShutdown")
+	p.quits()
+
+	p = startPlay(t, "1", map[string]string{"PLATYPUS_UBISOFT_T_GAME": "2"})
+	p.fc.event("r1", "MessageRunningInstallScript", nil)
+	end = p.program("SettingsApplication.exe")
+	p.waitStatus("running") // past GAME
+	p.stays("running", 3*time.Second)
+	if n := p.fc.sendCount("MessageShutdown"); n != 0 {
+		t.Fatalf("the client was asked to quit %d times while a program of the game's runs", n)
+	}
+	end()
+	p.fc.waitSend("MessageShutdown")
+	p.quits()
 }

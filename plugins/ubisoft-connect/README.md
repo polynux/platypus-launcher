@@ -78,21 +78,25 @@ registry selects.** Each run:
    names: `game.clientStatus` says `launching` on `MessagePlayStart`,
    `running` on `MessagePlaySessionStarted`, `idle` on
    `MessagePlaySessionEnded`, and the client is kept up until
-   `MessagePlayEnd`, so its cloud-save sync finishes. With no session 10
-   minutes after `MessagePlayStart`, or no `MessagePlayEnd` 10 minutes after
-   the session ended, the client is asked to quit all the same: it refuses
-   if a game runs). A program that never talks to the client (a settings tool
-   among the launch entries, say) gets no session: from `MessagePlayStart` until
-   there is one, the game also counts as `running` once a program runs in this
-   prefix from its install folder (the rule "Arrêter" closes them by, below),
-   except while the client runs its install scripts and dependency installers
+   `MessagePlayEnd`, so its cloud-save sync finishes. Once `running` was said,
+   only `idle` follows: the core takes any other status for the game's end.
+   With no session 10 minutes after the client's last play message or the last
+   program seen (below), or no `MessagePlayEnd` 10 minutes after the session
+   ended, the client is asked to quit all the same: it refuses if a game runs).
+   A program that never talks to the client (a settings tool among the launch
+   entries, say) gets no session: from `MessagePlayStart` until there is one,
+   the game also counts as `running` once a program runs in this prefix from
+   its install folder (the rule "Arrêter" closes them by, below), except while
+   the client runs its install scripts and dependency installers
    (`MessageRunningInstallScript` or `MessageInstallingDependency`, to
-   `MessagePlayLaunchingGame`). For an entry other than the default, the client
-   is asked to quit 3 s after the last program ended; the default one is a game
-   that talks to the client, whose launcher can end well before the game shows,
-   so only the client's messages and the 10 minutes above end it. The client is
-   neither asked to quit nor stopped while such a program runs, and the status
-   goes `idle` only once it quit. Once there is a session, only the client's
+   `MessagePlayLaunchingGame`, or 2 minutes without either of the first two;
+   the log has each step). The client is asked to quit 10 s after the last
+   program ended, for an entry other than the default, or once the client sent
+   `MessagePlayEnd`. Until it does, the default entry is a game that talks to
+   the client, whose launcher can end well before the game shows: only the
+   client's messages and the 10 minutes above end it. The client is neither
+   asked to quit nor stopped while such a program runs, and the status goes
+   `idle` only once it quit. Once there is a session, only the client's
    messages count;
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
@@ -287,7 +291,8 @@ noted in #195.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
   `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`,
-  `POLL`, `DISK`, `GAME`, `PROGRAM`, `GONE`; defaults in `stage1.go`).
+  `POLL`, `DISK`, `GAME`, `PROGRAM`, `GONE`, `INSTALL`; defaults in
+  `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
   check; `PLATYPUS_UBISOFT_WINE_TMP`: the folder holding Wine's
   `.wine-<uid>` server dirs; `PLATYPUS_UBISOFT_WINESERVER_GRACE`: how long a
