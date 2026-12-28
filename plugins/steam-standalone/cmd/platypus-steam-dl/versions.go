@@ -604,8 +604,9 @@ func versionResult(rt resolvedTarget, depots []fetchedDepot, res map[string]any)
 }
 
 // runVersions answers the plugin's versions list: PICS branches with their
-// per-depot manifests, and the app's launch entries from the same read. Unknown apps and CM failures are errors; an empty
-// branch list would install the wrong build, so it errors too.
+// per-depot manifests, and the app's launch entries from the same read.
+// Unknown apps and CM failures are errors; an empty branch list would install
+// the wrong build, so it errors too.
 func runVersions(ctx context.Context, req request) error {
 	if req.AppID == 0 {
 		return fmt.Errorf("app_id is missing")

@@ -62,8 +62,8 @@ interface GamePageProps {
   onStop: () => void;
   onForceStop: () => void;
   launching: boolean;
-  /** Starts the game; the app shows it as launching until this settles. */
-  /** Null when the user canceled it. */
+  /** Starts the game; the app shows it as launching until this settles. Null
+   *  when the user canceled it. */
   onLaunch(): Promise<Notice | null>;
   session?: SessionEvent;
   refreshing?: boolean;
