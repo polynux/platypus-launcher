@@ -113,6 +113,24 @@ docs are listed. The game page shows the placement with each listing.
 
 Subscribing and unsubscribing are account writes and aren't offered yet.
 
+## Launch entries
+
+Steam lists an app's launch entries (DirectX 11 or 12, Vulkan, a benchmark) in
+its app info, under `config/launch`. `platypus-steam-dl` reads them with the
+depots, so an install or an update records them in `installed.json`; a game
+installed before 0.34.0 gets them from the update check of the library listing.
+`game.launchChoices` (protocol 1.28) answers from that record, without a network
+call, the entries this install can start: for its OS (`oslist`), this machine
+(`osarch`), its beta branch (`betakey`) and its add-ons (`ownsdlc`), and whose
+program is on disk. Steam's default is the entry of type `default`, else the
+first one with no type. The picked entry starts with its own executable,
+arguments and working folder.
+
+With no pick, the game starts as before: the executable the plugin found in the
+folder, with no arguments, which is not always the one of Steam's default
+entry. A game in client mode lists nothing: the Steam client starts it, and asks
+by itself.
+
 ## Redeem a code
 
 **Redeem a code** registers a Steam product code on your account
@@ -141,6 +159,8 @@ borrowed game is in use, the launch is refused (`game.launchSpec` answers
 
 ## Not checked live yet
 
+- The launch entries of a real app info (`config/launch`): the tests use a
+  written one.
 - Password login on a real account (email code, app code, app confirmation).
 - A real manifest with symlinked folders.
 - The unit of the CDN token expiry time.

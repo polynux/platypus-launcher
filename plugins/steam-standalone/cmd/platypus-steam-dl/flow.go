@@ -144,6 +144,7 @@ func fetchDepots(ctx context.Context, s *session) ([]fetchedDepot, string, resol
 	if err != nil {
 		return nil, "", resolvedTarget{}, err
 	}
+	rt.launch = launchEntries(kv)
 	// Downstream (request codes, shared resolution) works off the request:
 	// point it at the resolved branch and its password.
 	s.req.Branch = rt.branch

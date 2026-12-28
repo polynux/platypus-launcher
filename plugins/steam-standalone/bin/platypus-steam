@@ -21,6 +21,7 @@ client, started hidden (`steam -silent`), and the game runs against it.
 
 import json
 import os
+import platform
 import queue
 import re
 import shutil
@@ -2767,6 +2768,7 @@ def versions_branches(app, timeout=None):
         req["branch_passwords"] = dict(stored)
     result = dl_run("versions", req,
                     label="Steam versions", err_code=-32002, timeout=timeout)
+    remember_launch(app, result.get("launch"))
     branches = result.get("branches") or []
     for name in result.get("refused") or []:
         drop_beta_password(app, name)
@@ -3993,7 +3995,8 @@ def follow_install(job_id, app, game_dir, dl_kind="install", version=None):
     # library cache even when the shaders were canceled.
     prev_client = (load_state("installed.json", {}).get(app) or {}).get("mode") == "client"
     installed = record_install(app, game_dir, result.get("os_used") or "linux",
-                               version_result(result), req.get("dlc"), result.get("depot_dlc"))
+                               version_result(result), req.get("dlc"), result.get("depot_dlc"),
+                               result.get("launch"))
     drop_job_meta(job_id)
     note = None
     if settings_values().get("shader") is True:
@@ -4249,12 +4252,13 @@ def version_result(result):
     return installed
 
 
-def record_install(app, game_dir, os_used, version=None, dlc=None, depot_dlc=None):
+def record_install(app, game_dir, os_used, version=None, dlc=None, depot_dlc=None, launch=None):
     """Remember the install: where it is, what runs it and which launch mode
     applies (see launch modes below). `version` is the ledger entry (build,
     channel, archiveRef) for the versions capability; `dlc` is the add-on
     selection that went on disk and `depot_dlc` its depot->DLC map, so
-    updates keep the selection and verify knows which depots are whose."""
+    updates keep the selection and verify knows which depots are whose;
+    `launch` is Steam's launch entries of the app (see launch choices)."""
     exe = find_executable(game_dir, native=os_used == "linux")
     entry = {
         "path": game_dir,
@@ -4274,6 +4278,8 @@ def record_install(app, game_dir, os_used, version=None, dlc=None, depot_dlc=Non
         entry["dlc"] = [str(x) for x in dlc]
     if depot_dlc:
         entry["depotDlc"] = {str(d): str(g) for d, g in depot_dlc.items()}
+    if launch is not None:
+        entry["launch"] = launch
     with installed_lock:
         installed = load_state("installed.json", {})
         installed[app] = entry
@@ -4405,12 +4411,18 @@ def find_native_executable(game_dir):
     except OSError:
         return ""
     best = unity or script or elf
-    if best and not os.access(best, os.X_OK):
+    return best if best and make_executable(best) else ""
+
+
+def make_executable(path):
+    """Gives a Linux program its owner exec bit when it has none (depots don't
+    always mark it). False when that failed."""
+    if not os.access(path, os.X_OK):
         try:
-            os.chmod(best, os.stat(best).st_mode | 0o100)
+            os.chmod(path, os.stat(path).st_mode | 0o100)
         except OSError:
-            return ""
-    return best
+            return False
+    return True
 
 
 # --- launch modes ----------------------------------------------------------
@@ -4623,6 +4635,107 @@ def family_launch_refusal(app):
     return None
 
 
+# --- launch choices (protocol 1.28) ----------------------------------------
+#
+# Steam's own launch entries of an app are in its app info, config/launch:
+# executable, arguments, workingdir, description and type, and in config which
+# OS, architecture, beta branch and add-on each is for. The downloader reads
+# them with the depots, so every install and update records them ("launch" in
+# installed.json), as does a versions read: a game installed before 0.34.0 gets
+# them from the update check of library.list. Nothing is fetched at Play.
+#
+# Without a choice the launch is what it always was: the executable
+# find_executable picked, with no arguments. A client-mode game lists none: the
+# Steam client starts it, and asks by itself.
+
+
+def remember_launch(app, entries):
+    """Keep an installed game's launch entries as Steam lists them now."""
+    if entries is None:
+        return
+    with installed_lock:
+        installed = load_state("installed.json", {})
+        if app in installed and installed[app].get("launch") != entries:
+            installed[app]["launch"] = entries
+            save_state("installed.json", installed)
+
+
+def path_in_game(game_dir, rel):
+    """The file or folder an app info path names inside the game's folder, or
+    "" when it isn't there. Windows entries use backslashes, and their case
+    doesn't have to match the files'."""
+    cur = game_dir
+    for part in re.split(r"[\\/]+", rel.strip()):
+        if part in ("", "."):
+            continue
+        if part == ".." or ":" in part:
+            return ""
+        exact = os.path.join(cur, part)
+        if not os.path.exists(exact):
+            try:
+                exact = next((os.path.join(cur, n) for n in sorted(os.listdir(cur))
+                              if n.lower() == part.lower()), "")
+            except OSError:
+                exact = ""
+            if not exact:
+                return ""
+        cur = exact
+    return cur
+
+
+def launch_entries(ig):
+    """The launch entries this install can start: for its OS, this machine's
+    architecture, its beta branch and its add-ons, as Steam filters them, and
+    whose program is on disk. Two that start the same thing are one."""
+    def allows(entry, key, *values):
+        wanted = re.split(r"[\s,]+", str(entry.get(key) or "").strip().lower())
+        return wanted == [""] or any(str(v).lower() in wanted for v in values)
+
+    game_dir = ig.get("path") or ""
+    native = bool(ig.get("native"))
+    out, seen = [], set()
+    for entry in ig.get("launch") or []:
+        if not (allows(entry, "oslist", "linux" if native else "windows")
+                and allows(entry, "osarch", "64" if platform.machine().endswith("64") else "32")
+                and allows(entry, "betakey", ig.get("channel") or "public")
+                and allows(entry, "ownsdlc", *(ig.get("dlc") or []))):
+            continue
+        exe = path_in_game(game_dir, entry.get("executable") or "")
+        if not os.path.isfile(exe):
+            continue
+        cwd = path_in_game(game_dir, entry["workingdir"]) if entry.get("workingdir") else ""
+        if not os.path.isdir(cwd):
+            cwd = os.path.dirname(exe)
+        # Quotes group, as on a Windows command line; a backslash is a path's.
+        args = [a.replace('"', "") for a in re.findall(r'(?:[^\s"]|"[^"]*"?)+', entry.get("arguments") or "")]
+        same = (exe, cwd, tuple(args))
+        if same in seen:
+            continue
+        seen.add(same)
+        out.append({"id": str(entry.get("id")), "exe": exe, "args": args, "cwd": cwd,
+                    "description": (entry.get("description") or "").strip(),
+                    "type": (entry.get("type") or "").lower()})
+    return out
+
+
+def launch_choices(params):
+    app = str(params.get("id") or "")
+    if not app:
+        raise RPCError("invalid params: id is required", -32602)
+    ig = load_state("installed.json", {}).get(app) or {}
+    entries = [] if ig.get("mode") == "client" else launch_entries(ig)
+    choices = []
+    for e in entries:
+        choice = {"id": e["id"], "label": e["description"]}
+        if not choice["label"]:
+            choice["label"] = ig.get("title") or f"App {app}"
+            choice["detail"] = " ".join([os.path.basename(e["exe"])] + e["args"])
+        choices.append(choice)
+    # Steam's default is the entry of type "default", else one with no type.
+    default = next((e["id"] for kind in (("default",), ("", "none")) for e in entries if e["type"] in kind), "")
+    return {"choices": choices, "default": default or (entries[0]["id"] if entries else "")}
+
+
 def launch_spec(params):
     app = str(params["id"])
     installed = load_state("installed.json", {})
@@ -4630,7 +4743,15 @@ def launch_spec(params):
     if not ig:
         raise RPCError(tr("not_installed", app=app))
     path, exe = ig.get("path") or "", ig.get("executable") or ""
-    if not exe or not os.path.isfile(exe):
+    mode = ig.get("mode") or "none"
+    picked = None
+    if params.get("choice") and mode != "client":
+        picked = next((e for e in launch_entries(ig) if e["id"] == str(params["choice"])), None)
+    if picked:
+        exe = picked["exe"]
+        if ig.get("native"):
+            make_executable(exe)
+    elif not exe or not os.path.isfile(exe):
         exe = find_executable(path, native=bool(ig.get("native")))
         if not exe:
             raise RPCError(f"couldn't find a game executable in {path or 'the install folder'}")
@@ -4640,7 +4761,6 @@ def launch_spec(params):
                 fresh[app]["executable"] = exe
                 save_state("installed.json", fresh)
         ig["executable"] = exe
-    mode = ig.get("mode") or "none"
     refusal = family_launch_refusal(app)
     if refusal:
         raise RPCError(refusal, -32002)
@@ -4648,8 +4768,8 @@ def launch_spec(params):
     if mode in ("none", "optional"):
         spec = {
             "exe": exe,
-            "args": [],
-            "cwd": os.path.dirname(exe),
+            "args": picked["args"] if picked else [],
+            "cwd": picked["cwd"] if picked else os.path.dirname(exe),
             "env": {},
             "needsWine": not native,
         }
@@ -5445,13 +5565,14 @@ def chat_unread_counts(_params):
 def initialize(params):
     set_locale((params or {}).get("locale") or "en")
     offered = (params or {}).get("protocols") or []
-    protocol = ("1.24" if "1.24" in offered else
+    protocol = ("1.28" if "1.28" in offered else
+                "1.24" if "1.24" in offered else
                 "1.22" if "1.22" in offered else
                 "1.21" if "1.21" in offered else
                 "1.19" if "1.19" in offered else
                 "1.18" if "1.18" in offered else
                 "1.17" if "1.17" in offered else "1.14")
-    return {"name": "Steam (standalone)", "version": "0.33.2", "api": API,
+    return {"name": "Steam (standalone)", "version": "0.34.0", "api": API,
             "protocol": protocol,
             "capabilities": ["library", "install", "launch", "auth", "discard", "save-context", "terms", "versions", "family",
                              "verify", "achievements", "playtime", "cloud-saves", "social", "chat", "settings", "install-options", "workshop", "redeem"],
@@ -5704,6 +5825,7 @@ METHODS = {
     "job.cancel": job_cancel,
     "job.discard": job_discard,
     "game.launchSpec": launch_spec,
+    "game.launchChoices": launch_choices,
     "family.members": family_members,
     "family.setPreferredCopy": family_set_preferred_copy,
     "game.saveContext": game_save_context,

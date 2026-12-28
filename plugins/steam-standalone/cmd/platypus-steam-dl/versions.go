@@ -75,6 +75,7 @@ type resolvedTarget struct {
 	manifests   map[uint32]uint64
 	build       string
 	versionName string
+	launch      []launchEntry
 }
 
 // parseBranches reads the PICS branch list. "public" comes first, the rest
@@ -573,7 +574,7 @@ func privateBranchInfo(cm *steamcm.Session, kv *steam.KV, appID uint32, token ui
 }
 
 // versionResult adds what the plugin records for the install ledger to an
-// install/update result: the branch, the build id and the manifest gid per
+// install/update result: the branch, the build id, the app's launch entries and the manifest gid per
 func versionResult(rt resolvedTarget, depots []fetchedDepot, res map[string]any) map[string]any {
 	manifests := map[uint32]uint64{}
 	for _, d := range depots {
@@ -597,11 +598,12 @@ func versionResult(rt resolvedTarget, depots []fetchedDepot, res map[string]any)
 	res["version_name"] = rt.versionName
 	res["manifests"] = manifests
 	res["depot_dlc"] = depotDLC
+	res["launch"] = rt.launch
 	return res
 }
 
 // runVersions answers the plugin's versions list: PICS branches with their
-// per-depot manifests. Unknown apps and CM failures are errors; an empty
+// per-depot manifests, and the app's launch entries from the same read. Unknown apps and CM failures are errors; an empty
 // branch list would install the wrong build, so it errors too.
 func runVersions(ctx context.Context, req request) error {
 	if req.AppID == 0 {
@@ -645,7 +647,7 @@ func runVersions(ctx context.Context, req request) error {
 			branches = append(branches, branchInfo{Name: name, PwdRequired: true, Manifests: map[uint32]uint64{}})
 		}
 	}
-	emit(map[string]any{"type": "result", "branches": branches, "refused": refused})
+	emit(map[string]any{"type": "result", "branches": branches, "refused": refused, "launch": launchEntries(kv)})
 	return nil
 }
 
