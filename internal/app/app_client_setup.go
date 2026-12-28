@@ -12,6 +12,7 @@ import (
 	"platypus/internal/jobs"
 	"platypus/internal/platform"
 	"platypus/internal/plugins"
+	"platypus/internal/runner"
 	"platypus/internal/stores"
 	"platypus/internal/types"
 )
@@ -85,7 +86,7 @@ func (a *App) runClientSetup(ctx context.Context, j types.Job) {
 	mkdirErr := os.MkdirAll(j.InstallDir, 0o755)
 	unlock()
 	if mkdirErr != nil {
-		fail(mkdirErr)
+		fail(runner.PrefixCreateFailed(mkdirErr))
 		return
 	}
 	if ctx.Err() != nil {

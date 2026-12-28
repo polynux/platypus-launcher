@@ -154,9 +154,9 @@ type Queue struct {
 	// (done, failed or canceled): automatic updates remember the outcome
 	// (issue #209). A canceled job is reported too; a pause is not final.
 	onEnded func(job types.Job)
-	// waits says whether a queued job has to wait for now (SetWaits). It is
-	// asked under mu; nil means none has to.
-	waits func(job types.Job) bool
+	// waits says whether a queued job has to wait for now, and why
+	// (SetWaits). It is asked under mu; nil means none has to.
+	waits func(job types.Job) (bool, *types.Notice)
 
 	mu  sync.Mutex
 	now func() time.Time // injected by tests
@@ -333,8 +333,10 @@ func (q *Queue) next(ctx context.Context) {
 			continue
 		}
 		// What it waits for ends later, and Wake asks for another pass then.
-		if q.waits != nil && q.waits(*j) {
-			continue
+		if q.waits != nil {
+			if waiting, _ := q.waits(*j); waiting {
+				continue
+			}
 		}
 		job = j
 	}
@@ -540,10 +542,11 @@ func (q *Queue) SetOnEnded(f func(job types.Job)) {
 
 // SetWaits installs the check that keeps a queued job waiting while the ones
 // after it may start: an automatic update whose game runs (issue #209), a job
-// whose store client is taken. It runs under the queue's lock, so it must not
-// call the queue. It wakes the queue: a job that waited on the old answer may
-// start now.
-func (q *Queue) SetWaits(f func(job types.Job) bool) {
+// whose store client is taken. The notice, when there is one, tells the user
+// what the job waits for (Job.Waiting). f runs under the queue's lock, so it
+// must not call the queue. SetWaits wakes the queue: a job that waited on the
+// old answer may start now.
+func (q *Queue) SetWaits(f func(job types.Job) (bool, *types.Notice)) {
 	q.mu.Lock()
 	q.waits = f
 	q.mu.Unlock()
@@ -551,15 +554,19 @@ func (q *Queue) SetWaits(f func(job types.Job) bool) {
 }
 
 // Wake asks for another scheduling pass, e.g. when a game session ends and an
-// automatic update may start (issue #209).
+// automatic update may start (issue #209). What a job waited for is over even
+// when its turn hasn't come, so the list is sent again.
 func (q *Queue) Wake() {
+	q.mu.Lock()
+	q.send()
+	q.mu.Unlock()
 	q.signal()
 }
 
 // WhileIdle runs claim if source has no job running, and says whether it did.
 // None starts before claim returns, so a job either stops the claim or meets
-// what it took (SetWaits); a queued one waits behind it. claim must not call
-// the queue.
+// what it took (SetWaits); a queued one waits behind it, and the list sent
+// here says so. claim must not call the queue.
 func (q *Queue) WhileIdle(source string, claim func()) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -569,6 +576,7 @@ func (q *Queue) WhileIdle(source string, claim func()) bool {
 		}
 	}
 	claim()
+	q.send()
 	return true
 }
 
@@ -1025,6 +1033,9 @@ func (q *Queue) list() []types.Job {
 	out := make([]types.Job, len(q.jobs))
 	for i, j := range q.jobs {
 		out[i] = *j
+		if j.State == StateQueued && q.waits != nil {
+			_, out[i].Waiting = q.waits(*j)
+		}
 	}
 	return out
 }
@@ -1312,14 +1323,22 @@ func (q *Queue) changed(state bool) {
 		q.lastSave = now
 		q.noteSave(q.save())
 	}
-	if q.emit != nil && (state || now.Sub(q.lastEmit) >= emitEvery) {
+	if state || now.Sub(q.lastEmit) >= emitEvery {
 		q.lastEmit = now
-		select {
-		case <-q.pending:
-		default:
-		}
-		q.pending <- q.list()
+		q.send()
 	}
+}
+
+// send emits the list as it is now. Callers hold q.mu.
+func (q *Queue) send() {
+	if q.emit == nil {
+		return
+	}
+	select {
+	case <-q.pending:
+	default:
+	}
+	q.pending <- q.list()
 }
 
 func (q *Queue) save() error {

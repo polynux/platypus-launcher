@@ -352,13 +352,18 @@ func (a *App) stopRefreshes(ctx context.Context, stop func(source string) bool) 
 func (a *App) refreshNotice(source string, r sourceRefresh) *types.Notice {
 	switch {
 	case r.job != "":
-		name := a.clientName(source)
-		n := types.NewNotice("client.refreshing", fmt.Sprintf("Reading %s's library", name), map[string]string{"client": name})
-		return &n
+		return a.readingNotice(source)
 	case r.err != nil:
 		return &types.Notice{Message: r.err.Error(), Code: apperr.CodeOf(r.err), Params: apperr.ParamsOf(r.err)}
 	}
 	return nil
+}
+
+// readingNotice says that a source's client is reading its library.
+func (a *App) readingNotice(source string) *types.Notice {
+	name := a.clientName(source)
+	n := types.NewNotice("client.refreshing", fmt.Sprintf("Reading %s's library", name), map[string]string{"client": name})
+	return &n
 }
 
 // refreshWarnings puts the refreshes in the sources' warnings. A library

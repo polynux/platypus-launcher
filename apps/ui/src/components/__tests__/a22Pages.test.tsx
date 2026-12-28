@@ -200,13 +200,9 @@ describe('a22 downloads', () => {
       <DownloadsView
         {...props}
         jobs={[
-          mkJob({ id: 'a', source: 'ubisoft-connect', state: 'queued', title: 'Held' }),
+          mkJob({ id: 'a', source: 'ubisoft-connect', state: 'queued', title: 'Held', waiting: { code: 'client.refreshing', params: { client: 'Ubisoft Connect' }, message: 'raw' } }),
           mkJob({ id: 'b', source: 'ubisoft-connect', state: 'paused', title: 'Paused one' }),
           mkJob({ id: 'c', source: 'gog', state: 'queued', title: 'Free' }),
-        ]}
-        warnings={[
-          { source: 'ubisoft-connect', message: 'raw', refreshing: true, notice: { code: 'client.refreshing', params: { client: 'Ubisoft Connect' }, message: 'raw' } },
-          { source: 'gog', message: 'raw', needs_auth: true, notice: { code: 'client.signIn', params: { client: 'GOG' }, message: 'raw' } },
         ]}
       />,
     );

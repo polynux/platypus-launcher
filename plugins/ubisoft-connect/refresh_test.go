@@ -196,7 +196,7 @@ func TestRefreshRefused(t *testing.T) {
 func TestRefreshWithoutIsolation(t *testing.T) {
 	for _, tc := range []struct{ sysctl, value, why string }{
 		{"user/max_user_namespaces", "0", "(user.max_user_namespaces = 0)"},
-		{"kernel/apparmor_restrict_unprivileged_userns", "1", "(AppArmor)"},
+		{"kernel/apparmor_restrict_unprivileged_userns", "1", "(AppArmor: kernel.apparmor_restrict_unprivileged_userns = 1)"},
 	} {
 		t.Run(tc.sysctl, func(t *testing.T) {
 			root := t.TempDir()
@@ -214,11 +214,13 @@ func TestRefreshWithoutIsolation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = client.Process.Kill(); _ = client.Wait() }()
-			refreshRefused(t, sess, prefix, -32000, "can't run in the background: the system blocks user namespaces "+tc.why)
+			refreshRefused(t, sess, prefix, -32000, "can't run in the background: the system blocks the isolation Platypus needs "+tc.why+", so Ubisoft games can't be read or started hidden.")
+			refreshRefused(t, sess, prefix, -32000, "issue #10")
 			if err := sess.Notify("locale.changed", map[string]string{"locale": "fr-FR"}); err != nil {
 				t.Fatal(err)
 			}
-			refreshRefused(t, sess, prefix, -32000, "le système bloque les espaces de noms utilisateur "+tc.why)
+			refreshRefused(t, sess, prefix, -32000, "le système bloque l'isolation dont Platypus a besoin "+tc.why+", donc les jeux Ubisoft ne peuvent être ni lus ni lancés de façon cachée.")
+			refreshRefused(t, sess, prefix, -32000, "ticket #10")
 			if reg, err := os.ReadFile(filepath.Join(prefix, "user.reg")); err != nil || string(reg) != stage1UserReg {
 				t.Fatalf("user.reg = %s (%v), want it untouched", reg, err)
 			}

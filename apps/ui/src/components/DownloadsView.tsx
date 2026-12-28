@@ -2,12 +2,13 @@
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Pause, Play, RotateCcw, Trash2, X } from 'lucide-react';
-import type { Game, Job, SourceWarning } from '../types';
+import type { Game, Job } from '../types';
 import { EmptyState, ListRow, MonoLabel, Section, ViewHeader, cx } from './ui';
 import { Button } from './ds/button';
 import { saveSkippedNote } from '../lib/plainError';
 import { formatBytes } from '../lib/games';
-import { jobWaitReason, leavesDownload } from '../lib/jobs';
+import { noticeText } from '../lib/coreError';
+import { leavesDownload } from '../lib/jobs';
 import { currentLocale } from '../lib/format';
 import { useVariant } from '../lib/theme';
 import { AtlasDownloads } from './AtlasDownloads';
@@ -16,8 +17,6 @@ export interface DownloadsViewProps {
   jobs: Job[];
   /** The library, for the queue art and recent thumbnails. Optional: without it the rows render text-only. */
   games?: Game[];
-  /** The library's warnings: they say which store's client is reading its library, which its queued jobs wait for. */
-  warnings?: SourceWarning[];
   onAction: (action: 'cancel' | 'retry' | 'pause' | 'resume' | 'discard', id: string) => void;
   onPauseAll: () => void;
   onResumeAll: () => void;
@@ -77,7 +76,7 @@ function formatFinished(ms: number): string {
   return new Date(ms).toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function JobRow({ job, waitReason, onAction, onOpenGame }: { job: Job; waitReason?: string } & Pick<DownloadsViewProps, 'onAction' | 'onOpenGame'>) {
+function JobRow({ job, onAction, onOpenGame }: { job: Job } & Pick<DownloadsViewProps, 'onAction' | 'onOpenGame'>) {
   const { t } = useTranslation(['downloads', 'common']);
   // An update Platypus started by itself says so (issue #209), so a
   // background update never reads like one the user asked for.
@@ -98,7 +97,7 @@ function JobRow({ job, waitReason, onAction, onOpenGame }: { job: Job; waitReaso
         : job.state === 'paused'
           ? [sizes, t('downloads:job.resumeNote')].filter(Boolean).join(' · ')
           : job.state === 'queued'
-            ? waitReason ?? (job.phase === 'resuming' || job.phase?.includes('restart') ? job.phase : t('downloads:job.waiting'))
+            ? job.waiting ? noticeText(job.waiting) : job.phase === 'resuming' || job.phase?.includes('restart') ? job.phase : t('downloads:job.waiting')
             : formatFinished(job.updated_at);
   const note = saveSkippedNote(job.leftover, t) ?? (job.state === 'canceled' ? job.leftover : undefined);
   return (
@@ -171,16 +170,16 @@ function JobRow({ job, waitReason, onAction, onOpenGame }: { job: Job; waitReaso
   );
 }
 
-export function DownloadsView({ jobs, games = [], warnings = [], onAction, onPauseAll, onResumeAll, onClear, onOpenGame }: DownloadsViewProps) {
+export function DownloadsView({ jobs, games = [], onAction, onPauseAll, onResumeAll, onClear, onOpenGame }: DownloadsViewProps) {
   // One branch per view root (issue #156): the downloads presentation, not the shell.
   const presentation = useVariant('downloads.presentation');
   if (presentation === 'cards') {
-    return <AtlasDownloads jobs={jobs} games={games} warnings={warnings} onAction={onAction} onPauseAll={onPauseAll} onResumeAll={onResumeAll} onClear={onClear} onOpenGame={onOpenGame} />;
+    return <AtlasDownloads jobs={jobs} games={games} onAction={onAction} onPauseAll={onPauseAll} onResumeAll={onResumeAll} onClear={onClear} onOpenGame={onOpenGame} />;
   }
-  return <ClassicDownloads jobs={jobs} warnings={warnings} onAction={onAction} onClear={onClear} onOpenGame={onOpenGame} />;
+  return <ClassicDownloads jobs={jobs} onAction={onAction} onClear={onClear} onOpenGame={onOpenGame} />;
 }
 
-function ClassicDownloads({ jobs, warnings = [], onAction, onClear, onOpenGame }: Omit<DownloadsViewProps, 'games' | 'onPauseAll' | 'onResumeAll'>) {
+function ClassicDownloads({ jobs, onAction, onClear, onOpenGame }: Omit<DownloadsViewProps, 'games' | 'onPauseAll' | 'onResumeAll'>) {
   const { t } = useTranslation(['downloads', 'nav']);
   const active = jobs.filter((j) => j.state === 'queued' || j.state === 'running' || j.state === 'paused');
   const finished = jobs.filter((j) => !active.includes(j)).sort((a, b) => b.updated_at - a.updated_at);
@@ -215,7 +214,7 @@ function ClassicDownloads({ jobs, warnings = [], onAction, onClear, onOpenGame }
           {active.length > 0 && (
             <Section className="mb-8">
               <MonoLabel className="mb-3">{t('downloads:section.queue')}</MonoLabel>
-              <div className="space-y-2">{active.map((j) => <JobRow key={j.id} job={j} waitReason={jobWaitReason(j, warnings)} onAction={onAction} onOpenGame={onOpenGame} />)}</div>
+              <div className="space-y-2">{active.map((j) => <JobRow key={j.id} job={j} onAction={onAction} onOpenGame={onOpenGame} />)}</div>
             </Section>
           )}
           {finished.length > 0 && (

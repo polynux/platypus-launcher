@@ -3,8 +3,10 @@ package runner
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"platypus/internal/apperr"
 	"platypus/internal/types"
 )
 
@@ -92,6 +94,24 @@ func TestPrefixPathPrecedence(t *testing.T) {
 	}
 	if got, want := PrefixPath(game, home, ""), filepath.Join(home, ".local/share/platypus/prefixes", "g1"); got != want {
 		t.Fatalf("default = %q, want %q", got, want)
+	}
+}
+
+// A prefix folder that can't be created refuses the launch in the user's
+// language, with the path in the reason.
+func TestPrefixFolderCreationFails(t *testing.T) {
+	home := t.TempDir()
+	file := filepath.Join(home, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := BuildCommandFor(types.Game{ID: "g"}, types.ProtonVersion{}, Target{Exe: "/tmp/game.exe"}, false, file, home)
+	if apperr.CodeOf(err) != "prefix.createFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], file) {
+		t.Fatalf("BuildCommandFor over a file: %v, want prefix.createFailed with the path", err)
+	}
+	// Logs and clients without the catalog still read what failed.
+	if !strings.Contains(err.Error(), "Wine prefix folder") || strings.Contains(apperr.ParamsOf(err)["error"], "Wine prefix folder") {
+		t.Fatalf("BuildCommandFor over a file: message %q, param %q; want the context in the message only", err, apperr.ParamsOf(err)["error"])
 	}
 }
 

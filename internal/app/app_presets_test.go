@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"platypus/internal/apperr"
@@ -324,6 +325,24 @@ func TestApplyPrefixPresetUsesPinnedPrefix(t *testing.T) {
 	}
 	if st, err := os.Stat(pin); err != nil || !st.IsDir() {
 		t.Fatalf("pinned prefix %s: %v", pin, err)
+	}
+}
+
+// A prefix folder that can't be created is said in the user's language, with
+// the path in the reason.
+func TestApplyPrefixPresetWithoutAFolder(t *testing.T) {
+	t.Parallel()
+	a, home := presetApp(t)
+	id := presetExeGame(t, a, home, "Blocked")
+	file := filepath.Join(home, "file")
+	mustWrite(t, file, nil, 0o644)
+	pin := filepath.Join(file, "pfx")
+	if err := a.settings.SetGameSettings(id, map[string]any{"wine_prefix": pin}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := a.ApplyPrefixPreset(id, "builtin:vc-fonts")
+	if apperr.CodeOf(err) != "prefix.createFailed" || !strings.Contains(apperr.ParamsOf(err)["error"], file) {
+		t.Fatalf("ApplyPrefixPreset over a file: %v, want prefix.createFailed with the path", err)
 	}
 }
 

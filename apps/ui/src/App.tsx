@@ -1366,7 +1366,6 @@ export function AppContent() {
           <DownloadsView
             jobs={jobs}
             games={games}
-            warnings={warnings}
             onAction={jobAction}
             onPauseAll={() => { Effect.runPromise(LauncherApi.pauseAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}
             onResumeAll={() => { Effect.runPromise(LauncherApi.resumeAllJobs()).catch((err) => notify(coreErrMsg(err), 'err')); }}

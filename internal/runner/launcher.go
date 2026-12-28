@@ -8,9 +8,19 @@ import (
 	"regexp"
 	"strings"
 
+	"platypus/internal/apperr"
 	"platypus/internal/datadir"
 	"platypus/internal/types"
 )
+
+// PrefixCreateFailed is the coded error for a Wine prefix folder that can't
+// be created: the message keeps what it was about for logs and clients
+// without the catalog, the "error" param carries the cause for the UI.
+func PrefixCreateFailed(err error) error {
+	return apperr.Wrap("prefix.createFailed",
+		fmt.Errorf("cannot create the Wine prefix folder: %w", err),
+		map[string]string{"error": err.Error()})
+}
 
 // Target is what the pipeline runs: the game's own executable, or what a
 // store plugin's launch spec asked for.
@@ -83,7 +93,7 @@ func BuildCommandFor(game types.Game, runner types.ProtonVersion, target Target,
 		// Previews resolve the path without creating it (CORE-8).
 		if !preview {
 			if err := os.MkdirAll(prefixPath, 0o755); err != nil {
-				return nil, nil, fmt.Errorf("cannot create Proton prefix %s: %w", prefixPath, err)
+				return nil, nil, PrefixCreateFailed(err)
 			}
 		}
 		env["WINEPREFIX"] = prefixPath

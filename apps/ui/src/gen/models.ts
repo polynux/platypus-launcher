@@ -595,6 +595,7 @@ export namespace types {
     auto?: boolean;
     confirmed?: boolean;
     terms?: types.JobTerm[];
+    waiting?: types.Notice | null;
   }
 
   export interface JobTerm {

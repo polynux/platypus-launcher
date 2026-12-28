@@ -10,7 +10,7 @@
 // body. The game-colour switch lives in Settings > Appearance (#134), not here.
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, ArrowDownToLine, Check, ChevronDown, CircleAlert, Clock, Cpu, HardDriveDownload, Layers, Menu, Plus, Puzzle, Search, Settings, SlidersHorizontal, Square, Star, Sparkles, Ticket, Users, Rows3, LayoutGrid, Table2, WifiOff, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowDownToLine, Check, ChevronDown, CircleAlert, Clock, Cpu, HardDriveDownload, Layers, Menu, Plus, Puzzle, Search, Settings, SlidersHorizontal, Square, Star, Sparkles, Store as StoreIcon, Ticket, Users, Rows3, LayoutGrid, Table2, WifiOff, type LucideIcon } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ds/dropdown-menu';
 import { codedText } from '../lib/coreError';
 import { cx, clock, relTime, APP_VERSION } from './ui';
@@ -597,8 +597,8 @@ function MorePlacesMenu({ p }: { p: ShellProps }) {
 // counts, Every store plus one tab per store (its count follows that switch;
 // warning dots for plugins that need attention, the lab's Sideloaded toggle),
 // and the Collections menu, Filters button and list/grid/table view switch on
-// the right. Under the xl width Collections and Filters are icons only, so the
-// store tabs get the room.
+// the right. Under the xl width only the own switch and the store tabs
+// keep their labels, so four stores fit at 1024 px, in French too.
 function LibraryBar({ p }: { p: ShellProps }) {
   const { t } = useTranslation(['nav', 'common', 'library']);
   const ownership = p.ownership ?? 'installed';
@@ -674,6 +674,8 @@ function LibraryBar({ p }: { p: ShellProps }) {
       >
         <button
           type="button"
+          aria-label={t('nav:sourcebar.everyStore')}
+          title={t('nav:sourcebar.everyStore')}
           aria-pressed={selection.length === 0}
           onClick={() => {
             selectStores([]);
@@ -684,7 +686,8 @@ function LibraryBar({ p }: { p: ShellProps }) {
             selection.length === 0 ? 'bg-surface-strong text-text' : 'text-text-muted hover:bg-surface hover:text-text'
           )}
         >
-          {t('nav:sourcebar.everyStore')}
+          <StoreIcon className="h-[15px] w-[15px] xl:hidden" aria-hidden />
+          <span className="hidden xl:inline">{t('nav:sourcebar.everyStore')}</span>
           {selection.length === 0 && <span aria-hidden className="absolute inset-x-3 -bottom-[9px] h-0.5 rounded-full bg-accent" />}
         </button>
         {storeTabs.map((s) => {
@@ -713,11 +716,13 @@ function LibraryBar({ p }: { p: ShellProps }) {
         })}
         <button
           type="button"
+          aria-label={t('nav:sourcebar.addStore')}
+          title={t('nav:sourcebar.addStore')}
           onClick={() => p.onNavigate({ name: 'plugins' })}
-          className="inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-xl px-3 font-medium text-text-faint transition hover:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 xl:px-3 font-medium text-text-faint transition hover:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
-          {t('nav:sourcebar.addStore')}
+          <span className="hidden xl:inline">{t('nav:sourcebar.addStore')}</span>
         </button>
       </div>
       <div className="flex flex-none items-center gap-1 pl-2">

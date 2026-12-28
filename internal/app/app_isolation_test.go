@@ -103,6 +103,11 @@ func TestIsolatedClientBlockedUserNamespaces(t *testing.T) {
 	if apperr.CodeOf(err) != "client.isolationBlocked" {
 		t.Fatalf("OpenClient with user namespaces blocked: %v, want client.isolationBlocked", err)
 	}
+	for _, want := range []string{"Echo games can't be read or started hidden", "kernel.apparmor_restrict_unprivileged_userns", "issue #10"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q doesn't say %q", err, want)
+		}
+	}
 }
 
 // An isolated client asking for plain Wine has the runner wrap it with

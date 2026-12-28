@@ -100,7 +100,7 @@ func isolationBlocked() string {
 	case read("kernel/unprivileged_userns_clone") == "0":
 		by = "kernel.unprivileged_userns_clone = 0"
 	case read("kernel/apparmor_restrict_unprivileged_userns") == "1":
-		by = "AppArmor"
+		by = "AppArmor: kernel.apparmor_restrict_unprivileged_userns = 1"
 	default:
 		return ""
 	}

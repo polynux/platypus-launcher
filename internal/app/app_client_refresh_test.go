@@ -545,8 +545,16 @@ func TestRefreshBesideAQueuedJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.a.RefreshClientLibrary("echo"); err != nil {
+	// A slow scan is under way: no library read can say what the job waits for.
+	e.a.scanMu.Lock()
+	err = e.a.RefreshClientLibrary("echo")
+	why := jobNow(e.fixturesEnv, j.ID).Waiting
+	e.a.scanMu.Unlock()
+	if err != nil {
 		t.Fatalf("RefreshClientLibrary beside a queued job: %v", err)
+	}
+	if why == nil || why.Code != "client.refreshing" || why.Params["client"] != "Echo" {
+		t.Fatalf("the job says it waits for %+v, want the refresh", why)
 	}
 	e.refreshing(t)
 	e.a.jobs.SetUpdateWindow(settings.UpdateWindow{}) // its turn has come
@@ -555,8 +563,8 @@ func TestRefreshBesideAQueuedJob(t *testing.T) {
 		t.Fatalf("job during the refresh = %s %q, want it waiting", got.State, got.Error)
 	}
 	e.endWith(t, "")
-	if got := e.waitJob(t, j.ID, jobs.StateDone); got.Starts != 1 {
-		t.Fatalf("the job started %d times, want once", got.Starts)
+	if got := e.waitJob(t, j.ID, jobs.StateDone); got.Starts != 1 || got.Waiting != nil {
+		t.Fatalf("the job started %d times and waits for %+v, want once and nothing", got.Starts, got.Waiting)
 	}
 	if st := e.state(t); st.Refresh != nil || e.specs(t) != 1 {
 		t.Fatalf("after the refresh: %+v, %d runs; want the one that worked", st.Refresh, e.specs(t))

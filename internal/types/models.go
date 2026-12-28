@@ -881,6 +881,10 @@ type Job struct {
 	// Terms is the licence the running job waits on (protocol 1.26
 	// job.terms) until the user answers it (AnswerJobTerms).
 	Terms []JobTerm `json:"terms,omitempty"`
+	// Waiting is what a queued job waits for beside its turn, such as its
+	// store's client reading the library (protocol 1.27). The queue sets it
+	// on the lists it hands out; it is never saved.
+	Waiting *Notice `json:"waiting,omitempty"`
 }
 
 // VerifyReport is what a game's files check found. Checked counts the files

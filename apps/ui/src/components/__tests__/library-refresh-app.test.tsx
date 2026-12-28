@@ -136,21 +136,25 @@ describe('a library read by its client', () => {
     expect(tab(/^(U )?Ubisoft/)).toBeInTheDocument();
   }, 20_000);
 
-  it('says in Downloads what its queued jobs wait for', async () => {
+  it('says in Downloads what its queued jobs wait for, while the startup scan still runs', async () => {
     const job = {
       id: 'j1', kind: 'install', source: 'ubisoft-connect', game_id: game.id, store_game_id: '1', title: 'Beyond Good',
       state: 'queued', bytes: 0, total: 0, speed: 0, percent: -1, attempts: 0, created_at: 0, updated_at: 0,
     };
-    core.jobs = [job, { ...job, id: 'j2', source: 'gog', game_id: 'p.gog.1', title: 'Other' }];
-    core.library = { games: [], warnings: [reading] };
+    const other = { ...job, id: 'j2', source: 'gog', game_id: 'p.gog.1', title: 'Other' };
+    const jobsEvent = (list: unknown[]) => act(async () => { for (const cb of events.get('jobs') ?? []) cb(list); });
+    core.jobs = [job, other];
+    core.slow = new Promise(() => {}); // a store that never answers: no library read ends
     window.location.hash = '#/downloads';
     render(<App />);
-    // Its own job only, and only while the library is being read.
-    expect(await screen.findAllByText(/Reading the Ubisoft Connect library…/)).toHaveLength(1);
-    core.library = { games: [game], warnings: [] };
-    await clientEvent();
-    await waitFor(() => expect(screen.queryByText(/Reading the Ubisoft Connect library…/)).toBeNull());
-    expect(screen.getAllByText(/Beyond Good/).length).toBeGreaterThan(0);
+    await waitFor(() => expect(core.runnersRead).toBe(1));
+    await act(async () => { core.partial?.({ games: [game], warnings: [] }); }); // the stores that did
+    expect((await screen.findAllByText(/Beyond Good/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Reading the Ubisoft Connect library…/)).toBeNull();
+    await jobsEvent([{ ...job, waiting: reading.notice }, other]);
+    expect(screen.getAllByText(/Reading the Ubisoft Connect library…/)).toHaveLength(1); // its own job only
+    await jobsEvent([job, other]);
+    expect(screen.queryByText(/Reading the Ubisoft Connect library…/)).toBeNull();
   }, 20_000);
 
   it("logs a store's warning in the user's language", async () => {

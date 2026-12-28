@@ -219,12 +219,14 @@ describe('AddGameModal release year (issue #35)', () => {
   });
 
   it('keeps the dialog open with a backend year refusal under the year field', async () => {
-    const onAdd = vi.fn(async () => { throw new Error('release year must be between 1970 and 2027, got 1800'); });
+    // The code places it and gives the text: the core's English says nothing here.
+    const onAdd = vi.fn(async () => { throw Object.assign(new Error('raw'), { data: { code: 'settings.year.invalid', params: { max: '2027' } } }); });
     const { onClose } = open(onAdd);
     fillValid();
     fireEvent.click(screen.getByRole('button', { name: 'Add to library' }));
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/release year/);
+    expect(alert).toHaveTextContent(/1970.*2027/);
+    expect(alert.parentElement).toContainElement(screen.getByLabelText('release year'));
     expect(onClose).not.toHaveBeenCalled();
   });
 });

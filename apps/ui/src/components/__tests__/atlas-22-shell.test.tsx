@@ -151,7 +151,7 @@ describe('/22 library bar controls (issue #135)', () => {
   // The names and counts of the store tabs, in order.
   const storeTabs = () => {
     const strip = screen.getByRole('button', { name: 'Every store' }).parentElement!;
-    return [...strip.querySelectorAll('button[title]')].map((b) => [...b.childNodes].slice(1).map((n) => n.textContent).join('')); // past the logo
+    return [...strip.querySelectorAll('button[title="Shift-click to combine stores"]')].map((b) => [...b.childNodes].slice(1).map((n) => n.textContent).join('')); // past the logo
   };
 
   it('lists every enabled store, known storefronts first, then stores with games, then sideloaded', () => {
@@ -196,7 +196,7 @@ describe('/22 library bar controls (issue #135)', () => {
     expect(strip).toHaveClass('overflow-x-auto', 'overflow-y-hidden', 'self-stretch', '-my-px');
   });
 
-  it('leaves the store tabs the room of the Collections and Filters labels on a narrow window', () => {
+  it('leaves the store tabs the room of the other labels on a narrow window', () => {
     render(
       <Shell
         {...baseProps}
@@ -206,7 +206,7 @@ describe('/22 library bar controls (issue #135)', () => {
     );
     // jsdom has no layout: the label shows from the wide breakpoint up, and
     // the button keeps its name and tooltip without it.
-    for (const [name, label] of [['Couch co-op', 'Couch co-op'], ['Library filters', 'Filters']]) {
+    for (const [name, label] of [['Couch co-op', 'Couch co-op'], ['Library filters', 'Filters'], ['Every store', 'Every store'], ['Add store', 'Add store']]) {
       const button = screen.getByRole('button', { name });
       expect(button).toHaveAttribute('title', name);
       expect(button).toHaveAttribute('aria-label', name);

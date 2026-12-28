@@ -12,6 +12,7 @@ import { SteamAppIdField } from './SteamAppIdField';
 import { LauncherApi } from '../effect/runtime';
 import { WINETRICKS_VERBS, envKeyError, envToRows, rowsToEnv, steamLaunchOptions, type EnvRow } from '../lib/settings';
 import { RunnerChoices } from './RunnerChoices';
+import { coreErrMsg } from '../lib/coreError';
 
 interface GeneralProps {
   game: Game;
@@ -535,7 +536,7 @@ export function PrefixPresets({ game, current, dirty, onApplied }: {
   const preset = presets.find((p) => p.id === chosen);
   const builtins = presets.filter((p) => p.builtin);
   const users = presets.filter((p) => !p.builtin);
-  const fail = (e: unknown) => { setBusy(false); setError(e instanceof Error ? e.message : String(e)); };
+  const fail = (e: unknown) => { setBusy(false); setError(coreErrMsg(e)); };
 
   // The preview, computed the way the core merges: additions are the preset
   // env keys the game doesn't set, the rest it keeps (skipped), and the
