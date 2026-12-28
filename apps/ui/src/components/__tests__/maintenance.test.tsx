@@ -463,6 +463,16 @@ describe('VerifyDialog', () => {
     expect(screen.queryByRole('button', { name: 'Repair' })).toBeNull();
   });
 
+  it('names no count when the store does not say how many files it checked', async () => {
+    api.verifyGame.mockResolvedValue(job({ id: 'check-3' }));
+    const { rerender } = render(<VerifyDialog game={game()} jobs={[job({ id: 'check-3', state: 'done', verify: { checked: 0, damaged: 0, missing: 0, repaired: 0 } })]} onClose={() => {}} />);
+    expect(await screen.findByText('All files check out.')).toBeTruthy();
+    rerender(<VerifyDialog game={game()} jobs={[job({ id: 'check-3', state: 'done', verify: { checked: 0, damaged: 2, missing: 0, repaired: 0 } })]} onClose={() => {}} />);
+    expect(await screen.findByText('2 files damaged — Repair?')).toBeTruthy();
+    expect(screen.getByText('A repair restores them from the store.')).toBeTruthy();
+    expect(screen.queryByText(/checked/)).toBeNull();
+  });
+
   it('shows why a check could not start', async () => {
     api.verifyGame.mockRejectedValue(new Error('Echo Tiny is not installed'));
     render(<VerifyDialog game={game()} jobs={[]} onClose={() => {}} />);

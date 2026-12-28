@@ -64,7 +64,9 @@
     "damagedTitle_one": "{{count}} fichier endommagé — réparer ?",
     "damagedTitle_other": "{{count}} fichiers endommagés — réparer ?",
     "damageDetail": "{{damaged}} endommagés, {{missing}} manquants, sur {{checked}} fichiers contrôlés. Une réparation les restaure depuis la boutique.",
+    "damageDetailUncounted": "Une réparation les restaure depuis la boutique.",
     "allClean": "Tous les {{checked}} fichiers sont en ordre.",
+    "allCleanUncounted": "Tous les fichiers sont en ordre.",
     "repair": "Réparer",
     "notNow": "Pas maintenant",
     "startError": "Platypus n'a pas pu démarrer le contrôle."

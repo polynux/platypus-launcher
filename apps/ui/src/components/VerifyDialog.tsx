@@ -77,7 +77,9 @@ export function VerifyDialog({ game, jobs, onClose }: VerifyDialogProps) {
             {t('gameOps:verify.damagedTitle', { count: wrong })}
           </p>
           <p className="mt-1 font-mono text-hint text-text-muted">
-            {t('gameOps:verify.damageDetail', { damaged: report.damaged, missing: report.missing, checked: report.checked })}
+            {report.checked > 0
+              ? t('gameOps:verify.damageDetail', { damaged: report.damaged, missing: report.missing, checked: report.checked })
+              : t('gameOps:verify.damageDetailUncounted')}
           </p>
         </>
       );
@@ -85,7 +87,8 @@ export function VerifyDialog({ game, jobs, onClose }: VerifyDialogProps) {
         <Button variant="primary" onClick={() => start(true)} disabled={busy}>{t('gameOps:verify.repair')}</Button>
       );
     } else {
-      body = <p className="text-text-body">{t('gameOps:verify.allClean', { checked: report.checked })}</p>;
+      // Some stores don't say how many files they checked (checked: 0).
+      body = <p className="text-text-body">{report.checked > 0 ? t('gameOps:verify.allClean', { checked: report.checked }) : t('gameOps:verify.allCleanUncounted')}</p>;
     }
   }
 
