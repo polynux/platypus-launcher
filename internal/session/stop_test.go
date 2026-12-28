@@ -642,7 +642,8 @@ func TestForcedStopCutsThroughTheGameStop(t *testing.T) {
 			r.games = t.TempDir()
 		}
 		_, asked, took := stopClientGameRun(t, r, time.Hour, time.Hour)
-		if (len(asked) > 0) != playing || took >= noGameWait {
+		closedGame := len(asked) == 1 && slices.Equal(asked[0], []string{"Game.exe"})
+		if closedGame != playing || (!playing && len(asked) > 0) || took >= noGameWait {
 			t.Errorf("game running %v: asked %v to close, ended after %v", playing, asked, took)
 		}
 		waitDead(t, r.client, time.Second)
