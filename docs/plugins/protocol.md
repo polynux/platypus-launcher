@@ -1,4 +1,4 @@
-# Store plugin protocol (1.28, draft)
+# Store plugin protocol (1.29, draft)
 
 A store plugin is a folder in `~/.local/share/platypus/plugins/<id>/` with a
 `plugin.json` and an executable. Platypus starts the executable on demand and talks
@@ -130,10 +130,10 @@ other errors can contain.
 | `game.install` | `{ id, installDir, jobId, title?, target?, options?, downloadLimit? }` | `{}` once started, or `{ clientRun, clientOwnsLocation?, size? }` for the core to run (1.23, [Client-run commands](#client-run-commands-123)) (`downloadLimit` 1.21, [Download limit](#download-limit-121)) |
 | `game.update` | `{ id, installDir, jobId, title?, target?, options?, downloadLimit? }` | `{}` once started, or `{ clientRun, clientOwnsLocation?, size? }` for the core to run (1.23, [Client-run commands](#client-run-commands-123)) (`downloadLimit` 1.21, [Download limit](#download-limit-121)) |
 | `game.uninstall` | `{ id, jobId }` | `{}` once started, or `{ clientRun, clientOwnsLocation?, size? }` for the core to run (1.23, [Client-run commands](#client-run-commands-123)) |
-| `game.verify` | `{ id, installDir, jobId, repair }` | `{}` once started (1.4, [Verify and move](#verify-and-move-14)) |
+| `game.verify` | `{ id, installDir, jobId, repair }` | `{}` once started (1.4, [Verify and move](#verify-and-move-14)), or `{ clientRun, clientOwnsLocation? }` for the core to run (1.29, [Client-run checks](#client-run-checks-and-cancels-129)) |
 | `game.move` | `{ id, from, to, jobId }` | `{}` once started (1.4, [Verify and move](#verify-and-move-14)) |
 | `game.relocated` | `{ id, from, to }` | `{}` (optional, 1.4, [Verify and move](#verify-and-move-14)) |
-| `job.cancel` | `{ jobId }` | `{}` |
+| `job.cancel` | `{ jobId }` | `{}` (before a `clientRun` command is stopped from 1.29, [Client-run cancels](#client-run-checks-and-cancels-129)) |
 | `job.discard` | `{ jobId, id, installDir }` | `{}` |
 | `client.setup` | `{ jobId, prefix }` | `{ exe, args?, env?, redact?, size?, confirm? }` (1.20, [Wine clients](#wine-clients-120)) |
 | `client.openSpec` | `{ prefix }` | `{ exe, args?, cwd?, redact?, isolation? }` (1.25, [Wine clients](#wine-clients-120); `isolation` 1.26, [Isolated clients](#isolated-clients-126)) |
@@ -760,7 +760,7 @@ that doesn't know it.
   given, it is the manifest's `version`.
 - **Negotiation.** The manifest declares the versions the plugin speaks
   (`protocol.versions`). `initialize` carries the versions Platypus speaks
-  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28"]`, and the legacy `api: 1`); the plugin answers with
+  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29"]`, and the legacy `api: 1`); the plugin answers with
   `protocol`, the highest it shares with Platypus. Platypus checks that the pick is one
   it offered and the manifest declares. A plugin that predates negotiation leaves
   `protocol` out and is taken to speak the highest version the manifest and Platypus
@@ -789,6 +789,7 @@ that doesn't know it.
   1.23: [Client-run commands](#client-run-commands-123). 1.24: [Game invites](#game-invites-124). 1.25: `client.openSpec`.
   1.26: [Isolated clients](#isolated-clients-126), [Job terms](#job-terms-126).
   1.27: [Library refreshes](#library-refreshes-127). 1.28: [Launch choices](#launch-choices-128).
+  1.29: [Client-run checks and cancels](#client-run-checks-and-cancels-129).
   A capability newer than the negotiated version is off for that plugin: Platypus never calls its methods.
 - **Transport.** Today the only transport is `jsonrpc-stdio` (this document). It
   is an interface in `internal/plugins`: a future transport is a new
@@ -889,6 +890,10 @@ reports what it restored (`repaired`) and what is still wrong after it
 a plugin may assume the user saw the report. `job.progress` reports the check
 (`phase: "checking"`); `job.cancel` stops it, sending neither `job.done` nor
 `job.failed`. The game must not be running (Platypus refuses otherwise).
+
+A store that doesn't say how many files it looked at sends `checked: 0`, and
+Platypus then names no count. One that doesn't tell missing files from damaged
+ones counts them all as `damaged`.
 
 ### Move
 
@@ -2069,6 +2074,36 @@ game.launchSpec    { id, ..., choice? }    -> LaunchSpec
 - **Gating.** Platypus sends neither the method nor `choice` to a plugin that
   negotiated 1.27 or older, and an older Platypus sends neither to any plugin:
   the default starts, and nobody is asked.
+
+## Client-run checks and cancels (1.29)
+
+For stores whose client also checks and repairs its games (Ubisoft Connect).
+
+```
+game.verify { id, installDir, jobId, repair } -> { clientRun, clientOwnsLocation? }
+```
+
+- **`game.verify`** may answer a `clientRun` like `game.install` does
+  ([Client-run commands](#client-run-commands-123)): the same validation,
+  isolation, bridge and holds, for a check and for a repair. The plugin still
+  ends the job with `job.done { jobId, verify }`. A plugin that negotiated 1.28
+  or older can't: its job fails with a readable error. Declare `verify` in
+  `initialize` only when a run can happen, or answer `game.verify` with why
+  it can't.
+- **`job.cancel` comes first.** For a job whose `clientRun` command runs, the
+  core sends `job.cancel` before it stops anything, so the plugin can pause the
+  client's download (or cancel its check) and ask it to quit, over the bridge.
+  Answer at once, then do that. The core waits up to 20 seconds for the run to
+  end by itself, then stops it like before. When the client can't be asked (its
+  page isn't up yet, or doesn't answer), send `client.bridgeStop` instead of
+  letting the user wait. A command with no `bridge` is stopped right after
+  `job.cancel`: the plugin has nothing to quit it with.
+- **Pause.** A pause is that same cancel, followed later by the same method
+  with the same `jobId`: what the client downloaded must still be there. It
+  comes only once the paused run is over, and so does every other job of the
+  plugin, even if the user resumes at once.
+- **Gating.** For a plugin that negotiated 1.28 or older, the core stops the
+  command first and sends `job.cancel` after, as before.
 
 ## Game invites (1.24)
 

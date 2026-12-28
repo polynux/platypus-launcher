@@ -23,6 +23,7 @@ import (
 type clientRunTarget struct {
 	source string
 	kind   string
+	ending bool // its job was canceled or paused: the client is on its way out
 }
 
 // clientRuns tracks the core-run client commands (protocol 1.23): one run
@@ -61,6 +62,64 @@ func (a *App) clientRunEnd(id string, run *coreRun) {
 	delete(a.clientRunSource, id)
 	a.clientRunMu.Unlock()
 	a.clientRuns.end(id, run)
+}
+
+// clientQuitWait is how long a canceled job's client gets to quit once its
+// plugin was told (protocol 1.29) before the core stops it. Ubisoft Connect
+// took about 8 s live, after the pause of its download.
+const clientQuitWait = 20 * time.Second
+
+func (a *App) quitWait() time.Duration {
+	if a.clientQuitWait != 0 {
+		return a.clientQuitWait
+	}
+	return clientQuitWait
+}
+
+// cancelClientRun cancels (or pauses) a job whose client command the core
+// runs. A plugin on 1.29 hears of it first: it can pause the client's work and
+// quit it over the page bridge, and only a client still up after quitWait is
+// stopped. A command without a bridge is stopped at once: the plugin has
+// nothing to quit it with. So is an older plugin's, before it hears of the
+// cancel. The plugin's jobs wait until the run is over (jobWaits).
+func (a *App) cancelClientRun(ctx context.Context, j types.Job) error {
+	a.clientRunMu.Lock()
+	if t, ok := a.clientRunSource[j.ID]; ok {
+		t.ending = true
+		a.clientRunSource[j.ID] = t
+	}
+	a.clientRunMu.Unlock()
+	tell := func() error {
+		return a.plugins.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
+	}
+	if !a.plugins.Runtime(j.Source).Speaks(plugins.CancelFirstVersion) {
+		a.clientRuns.stop(ctx, j.ID)
+		return tell()
+	}
+	err := tell()
+	if err == nil && a.bridges.has(j.ID) {
+		// The queue's bound on a cancel is for a plugin's answer, not for this.
+		quitCtx, cancel := context.WithTimeout(a.ctxOrBackground(), a.quitWait())
+		a.clientRuns.wait(quitCtx, j.ID)
+		cancel()
+	}
+	stopCtx, cancel := context.WithTimeout(a.ctxOrBackground(), clientStopWait)
+	defer cancel()
+	a.clientRuns.stop(stopCtx, j.ID)
+	return err
+}
+
+// clientRunEnding says whether a client command of source is on its way out
+// after its job's cancel or pause.
+func (a *App) clientRunEnding(source string) bool {
+	a.clientRunMu.Lock()
+	defer a.clientRunMu.Unlock()
+	for _, t := range a.clientRunSource {
+		if t.source == source && t.ending {
+			return true
+		}
+	}
+	return false
 }
 
 // clientRunHolding reports whether a core-run client command for source is
@@ -185,7 +244,7 @@ func (a *App) stopClientRuns(source string) {
 }
 
 // startClientRun runs the plugin's clientRun answer as part of its
-// install/update/uninstall job (protocol 1.23, issue #212). The answer was
+// install/update/uninstall/verify job (protocol 1.23, issue #212). The answer was
 // already validated and the job already sized: this only checks the holds,
 // wraps the command for the pinned client prefix, and runs it. The plugin
 // still owns the job and ends it with job.done / job.failed from its own
@@ -222,6 +281,7 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 			defer cancel()
 			return a.runClientRun(runCtx, j, answer, run)
 		}()
+		a.jobs.Wake() // what waited for a canceled one's end (jobWaits)
 		if stopped {
 			a.awaitPluginEnd(j)
 		}
@@ -293,6 +353,8 @@ func clientRunVerb(kind string) (en, fr string) {
 		return "updating", "mise à jour"
 	case jobs.KindUninstall:
 		return "uninstalling", "désinstallation"
+	case jobs.KindVerify:
+		return "checking files", "vérification"
 	default:
 		return "installing", "installation"
 	}
@@ -305,6 +367,8 @@ func clientRunNoun(kind string) (en, fr string) {
 		return "the update", "la mise à jour"
 	case jobs.KindUninstall:
 		return "the uninstall", "la désinstallation"
+	case jobs.KindVerify:
+		return "the file check", "la vérification"
 	case kindRefresh:
 		return "the refresh", "l'actualisation"
 	default:
@@ -399,8 +463,11 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		return
 	}
 	phase := "installing"
-	if j.Kind == jobs.KindUninstall {
+	switch j.Kind {
+	case jobs.KindUninstall:
 		phase = "uninstalling"
+	case jobs.KindVerify:
+		phase = "checking"
 	}
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: phase})
 	stopped, err = a.runClientCommand(ctx, j, run, wrapped)

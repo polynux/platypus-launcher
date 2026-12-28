@@ -105,6 +105,8 @@ type App struct {
 	enterRun func(pid int) []string
 	// pluginEndWait overrides the pluginEndWait constant (tests).
 	pluginEndWait time.Duration
+	// clientQuitWait overrides the clientQuitWait constant (tests).
+	clientQuitWait time.Duration
 	// wineMu guards wineNotes: the wine clients running now, so SetupClient
 	// refuses while one does (issue #191).
 	wineMu    sync.Mutex

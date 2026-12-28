@@ -99,7 +99,7 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 	case jobs.KindVerify:
 		params := verifyParams(j)
 		b.a.attachDownloadLimit(j, params) // a repair downloads the damaged files
-		return b.a.plugins.Call(ctx, j.Source, "game.verify", params, nil)
+		return b.a.startInstallLike(ctx, j, params)
 	case jobs.KindMove:
 		if !b.a.plugins.Has(j.Source, "move") {
 			return b.a.startCoreMove(ctx, j) // runs on its own; reports through the queue
@@ -147,18 +147,25 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 // runs (issue #209), and any job of a plugin while its client reads the
 // library (protocol 1.27). That refresh is never cut short for it: a client
 // killed while it signs in can lose the session the user saved. The notice
-// tells the user about the refresh, from the moment it holds the client.
+// tells the user about the refresh, from the moment it holds the client. So
+// does any job of a plugin whose client still quits after a cancel or a pause:
+// the same job resumed would take that run for its own, and another one would
+// find the client busy.
 func (a *App) jobWaits(j types.Job) (bool, *types.Notice) {
 	if a.clientRunKind(j.Source) == kindRefresh {
 		return true, a.readingNotice(j.Source)
 	}
+	if a.clientRunEnding(j.Source) {
+		return true, nil
+	}
 	return j.Auto && a.isRunning(j.GameID), nil
 }
 
-// startInstallLike calls game.install/game.update/game.uninstall and either
-// leaves the job to the plugin (a {} answer) or runs the answered clientRun
-// command in the pinned client prefix as part of the same job (protocol
-// 1.23, issue #212). A repeated jobId starts no second copy.
+// startInstallLike calls game.install/game.update/game.uninstall/game.verify
+// and either leaves the job to the plugin (a {} answer) or runs the answered
+// clientRun command in the pinned client prefix as part of the same job
+// (protocol 1.23, issue #212; 1.29 for game.verify). A repeated jobId starts
+// no second copy.
 func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[string]any) error {
 	if a.clientRuns.active(j.ID) {
 		return nil
@@ -170,8 +177,12 @@ func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[stri
 	if answer.ClientRun == nil {
 		return nil // the plugin does the work; it ends the job itself
 	}
-	if !a.plugins.Runtime(j.Source).Speaks(plugins.ClientRunVersion) {
-		return fmt.Errorf("%s speaks an older protocol and can't answer clientRun (needs 1.23)", j.Source)
+	since := plugins.ClientRunVersion
+	if j.Kind == jobs.KindVerify {
+		since = plugins.ClientVerifyVersion
+	}
+	if !a.plugins.Runtime(j.Source).Speaks(since) {
+		return fmt.Errorf("%s speaks an older protocol and can't answer clientRun (needs %s)", j.Source, since)
 	}
 	if answer.Size < 0 {
 		return fmt.Errorf("%s: clientRun size %d must not be negative", j.Source, answer.Size)
@@ -261,9 +272,7 @@ func (b jobBackend) Cancel(ctx context.Context, j types.Job) error {
 		return nil
 	}
 	if b.a.clientRuns.active(j.ID) {
-		// Core runs the client command itself: stop it and its wineserver,
-		// then forward the cancel so the plugin ends the job too.
-		b.a.clientRuns.stop(ctx, j.ID)
+		return b.a.cancelClientRun(ctx, j)
 	}
 	return b.a.plugins.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
 }

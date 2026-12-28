@@ -474,6 +474,18 @@ func (t *bridgeTracker) orphan(source string) (unfollowed []string) {
 	return unfollowed
 }
 
+// has says whether a job's client runs with a page bridge.
+func (t *bridgeTracker) has(job string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.runs {
+		if r.job == job {
+			return true
+		}
+	}
+	return false
+}
+
 // finishing says whether the job's client exited by itself, and what it left
 // still runs.
 func (t *bridgeTracker) finishing(job string) bool {

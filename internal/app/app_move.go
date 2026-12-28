@@ -92,6 +92,20 @@ func (m *coreMoves) stop(ctx context.Context, id string) {
 	}
 }
 
+// wait waits for the run of job id, if any, to end by itself.
+func (m *coreMoves) wait(ctx context.Context, id string) {
+	m.mu.Lock()
+	r, ok := m.runs[id]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+	}
+}
+
 // active reports whether core is running the move of job id.
 func (m *coreMoves) active(id string) bool {
 	m.mu.Lock()
