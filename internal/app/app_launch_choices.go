@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -25,7 +26,7 @@ var launchChoicesTimeout = 5 * time.Second
 // is, and the plugin starts its default for an id it doesn't know.
 func (a *App) GetLaunchChoices(game types.Game) types.LaunchChoices {
 	c, err := a.launchChoices(game)
-	if err != nil {
+	if err != nil && !errors.Is(err, errRefreshing) {
 		a.warnf("launch choices of %s: %v", game.Title, err)
 	}
 	c.Pick = a.settings.LaunchPick(game.ID)
@@ -44,7 +45,15 @@ func (a *App) SetLaunchPick(gameID string, pick types.LaunchPick) error {
 	return a.settings.SetLaunchPick(gameID, pick)
 }
 
+// errRefreshing: the store's library refresh refuses every launch at once
+// (heldByJob), so nothing is asked of the store or the user before the
+// refusal. Like any list that can't be read, it leaves the pick as it is.
+var errRefreshing = errors.New("the library is being refreshed")
+
 func (a *App) launchChoices(game types.Game) (types.LaunchChoices, error) {
+	if a.clientRunKind(sourceOf(game)) == kindRefresh {
+		return types.LaunchChoices{}, errRefreshing
+	}
 	s, ok := a.stores.Get(sourceOf(game))
 	chooser, chooses := s.(stores.LaunchChooser)
 	if !ok || !chooses {

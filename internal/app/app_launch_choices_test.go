@@ -250,3 +250,27 @@ func TestLaunchChoicesUnavailable(t *testing.T) {
 		t.Fatalf("the remembered pick was dropped: %s", cmd)
 	}
 }
+
+// During a library refresh Play is refused (client.readingLibrary): the store
+// isn't asked for its entries and nothing is asked of the user first, so no
+// pick is chosen, or saved, for a launch that won't start. The saved pick
+// stays as it is.
+func TestLaunchChoicesDuringARefresh(t *testing.T) {
+	e := choicesEnv(t, nil)
+	g := e.install(t, "renderers", "Echo Renderers")
+	if err := e.a.SetLaunchPick(g.ID, pickEntry("dx12")); err != nil {
+		t.Fatal(err)
+	}
+	e.a.clientRunMu.Lock()
+	if e.a.clientRunSource == nil {
+		e.a.clientRunSource = map[string]clientRunTarget{}
+	}
+	e.a.clientRunSource["refresh"] = clientRunTarget{source: g.Source, kind: kindRefresh}
+	e.a.clientRunMu.Unlock()
+	if c := e.a.GetLaunchChoices(g); len(c.Choices) != 0 || c.Pick != pickEntry("dx12") {
+		t.Fatalf("during a refresh: %+v, want nothing to ask and the saved pick", c)
+	}
+	if n := echoCalls(t, e.a)["game.launchChoices"]; n != 0 {
+		t.Errorf("the store was asked %d times during a refresh", n)
+	}
+}
