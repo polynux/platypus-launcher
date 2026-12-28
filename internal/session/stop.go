@@ -70,6 +70,9 @@ type ClientGame struct {
 	Client    string // the client's name, for the user
 	// Close asks the windows of these programs (file names) to close.
 	Close func(programs []string)
+	// Unfollowed says that nothing reports the game's end any more: the plugin
+	// that followed it is gone.
+	Unfollowed func() bool
 }
 
 // WithClientGame makes a stop close the game of a client run (WithClientRun),
@@ -78,7 +81,8 @@ type ClientGame struct {
 // folder. Their windows are asked to close, so the game can save; what still
 // runs after the grace period is killed. The run is ended as without this
 // option when the client doesn't report the end: within noGameWait when no
-// process is the game's, else within clientEndWait.
+// process is the game's, else within clientEndWait, or at once when the game
+// is unfollowed.
 func WithClientGame(game ClientGame) StartOption {
 	return func(e *entry) { e.clientGame = &game }
 }
@@ -156,7 +160,7 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 
 	if first {
 		var note types.Notice
-		if game != nil && pid != 0 && !force {
+		if game != nil && pid != 0 && !force && !game.Unfollowed() {
 			if pids, _ := gameProcesses(pid, game); len(pids) > 0 {
 				note = types.NewNotice("session.clientFinishing",
 					"The game is closing, then "+game.Client+" finishes in the background (syncing your saves, for example), which can take a few minutes. A forced stop cuts that short too.",
@@ -232,6 +236,9 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 		pids, programs := gameProcesses(run, game)
 		switch {
 		case len(pids) == 0:
+			if game.Unfollowed() {
+				return false
+			}
 		case kill.IsZero():
 			if len(programs) > 0 {
 				game.Close(programs)

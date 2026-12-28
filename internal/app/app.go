@@ -1557,7 +1557,7 @@ func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunc
 		status = func(time.Time) (*types.ClientStatus, error) { return cl.ClientStatus(asked) }
 		find = clientRunFind(run, status)
 		opts = append(opts, session.WithClientRun(started.exited, started.stop, giveUp))
-		if stop := a.clientGameStop(game, cl, cmd, started); stop != nil {
+		if stop := a.clientGameStop(game, cl, cmd, run); stop != nil {
 			opts = append(opts, stop)
 		}
 		go func() {

@@ -154,7 +154,7 @@ const closeWindowsTimeout = 5 * time.Second
 // when the game can't be told from its client by its folder, or when the
 // run isn't plain Wine: a Proton script would wait for the prefix to empty.
 // Stopping then ends the whole run.
-func (a *App) clientGameStop(game types.Game, cl *stores.ClientLaunch, client *exec.Cmd, run *clientProc) session.StartOption {
+func (a *App) clientGameStop(game types.Game, cl *stores.ClientLaunch, client *exec.Cmd, run *bridgeRun) session.StartOption {
 	wine := slices.Index(client.Args, cl.Wine.Exe) // what comes before runs it
 	dir, err := filepath.EvalSymlinks(game.InstallDir)
 	if err != nil || !filepath.IsAbs(dir) || wine < 0 || !cl.Wine.Isolation.PlainWine {
@@ -164,11 +164,15 @@ func (a *App) clientGameStop(game types.Game, cl *stores.ClientLaunch, client *e
 	if err != nil || strings.HasPrefix(exe, dir+string(filepath.Separator)) {
 		return nil
 	}
-	return session.WithClientGame(session.ClientGame{Dir: dir, ClientDir: filepath.Dir(exe), Client: cl.Client, Close: func(programs []string) {
-		if err := a.closeWindows(run, client, client.Args[:wine], programs); err != nil {
-			a.warnf("stop %s: asking its windows to close: %v", game.ID, err)
-		}
-	}})
+	return session.WithClientGame(session.ClientGame{
+		Dir: dir, ClientDir: filepath.Dir(exe), Client: cl.Client,
+		Close: func(programs []string) {
+			if err := a.closeWindows(run.proc, client, client.Args[:wine], programs); err != nil {
+				a.warnf("stop %s: asking its windows to close: %v", game.ID, err)
+			}
+		},
+		Unfollowed: run.orphaned.Load,
+	})
 }
 
 // closeWindows asks the windows of an isolated run's programs to close, like

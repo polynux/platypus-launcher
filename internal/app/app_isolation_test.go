@@ -254,6 +254,32 @@ func TestStopClosesTheIsolatedGame(t *testing.T) {
 	if syscall.Kill(run.Process.Pid, 0) != nil {
 		t.Fatal("Stop ended the client with its game")
 	}
+	_ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
+
+	// With its plugin gone, nobody would report the game's end: the run ends
+	// once the game closed.
+	_ = os.Remove(path("saved"))
+	setStatus("updating")
+	if _, err := e.a.LaunchGame(game); err != nil {
+		t.Fatalf("second LaunchGame: %v", err)
+	}
+	run = <-runs
+	setStatus("running")
+	waitSessionState(t, e, game.ID, "running")
+	_ = e.a.plugins.Call(context.Background(), "echo", "crash", nil, nil)
+	if ev := waitSessionState(t, e, game.ID, "running"); ev.Code != "session.unfollowed" {
+		t.Fatalf("running = %+v, want what the plugin's death means", ev)
+	}
+	if err := e.a.StopGame(game.ID); err != nil {
+		t.Fatalf("StopGame: %v", err)
+	}
+	if !gone(run.Process.Pid) {
+		t.Fatal("Stop waits for the report of a plugin that is gone")
+	}
+	if _, err := os.Stat(path("saved")); err != nil {
+		t.Errorf("the game was killed before it saved: %v", err)
+	}
+	waitSessionState(t, e, game.ID, "stopped")
 }
 
 // A game its folder can't tell from the client, or one under no plain Wine, is
@@ -266,7 +292,7 @@ func TestIsolatedGameStoppedWithItsRun(t *testing.T) {
 	mustWrite(t, exe, nil, 0o755)
 	stops := func(installDir string, plain bool, args ...string) bool {
 		cl := &stores.ClientLaunch{Wine: &stores.WineClientLaunch{Exe: exe, Isolation: &stores.Isolation{PlainWine: plain}}}
-		return (&App{}).clientGameStop(types.Game{InstallDir: installDir}, cl, exec.Command("wine", args...), nil) != nil
+		return (&App{}).clientGameStop(types.Game{InstallDir: installDir}, cl, exec.Command("wine", args...), &bridgeRun{}) != nil
 	}
 	games := filepath.Join(dir, "client", "games")
 	if !stops(games, true, exe) {

@@ -1929,7 +1929,8 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   and a `job.cancel` end that one, a `clientRun`'s too (its job still fails
   when the plugin exits). A run left with a running game by its plugin
   counts as that game until its client exits or the user stops it: nothing
-  reports the game's own end any more, and the session's message says so.
+  reports the game's own end any more, and the session's message says so. Stop
+  then ends the run as soon as the game closed.
 - **Exit.** Every call admitted before the client exited is answered before
   `closed`; calls after it get `-32002`.
 - **Logs.** Bridge payloads (events, call arguments and values, the page)

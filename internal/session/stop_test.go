@@ -409,6 +409,7 @@ type clientGameRun struct {
 	dir, games         string // the client's folder, and the game's in it
 	saved, synced      string // files the game and the client write
 	find               func() int
+	unfollowed         bool // the plugin that reports for the client is gone
 }
 
 // never is a client that doesn't report its game's end.
@@ -495,7 +496,7 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 	if !tr.WatchClient("cg", "Ubisoft Connect", r.find, time.Minute, WithClientGame(ClientGame{Dir: r.games, ClientDir: r.dir, Client: "Ubisoft Connect", Close: func(programs []string) {
 		closes <- programs
 		_ = syscall.Kill(r.game, syscall.SIGTERM)
-	}})) {
+	}, Unfollowed: func() bool { return r.unfollowed }})) {
 		t.Fatal("WatchClient refused")
 	}
 	rec.waitState(t, "running", 5*time.Second)
@@ -614,6 +615,22 @@ func TestStopEndsTheRunOfADeafClient(t *testing.T) {
 	}
 	waitDead(t, r.game, 2*time.Second)
 	waitDead(t, r.client, 2*time.Second)
+}
+
+// Nobody would report the end of a game whose plugin is gone: once the stop
+// closed the game, the run ends without waiting for a report, and the user
+// isn't told that the client goes on.
+func TestStopEndsAnUnfollowedRunOnceTheGameClosed(t *testing.T) {
+	r := startClientGameRun(t, "trap 'echo y > $SAVED; exit 0' TERM", never)
+	r.unfollowed = true
+	stopping, asked, _ := stopClientGameRun(t, r, time.Second, time.Hour)
+	if len(asked) != 1 || stopping.Code != "" {
+		t.Errorf("stopping = %+v, asked %v to close; want one close and no word of the client", stopping, asked)
+	}
+	if _, err := os.Stat(r.saved); err != nil {
+		t.Errorf("the game was killed before it saved: %v", err)
+	}
+	waitDead(t, r.root, 2*time.Second)
 }
 
 // A launch the tracker gives up on takes its client run with it: at the
