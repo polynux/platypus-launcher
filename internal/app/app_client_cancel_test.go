@@ -3,14 +3,21 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"platypus/internal/apperr"
+	"platypus/internal/clientns"
 	"platypus/internal/jobs"
 	"platypus/internal/stores"
 	"platypus/internal/types"
@@ -57,53 +64,177 @@ func quittingEnv(t *testing.T, manifest, isolation string, c quittingClient) *fi
 		"ECHO_CLIENT_RUN_HOLD": "1", "ECHO_CLIENT_RUN_QUIT": c.quit}, nil, &checks)
 }
 
+// pausedRun starts a client run for an install and pauses the job once the run
+// is up.
+func pausedRun(t *testing.T, e *fixturesEnv, runs <-chan *exec.Cmd) (types.Job, *exec.Cmd) {
+	t.Helper()
+	j, err := e.a.InstallGame(tinyInstallGame())
+	if err != nil {
+		t.Fatalf("InstallGame: %v", err)
+	}
+	run := <-runs
+	time.Sleep(200 * time.Millisecond) // the shell sets its trap
+	// Before the pause already: a job that gets its turn between the pause and
+	// the plugin hearing of it finds the source held.
+	if waits, why := e.a.jobWaits(types.Job{Source: "echo"}); !waits || why == nil || why.Code != "client.finishing" {
+		t.Errorf("another job beside a client command waits = %v (%+v), want it held, with why", waits, why)
+	}
+	if err := e.a.PauseJob(j.ID); err != nil {
+		t.Fatalf("PauseJob: %v", err)
+	}
+	return j, run
+}
+
+// wantQueued checks the jobs stay queued for a moment.
+func wantQueued(t *testing.T, e *fixturesEnv, why string, ids ...string) {
+	t.Helper()
+	time.Sleep(200 * time.Millisecond)
+	for _, id := range ids {
+		if got := jobNow(e, id); got.State != jobs.StateQueued {
+			t.Fatalf("%s: job is %s %q, want it waiting", why, got.State, got.Error)
+		}
+	}
+}
+
+func nextRun(t *testing.T, e *fixturesEnv, runs <-chan *exec.Cmd, id string) *exec.Cmd {
+	t.Helper()
+	select {
+	case run := <-runs:
+		return run
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the job never ran its client: %+v", jobNow(e, id))
+		return nil
+	}
+}
+
 // A pause lets the plugin quit its client before anything is stopped. The
-// same job, resumed while the client still quits, waits for it and then runs
-// its client again.
+// same job, resumed at once, waits for it with the plugin's other jobs, and
+// then runs its client again.
 func TestPauseLetsTheClientQuit(t *testing.T) {
 	c := newQuittingClient(t)
 	e := quittingEnv(t, wineClientVerifyManifest, echoIsolation, c)
 	runs := directRuns(t, e, c.script())
 	setupEchoClient(t, e)
-	j, err := e.a.InstallGame(tinyInstallGame())
-	if err != nil {
-		t.Fatalf("InstallGame: %v", err)
-	}
-	first := <-runs
-	time.Sleep(200 * time.Millisecond) // the shell sets its trap
-	paused := make(chan error, 1)
-	go func() { paused <- e.a.PauseJob(j.ID) }()
-	e.waitJob(t, j.ID, jobs.StatePaused)
+	j, first := pausedRun(t, e, runs)
 	if err := e.a.ResumeJob(j.ID); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond)
-	if got := jobNow(e, j.ID); got.State != jobs.StateQueued {
-		t.Errorf("the job resumed while its client still quits is %s, want it waiting", got.State)
+	slow := tinyInstallGame()
+	slow.ID, slow.StoreAppID, slow.Title = stores.GameID("echo", "slow"), "slow", "Echo Slow"
+	other, err := e.a.InstallGame(slow)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := <-paused; err != nil {
-		t.Fatalf("PauseJob: %v", err)
-	}
+	wantQueued(t, e, "while the client quits", j.ID, other.ID)
 	if !gone(first.Process.Pid) {
 		t.Fatal("the paused job's client still runs")
 	}
 	if ended := c.ended(); ended != "saved" {
 		t.Fatalf("the paused job's client ended %q, want it to quit by itself", ended)
 	}
-	select {
-	case <-runs:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("the resumed job never ran its client again: %+v", jobNow(e, j.ID))
-	}
+	second := nextRun(t, e, runs, j.ID)
 	time.Sleep(200 * time.Millisecond)
 	if err := e.a.CancelJob(j.ID); err != nil {
 		t.Fatal(err)
+	}
+	if !gone(second.Process.Pid) {
+		t.Fatal("the canceled job's client still runs")
 	}
 	if ended := c.ended(); ended != "saved" {
 		t.Fatalf("the canceled job's client ended %q, want it to quit by itself", ended)
 	}
 	if got := jobNow(e, j.ID); got.State != jobs.StateCanceled {
 		t.Fatalf("job = %s %q, want canceled", got.State, got.Error)
+	}
+	nextRun(t, e, runs, other.ID)
+}
+
+// A run is over once its plugin heard so: it refuses a start before that. The
+// notification can come a while after the client's exit.
+func TestResumeWaitsForTheRunToClose(t *testing.T) {
+	c := newQuittingClient(t)
+	e := quittingEnv(t, wineClientVerifyManifest, echoIsolation, c)
+	runs := directRuns(t, e, c.script())
+	start, closes := e.a.isolatedStart, make(chan func(), 4)
+	e.a.isolatedStart = func(cmd *exec.Cmd, o clientns.Options) (*clientns.Box, error) {
+		closes <- o.OnClosed
+		o.OnClosed = nil
+		return start(cmd, o)
+	}
+	setupEchoClient(t, e)
+	j, first := pausedRun(t, e, runs)
+	if !gone(first.Process.Pid) {
+		t.Fatal("the paused job's client still runs")
+	}
+	if err := e.a.ResumeJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantQueued(t, e, "before the run closed", j.ID)
+	(<-closes)()
+	nextRun(t, e, runs, j.ID)
+	seen := bridgeSeen(t, e)
+	if n := len(seen); n < 2 || !strings.Contains(string(seen[n-2].Params), "closed") || !strings.Contains(string(seen[n-1].Params), "started") {
+		t.Errorf("the plugin heard %v, want the first run closed before the second started", seen)
+	}
+	if err := e.a.CancelJob(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	(<-closes)()
+}
+
+// A start that finds the job's last command still there is put back in the
+// queue, never taken for started.
+func TestStartBesideItsLastRunIsHeld(t *testing.T) {
+	e := clientRunEnv(t, nil)
+	hold, err := e.a.clientRunBegin("again", "echo", jobs.KindInstall, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.a.clientRunEnd("again", hold)
+	if err := e.a.startInstallLike(t.Context(), types.Job{ID: "again", Source: "echo", Kind: jobs.KindInstall}, nil); !errors.Is(err, jobs.ErrHeld) {
+		t.Fatalf("start = %v, want it held", err)
+	}
+}
+
+// While a client quits, only its own store's jobs wait: the cancel returns at
+// once, and another store's job starts.
+func TestCancelHoldsNoOtherStore(t *testing.T) {
+	c := newQuittingClient(t)
+	client := c
+	client.quit += "-never"
+	e := quittingEnv(t, wineClientVerifyManifest, echoIsolation, c)
+	e.a.clientQuitWait = 3 * time.Second
+	runs := directRuns(t, e, client.script())
+	setupEchoClient(t, e)
+	dir := filepath.Join(e.root, "plugins")
+	mustDir(t, filepath.Join(dir, "other", "bin"))
+	mustWrite(t, filepath.Join(dir, "other", "bin", "platypus-echo-app"), mustRead(t, filepath.Join(dir, "echo", "bin", "platypus-echo-app")), 0o755)
+	mustWrite(t, filepath.Join(dir, "other", "plugin.json"), []byte(strings.Replace(wineClientVerifyManifest, `"id":"echo"`, `"id":"other"`, 1)), 0o644)
+	if _, err := e.a.plugins.Discover(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.plugins.Approve("other"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, run := pausedRun(t, e, runs)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the pause took %v, want it back while the client quits", took)
+	}
+	j, err := e.a.jobs.Add(jobs.KindInstall, "other", "p.other.tiny", "tiny", "Tiny", filepath.Join(e.root, "Games", "other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(2 * time.Second); jobNow(e, j.ID).Starts == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("another store's job waits for the client that quits")
+		}
+	}
+	if syscall.Kill(run.Process.Pid, 0) != nil {
+		t.Fatal("the client was gone already: the test shows nothing")
+	}
+	if !gone(run.Process.Pid) || c.ended() != "killed" {
+		t.Error("the client that doesn't quit wasn't stopped")
 	}
 }
 
@@ -130,18 +261,13 @@ func TestCancelStopsTheClient(t *testing.T) {
 			e.a.clientQuitWait = tc.wait
 			runs := directRuns(t, e, client.script())
 			setupEchoClient(t, e)
-			j, err := e.a.InstallGame(tinyInstallGame())
-			if err != nil {
-				t.Fatalf("InstallGame: %v", err)
-			}
-			<-runs
-			time.Sleep(200 * time.Millisecond)
 			start := time.Now()
-			if err := e.a.CancelJob(j.ID); err != nil {
-				t.Fatal(err)
+			_, run := pausedRun(t, e, runs)
+			if !gone(run.Process.Pid) {
+				t.Fatal("the client still runs")
 			}
 			if took := time.Since(start); took < tc.least || took > tc.most {
-				t.Errorf("the cancel took %v, want %v to %v", took, tc.least, tc.most)
+				t.Errorf("the client went after %v, want %v to %v", took, tc.least, tc.most)
 			}
 			if ended := c.ended(); ended != "killed" {
 				t.Errorf("the client ended %q, want it stopped", ended)
@@ -150,6 +276,105 @@ func TestCancelStopsTheClient(t *testing.T) {
 				t.Errorf("the plugin wasn't told of the cancel: %v", err)
 			}
 		})
+	}
+}
+
+// Closing the app doesn't wait for a client that quits: it is stopped.
+func TestShutdownStopsAQuittingClient(t *testing.T) {
+	c := newQuittingClient(t)
+	client := c
+	client.quit += "-never"
+	e := quittingEnv(t, wineClientVerifyManifest, echoIsolation, c)
+	e.a.clientQuitWait = time.Minute
+	e.a.running, e.a.stop = context.WithCancel(context.Background())
+	runs := directRuns(t, e, client.script())
+	setupEchoClient(t, e)
+	_, run := pausedRun(t, e, runs)
+	start := time.Now()
+	e.a.shutdown(context.Background())
+	if syscall.Kill(run.Process.Pid, 0) == nil || time.Since(start) > 10*time.Second {
+		t.Errorf("the shutdown took %v and left the client up, or waited for it", time.Since(start))
+	}
+}
+
+// An automatic update waits while the store's client is up for another game,
+// until its run closed: failed instead, it would sit out six hours. One the
+// user asks for is still told why it can't start.
+func TestAutomaticUpdateWaitsForTheClient(t *testing.T) {
+	var checks atomic.Int32
+	status := filepath.Join(t.TempDir(), "status")
+	mustWrite(t, status, []byte("updating"), 0o644)
+	e := isolationEnv(t, wineClientVerifyManifest, map[string]string{"ECHO_NO_FIND": "1", "ECHO_CLIENT_STATUS_FILE": status,
+		"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_HOLD": "1"}, nil, &checks)
+	runs := directRuns(t, e, "")
+	setupEchoClient(t, e)
+	if _, err := e.a.LaunchGame(wineGame()); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	run := <-runs
+	mustWrite(t, status, []byte("running"), 0o644)
+	waitSessionState(t, e, wineGame().ID, "running")
+
+	dir := filepath.Join(e.root, "Games", "echo")
+	auto, err := e.a.jobs.AddAuto("echo", stores.GameID("echo", "tiny"), "tiny", "Echo Tiny", dir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantQueued(t, e, "while another game of the store runs", auto.ID)
+	asked, err := e.a.jobs.Add(jobs.KindUpdate, "echo", stores.GameID("echo", "slow"), "slow", "Echo Slow", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.waitJob(t, asked.ID, jobs.StateFailed); got.ErrorCode != "client.gameRunning" {
+		t.Errorf("the user's own update = %q (%s), want why it can't start", got.Error, got.ErrorCode)
+	}
+	mustWrite(t, status, []byte("idle"), 0o644)
+	waitSessionState(t, e, wineGame().ID, "stopped")
+	wantQueued(t, e, "while the client still syncs", auto.ID)
+	_ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
+	nextRun(t, e, runs, auto.ID)
+}
+
+// What a launch's client run learnt (that the game needs an update first, say)
+// shows once the run closed: the store is listed again.
+func TestLaunchRunEndListsTheStoreAgain(t *testing.T) {
+	var checks atomic.Int32
+	status := filepath.Join(t.TempDir(), "status")
+	mustWrite(t, status, []byte("updating"), 0o644)
+	e := isolationEnv(t, wineClientVerifyManifest, map[string]string{"ECHO_NO_FIND": "1", "ECHO_CLIENT_STATUS_FILE": status}, nil, &checks)
+	host := &diskHost{}
+	e.a.host = host
+	runs := directRuns(t, e, "")
+	setupEchoClient(t, e)
+	due := func() bool {
+		lib, err := e.a.GetLibrary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(lib.Games, func(g types.Game) bool { return g.StoreAppID == "tiny" && g.UpdateAvailable })
+	}
+	if _, err := e.a.LaunchGame(wineGame()); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	run := <-runs
+	due() // cached from here
+	if err := e.a.plugins.Call(t.Context(), "echo", "game.install", map[string]any{"id": "tiny", "jobId": "behind",
+		"installDir": filepath.Join(e.root, "Games", "echo"), "target": map[string]string{"build": "b200"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond) // echo installs it, an update behind
+	if due() {
+		t.Fatal("the library was listed again before the run ended")
+	}
+	told := host.count()
+	_ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
+	for end := time.Now().Add(10 * time.Second); host.count() == told; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the UI wasn't told to read the store again")
+		}
+	}
+	if !due() {
+		t.Error("the update the run learnt of doesn't show")
 	}
 }
 
@@ -224,5 +449,36 @@ func TestVerifyThroughTheClientBelow129(t *testing.T) {
 	}
 	if n := clientWraps(t, e); n != wraps {
 		t.Fatal("the refused client command ran")
+	}
+}
+
+// Without clientOwnsLocation a check runs on the game's own folder, and a size
+// is checked against its disk before anything starts.
+func TestVerifyInTheGamesFolder(t *testing.T) {
+	for _, tc := range []struct{ size, state string }{{"4096", jobs.StateDone}, {"1152921504606846976", jobs.StateFailed}} {
+		e := fixturesAppWith(t, map[string]string{"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_SLEEP": "0.1"}, wineClientVerifyManifest, true)
+		setupEchoClient(t, e)
+		game := installedTiny(t, e)
+		if want := filepath.Join(e.a.settings.GamesFolder(), "echo", "tiny"); game.InstallDir != want {
+			t.Fatalf("tiny is in %s, want %s", game.InstallDir, want)
+		}
+		wraps := clientWraps(t, e)
+		if err := e.a.plugins.Call(t.Context(), "echo", "config", map[string]any{"clientRunSize": json.Number(tc.size)}, nil); err != nil {
+			t.Fatal(err)
+		}
+		check, err := e.a.VerifyGame(game)
+		if err != nil {
+			t.Fatalf("VerifyGame: %v", err)
+		}
+		got := e.waitJob(t, check.ID, tc.state)
+		if ran := clientWraps(t, e) > wraps; ran != (tc.state == jobs.StateDone) {
+			t.Errorf("size %s: the client ran = %v", tc.size, ran)
+		}
+		if tc.state == jobs.StateFailed && got.ErrorCode != "jobs.noSpace" {
+			t.Errorf("size %s: %q (%s), want no space", tc.size, got.Error, got.ErrorCode)
+		}
+		if _, err := os.Stat(filepath.Join(game.InstallDir, "game.sh")); err != nil {
+			t.Errorf("the check touched the game: %v", err)
+		}
 	}
 }

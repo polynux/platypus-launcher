@@ -115,6 +115,10 @@ type CoreRunner interface {
 	RunsInCore(job types.Job) bool
 }
 
+// ErrHeld is what Start returns when the job can't start yet: it goes back to
+// the queue and gets its turn at the next Wake.
+var ErrHeld = errors.New("the job waits for its turn")
+
 // ErrDiscardUnsupported means the job's plugin has no way to delete the data.
 var ErrDiscardUnsupported = errors.New("the plugin can't delete downloaded data")
 
@@ -394,8 +398,26 @@ func (q *Queue) next(ctx context.Context) {
 			q.PluginExited(snapshot.Source, err)
 			return
 		}
+		if errors.Is(err, ErrHeld) {
+			q.holdStart(snapshot)
+			return
+		}
 		q.fail(snapshot.ID, err)
 	}
+}
+
+// holdStart puts a job whose start was held back in the queue, as if it never
+// had its turn. The next Wake gives it one; a Wake that came meanwhile is
+// still pending.
+func (q *Queue) holdStart(started types.Job) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	j := q.find(started.ID)
+	if j == nil || j.State != StateRunning || j.Starts != started.Starts {
+		return // canceled, paused or ended meanwhile
+	}
+	j.State, j.Attempts = StateQueued, j.Attempts-1
+	q.changed(true)
 }
 
 // startTimeoutFor bounds one job's Start dispatch. Backups run inside Start

@@ -144,31 +144,35 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 }
 
 // jobWaits keeps a queued job waiting: an automatic update while its game
-// runs (issue #209), and any job of a plugin while its client reads the
-// library (protocol 1.27). That refresh is never cut short for it: a client
+// runs (issue #209) or its store's client is up for another one, where it
+// would only fail, and any job of a plugin while its client reads the library
+// (protocol 1.27). That refresh is never cut short for it: a client
 // killed while it signs in can lose the session the user saved. The notice
 // tells the user about the refresh, from the moment it holds the client. So
-// does any job of a plugin whose client still quits after a cancel or a pause:
-// the same job resumed would take that run for its own, and another one would
-// find the client busy.
+// does any job of a plugin while a client command of an earlier one still runs,
+// after a cancel or a pause say, and until the plugin heard that it closed: the
+// same job resumed would take that run for its own, and the plugin refuses
+// another.
 func (a *App) jobWaits(j types.Job) (bool, *types.Notice) {
 	if a.clientRunKind(j.Source) == kindRefresh {
 		return true, a.readingNotice(j.Source)
 	}
-	if a.clientRunEnding(j.Source) {
-		return true, nil
+	if a.clientRunHolding(j.Source) || a.bridges.open(j.Source, true) {
+		name := a.clientName(j.Source)
+		n := types.NewNotice("client.finishing", fmt.Sprintf("Waiting for %s to finish its last operation", name), map[string]string{"client": name})
+		return true, &n
 	}
-	return j.Auto && a.isRunning(j.GameID), nil
+	return j.Auto && (a.isRunning(j.GameID) || a.wineClientRunning(j.Source) || a.bridges.open(j.Source, false)), nil
 }
 
 // startInstallLike calls game.install/game.update/game.uninstall/game.verify
 // and either leaves the job to the plugin (a {} answer) or runs the answered
 // clientRun command in the pinned client prefix as part of the same job
-// (protocol 1.23, issue #212; 1.29 for game.verify). A repeated jobId starts
-// no second copy.
+// (protocol 1.23, issue #212; 1.29 for game.verify). A job whose last command
+// is still there is held: it never passes for this start's.
 func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[string]any) error {
 	if a.clientRuns.active(j.ID) {
-		return nil
+		return jobs.ErrHeld
 	}
 	var answer plugins.InstallAnswer
 	if err := a.plugins.Call(ctx, j.Source, "game."+j.Kind, params, &answer); err != nil {
@@ -271,8 +275,8 @@ func (b jobBackend) Cancel(ctx context.Context, j types.Job) error {
 		b.a.clientSetups.stop(ctx, j.ID)
 		return nil
 	}
-	if b.a.clientRuns.active(j.ID) {
-		return b.a.cancelClientRun(ctx, j)
+	if run := b.a.clientRuns.of(j.ID); run != nil {
+		return b.a.cancelClientRun(ctx, j, run)
 	}
 	return b.a.plugins.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
 }

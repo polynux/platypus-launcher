@@ -194,13 +194,15 @@ var (
 
 // knobs are the capability test settings (see the package comment).
 type knobs struct {
-	Off          []string                   `json:"off"`
-	Extra        []string                   `json:"extra"`
-	Features     map[string]map[string]bool `json:"features"`
-	GameFeatures map[string][]string        `json:"gameFeatures"`
-	Unavailable  []string                   `json:"unavailable"`
-	Missing      []string                   `json:"missing"`
-	InitOmit     bool                       `json:"initOmit"`
+	// ClientRunSize is the size of a clientRun answer (protocol 1.23), none when 0.
+	ClientRunSize int64
+	Off           []string                   `json:"off"`
+	Extra         []string                   `json:"extra"`
+	Features      map[string]map[string]bool `json:"features"`
+	GameFeatures  map[string][]string        `json:"gameFeatures"`
+	Unavailable   []string                   `json:"unavailable"`
+	Missing       []string                   `json:"missing"`
+	InitOmit      bool                       `json:"initOmit"`
 	// FamilyInUse are borrowed game ids in use; FamilyWarn is the seconds a
 	// family.warning counts down from when a borrowed game launches (0: none).
 	FamilyInUse []string `json:"familyInUse"`
@@ -288,6 +290,7 @@ func configure(raw json.RawMessage) {
 	set("termsAskedOnly", &kn.TermsAskedOnly)
 	set("settingsRefuse", &kn.SettingsRefuse)
 	set("settingsDelayMs", &kn.SettingsDelayMs)
+	set("clientRunSize", &kn.ClientRunSize)
 }
 
 // manifestCapabilities reads the capabilities plugin.json declares; Platypus runs
@@ -1227,6 +1230,11 @@ func clientRunAnswer(p params) (map[string]any, error) {
 	out := map[string]any{"clientRun": withIsolation(map[string]any{"exe": exe, "args": []string{p.ID}})}
 	if os.Getenv("ECHO_CLIENT_RUN_OWNS") != "" {
 		out["clientOwnsLocation"] = true
+	}
+	knobMu.Lock()
+	defer knobMu.Unlock()
+	if kn.ClientRunSize != 0 {
+		out["size"] = kn.ClientRunSize
 	}
 	return out, nil
 }

@@ -2101,8 +2101,10 @@ game.verify { id, installDir, jobId, repair } -> { clientRun, clientOwnsLocation
   `job.cancel`: the plugin has nothing to quit it with.
 - **Pause.** A pause is that same cancel, followed later by the same method
   with the same `jobId`: what the client downloaded must still be there. It
-  comes only once the paused run is over, and so does every other job of the
-  plugin, even if the user resumes at once.
+  comes only once the paused run is over (its `closed` was sent), and so does
+  every other job of the plugin, even if the user resumes at once. Other
+  plugins' jobs don't wait. An automatic update also waits while the client is
+  up for a launch; one the user asks for is refused then.
 - **Gating.** For a plugin that negotiated 1.28 or older, the core stops the
   command first and sends `job.cancel` after, as before.
 

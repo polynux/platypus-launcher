@@ -23,7 +23,6 @@ import (
 type clientRunTarget struct {
 	source string
 	kind   string
-	ending bool // its job was canceled or paused: the client is on its way out
 }
 
 // clientRuns tracks the core-run client commands (protocol 1.23): one run
@@ -76,50 +75,39 @@ func (a *App) quitWait() time.Duration {
 	return clientQuitWait
 }
 
-// cancelClientRun cancels (or pauses) a job whose client command the core
-// runs. A plugin on 1.29 hears of it first: it can pause the client's work and
-// quit it over the page bridge, and only a client still up after quitWait is
-// stopped. A command without a bridge is stopped at once: the plugin has
-// nothing to quit it with. So is an older plugin's, before it hears of the
-// cancel. The plugin's jobs wait until the run is over (jobWaits).
-func (a *App) cancelClientRun(ctx context.Context, j types.Job) error {
-	a.clientRunMu.Lock()
-	if t, ok := a.clientRunSource[j.ID]; ok {
-		t.ending = true
-		a.clientRunSource[j.ID] = t
-	}
-	a.clientRunMu.Unlock()
+// cancelClientRun cancels (or pauses) a job whose client command, run, the
+// core runs. A plugin on 1.29 hears of it first: it can pause the client's work
+// and quit it over the page bridge, and only a client still up after quitWait
+// is stopped. A command without a bridge is stopped at once: the plugin has
+// nothing to quit it with. That goes on behind the cancel, which other stores'
+// jobs wait for; the plugin's own wait until the run is over (jobWaits). An
+// older plugin's command is stopped before it hears of the cancel.
+func (a *App) cancelClientRun(ctx context.Context, j types.Job, run *coreRun) error {
 	tell := func() error {
 		return a.plugins.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
 	}
 	if !a.plugins.Runtime(j.Source).Speaks(plugins.CancelFirstVersion) {
-		a.clientRuns.stop(ctx, j.ID)
+		run.stop(ctx)
 		return tell()
 	}
 	err := tell()
-	if err == nil && a.bridges.has(j.ID) {
-		// The queue's bound on a cancel is for a plugin's answer, not for this.
-		quitCtx, cancel := context.WithTimeout(a.ctxOrBackground(), a.quitWait())
-		a.clientRuns.wait(quitCtx, j.ID)
-		cancel()
-	}
-	stopCtx, cancel := context.WithTimeout(a.ctxOrBackground(), clientStopWait)
-	defer cancel()
-	a.clientRuns.stop(stopCtx, j.ID)
-	return err
-}
-
-// clientRunEnding says whether a client command of source is on its way out
-// after its job's cancel or pause.
-func (a *App) clientRunEnding(source string) bool {
-	a.clientRunMu.Lock()
-	defer a.clientRunMu.Unlock()
-	for _, t := range a.clientRunSource {
-		if t.source == source && t.ending {
-			return true
+	a.clientQuits.Add(1)
+	go func() {
+		defer a.clientQuits.Done()
+		if err == nil && a.bridges.has(j.ID) {
+			running := a.running // closing the app cuts the wait short
+			if running == nil {
+				running = a.ctxOrBackground()
+			}
+			quitCtx, cancel := context.WithTimeout(running, a.quitWait())
+			run.wait(quitCtx)
+			cancel()
 		}
-	}
-	return false
+		stopCtx, cancel := context.WithTimeout(context.Background(), clientStopWait)
+		defer cancel()
+		run.stop(stopCtx)
+	}()
+	return err
 }
 
 // clientRunHolding reports whether a core-run client command for source is
@@ -281,7 +269,7 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 			defer cancel()
 			return a.runClientRun(runCtx, j, answer, run)
 		}()
-		a.jobs.Wake() // what waited for a canceled one's end (jobWaits)
+		a.jobs.Wake() // what waited for its end (jobWaits)
 		if stopped {
 			a.awaitPluginEnd(j)
 		}

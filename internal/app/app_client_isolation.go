@@ -209,8 +209,17 @@ func enterNamespaces(pid int) []string {
 // answered, then client.bridgeState "closed".
 func (a *App) closeBridgeRun(run *bridgeRun, jobID string) {
 	run.close()
-	a.bridges.remove(run)
 	a.bridgeNotify(run.source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "closed", JobID: jobID})
+	a.bridges.remove(run)
+	if a.jobs != nil {
+		a.jobs.Wake() // what waited for the client (jobWaits)
+	}
+	if jobID == "" {
+		// A launch: its run may have read the library, or learnt that the
+		// game needs an update. A job's end lists the store by itself.
+		a.invalidateLibrary(run.source)
+		a.clientChanged(run.source)
+	}
 }
 
 // bridgeNotify sends one bridge notification to the plugin. A plugin that
@@ -472,6 +481,19 @@ func (t *bridgeTracker) orphan(source string) (unfollowed []string) {
 		}
 	}
 	return unfollowed
+}
+
+// open says whether a run of source isn't over: a job's (or a refresh's), or
+// any other, a launch's mostly.
+func (t *bridgeTracker) open(source string, job bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.runs {
+		if r.source == source && (r.job != "") == job {
+			return true
+		}
+	}
+	return false
 }
 
 // has says whether a job's client runs with a page bridge.

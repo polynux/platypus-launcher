@@ -66,6 +66,7 @@ func fixturesAppWith(t *testing.T, env map[string]string, manifest string, runne
 		OnExit:   func(id string, _ error) { a.failClientRuns(id) },
 	})
 	t.Cleanup(a.plugins.Shutdown)
+	t.Cleanup(a.clientQuits.Wait)
 	installEchoApp(t, pluginsDir)
 	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644)
 	approved := []string{"echo"}

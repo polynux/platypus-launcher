@@ -53,6 +53,7 @@
     "runPluginStopped": "« {{client}} » s'est arrêté pendant {{actionFr}} ; réessayez.",
     "runFailed": "Le client de « {{client}} » n'a pas démarré ou s'est arrêté sur une erreur : {{error}}",
     "jobPending": "« {{client}} » a une opération en cours dans Téléchargements ; réessayez une fois terminée.",
+    "finishing": "En attente : « {{client}} » termine son opération précédente",
     "refreshing": "Lecture de la bibliothèque {{client}}…",
     "readingLibrary": "Platypus lit la bibliothèque {{client}} ; réessayez dans un instant.",
     "signIn": "« {{client}} » vous demande de vous reconnecter. Ouvrez-le depuis sa carte dans Extensions, connectez-vous et quittez-le, puis actualisez sa bibliothèque.",
