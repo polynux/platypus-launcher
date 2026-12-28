@@ -1993,8 +1993,10 @@ job.failed          { jobId, error, code? }    plugin -> core
   a client command or its client open; the user's request is refused with the
   reason. During the run, the plugin's queued jobs wait and start once it is
   over; launches and opening the client are refused, with "try again in a
-  moment". A run is never stopped to make room for any of them: a client killed
-  while it signs in can lose the session the user saved.
+  moment". That is every launch of the plugin's games, direct ones included:
+  Platypus refuses before it asks for the launch spec. A run is never stopped
+  to make room for any of them: a client killed while it signs in can lose the
+  session the user saved.
 - **`client.refreshSpec`.** Answers the client command, in the shape of a
   `clientRun`: Platypus validates it the same way and runs it in the client's
   `prefix`, isolated when it says so. Its bridge states carry the `jobId` (see
