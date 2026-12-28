@@ -81,7 +81,13 @@ registry selects.** Each run:
    `MessagePlayEnd`, so its cloud-save sync finishes. With no session 10
    minutes after `MessagePlayStart`, or no `MessagePlayEnd` 10 minutes after
    the session ended, the client is asked to quit all the same: it refuses
-   if a game runs);
+   if a game runs). A program that never talks to the client (a settings tool
+   among the launch entries, say) gets no session: from `MessagePlayStart` until
+   there is one, the game also counts as `running` while a program from its
+   install folder does (the rule "Arrêter" closes them by, below), except while
+   the client installs its dependencies. 3 s after the last one ended, the
+   status goes `idle` and the client is asked to quit. Once there is a session,
+   only the client's messages count;
 4. ends with `MessageShutdown` (after `MessagePlayEnd` for a launch;
    `MessageShutdownFailedGameRunning` means wait). A client that neither
    quits nor refuses is stopped through the core (`client.bridgeStop`), never
@@ -275,7 +281,7 @@ noted in #195.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
   `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`,
-  `POLL`, `DISK`, `GAME`; defaults in `stage1.go`).
+  `POLL`, `DISK`, `GAME`, `PROGRAM`, `GONE`; defaults in `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
   check; `PLATYPUS_UBISOFT_WINE_TMP`: the folder holding Wine's
   `.wine-<uid>` server dirs; `PLATYPUS_UBISOFT_WINESERVER_GRACE`: how long a

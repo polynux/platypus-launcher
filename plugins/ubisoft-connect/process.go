@@ -15,10 +15,11 @@ import (
 // environ is visible; other users' processes never count; rescanned at most
 // every 2 s).
 
-// proc is one process seen in /proc: its WINEPREFIX (hasPrefix false when
-// its environ isn't visible or has none), the lower-cased basenames of its
-// command-line parts, and the parts.
+// proc is one process seen in /proc: its pid, its WINEPREFIX (hasPrefix false
+// when its environ isn't visible or has none), the lower-cased basenames of
+// its command-line parts, and the parts.
 type proc struct {
+	pid        string
 	wineprefix string
 	hasPrefix  bool
 	basenames  map[string]bool
@@ -58,7 +59,7 @@ func scanProcesses() []proc {
 		if err != nil {
 			continue
 		}
-		var p proc
+		p := proc{pid: pid}
 		for _, part := range bytes.Split(cmdline, []byte{0}) {
 			if len(part) > 0 {
 				p.parts = append(p.parts, decodeUTF8(part))
@@ -176,6 +177,53 @@ func normPath(path string) string {
 // clientRunning reports whether the store client runs in this prefix.
 func clientRunning(prefix string) bool {
 	return procInPrefix(scanProcesses(), prefix, clientNamesLower)
+}
+
+// programIn is the pid of a process running a Windows program from dir (a
+// resolved folder), or "": known, while it still does, else a new scan's.
+func programIn(dir, known string) string {
+	if dir == "" || known != "" && runsFrom(known, dir) {
+		return known
+	}
+	forgetProcesses()
+	for _, p := range scanProcesses() {
+		wine := p.hasPrefix // the others' memory maps aren't worth reading
+		for name := range p.basenames {
+			wine = wine || strings.HasSuffix(name, ".exe")
+		}
+		if wine && runsFrom(p.pid, dir) {
+			return p.pid
+		}
+	}
+	return ""
+}
+
+// runsFrom says whether the .exe files pid has in memory (Wine maps the
+// program a process runs from its file) are all in dir. The core's stop tells
+// the game by the same rule (internal/session, gameProcesses): Wine's own
+// programs and the client's are elsewhere.
+func runsFrom(pid, dir string) bool {
+	maps, err := os.ReadFile("/proc/" + pid + "/maps")
+	if err != nil {
+		return false
+	}
+	found := false
+	for line := range strings.Lines(string(maps)) {
+		// address perms offset dev inode path; only the path holds a slash.
+		i := strings.IndexByte(line, '/')
+		if i < 0 {
+			continue
+		}
+		path := strings.TrimSuffix(strings.TrimSuffix(line[i:], "\n"), " (deleted)")
+		if !strings.EqualFold(filepath.Ext(path), ".exe") {
+			continue
+		}
+		if !strings.HasPrefix(path, dir+"/") {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // gameRunning reports whether the game's own process runs in this prefix.

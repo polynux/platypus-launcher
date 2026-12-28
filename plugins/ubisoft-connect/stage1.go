@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -38,7 +39,8 @@ import (
 //   - MessageShutdown once the job is done: no idle client. A launch
 //     shuts down on MessagePlayEnd, and waits when the client refuses
 //     because a game still runs. A client that neither quits nor refuses
-//     is stopped through the core, never while a game runs.
+//     is stopped through the core, never while a game runs. A program that
+//     never gets a session (a settings tool) is followed by its processes.
 //
 // A client that exits by itself, at any step, may have handed over to its
 // updater ("finishing"): the script then only waits for the run to close.
@@ -64,6 +66,8 @@ var s1Defaults = map[string]float64{
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
 	"DISK":     15,   // the install registry catching up after the run closed
 	"GAME":     600,  // a launch with no game session (starting, or saves syncing after it) and no news
+	"PROGRAM":  1,    // between two looks at the game's processes while it has no session
+	"GONE":     3,    // none of them left for this long: it ended (the core's stop gives up after 4 s)
 }
 
 func s1Timeout(name string) time.Duration {
@@ -143,6 +147,17 @@ type s1Run struct {
 	signedIn bool
 	// started: the client said it starts the launched game.
 	started bool
+	// session: the launched game had a session, so the client tells its end.
+	session bool
+	// installing: the client runs the game's dependency installers, which can
+	// be in the game's folder, before the game.
+	installing bool
+	// followed: with no session, a program of the launched game's was seen
+	// running; program is its pid, and programSeen when one last ran (zero
+	// once they ended).
+	followed    bool
+	program     string
+	programSeen time.Time
 	// playing holds the games between MessagePlayStart and MessagePlayEnd
 	// (a key is enough: none left means every game ended), true while their
 	// session runs.
@@ -473,6 +488,10 @@ func (r *s1Run) observe(ev s1Event) {
 			r.started = true
 			setLaunchStatus(r.launch, "launching", fmt.Sprintf(tr("status_launching"), gameTitle(r.prefix, g)))
 		}
+	case "MessageInstallingDependency":
+		r.installing = true
+	case "MessagePlayLaunchingGame":
+		r.installing = false
 	case "MessagePlaySessionStarted":
 		if g != "" {
 			r.playing[g] = true
@@ -480,6 +499,7 @@ func (r *s1Run) observe(ev s1Event) {
 		// The launched game runs: the core follows it through
 		// game.clientStatus (no process to find, protocol 1.26).
 		if g == r.launch {
+			r.session = true
 			setLaunchStatus(r.launch, "running", "")
 		}
 	case "MessagePlaySessionEnded":
@@ -1106,9 +1126,11 @@ func (r *s1Run) uninstall() error {
 // client (and so the isolated run) up while the game runs; it never stops
 // a running game. The game counts as running from MessagePlaySessionStarted
 // to MessagePlaySessionEnded or MessagePlayEnd (observe), which the core
-// reads through game.clientStatus; no game process is checked: the
+// reads through game.clientStatus; no game process is checked then: the
 // catalogue that names the exe is encrypted, and some games' processes
-// don't carry their name. MessagePlayEnd (after the client's cloud save
+// don't carry their name. Until there is a session, the game also runs while
+// a program from its folder does (waitPlay): a settings tool, say, never tells
+// the client that it runs. MessagePlayEnd (after the client's cloud save
 // sync) shuts the client down, unless it refuses because another game
 // still runs. So does a game that never gets a session, or a session's end
 // with no MessagePlayEnd, after a while (GAME): no idle client. The client
@@ -1123,14 +1145,18 @@ func (r *s1Run) play() error {
 	if err != nil {
 		return err
 	}
-	ran := false // the game had a session, or the client says it runs
+	dir := gameFolder(r.prefix, app)
+	ran := false // the game had a session or a program running, or the client says it runs
 	bound, what := s1Timeout("STEP"), "MessagePlayStart"
 	for {
-		it, err := r.wait(bound, what, func(it s1Item) bool {
-			return it.kind == "event" && strings.HasPrefix(it.ev.Name, "MessagePlay")
-		}, nil)
+		it, err := r.waitPlay(bound, what, dir)
+		ran = ran || r.followed
 		quit := false
 		switch errKind(err) {
+		case "ended":
+			logf("info", "stage 1 run "+r.id+": the game's programs ended; asking the client to quit")
+			setLaunchStatus(app, "idle", tr("game_closed"))
+			quit = r.shutdown() == quitDone
 		case "closed":
 			quit = true // or the core stopped the run ("Forcer l'arrêt"), the game with it
 		case "timeout":
@@ -1167,6 +1193,61 @@ func (r *s1Run) play() error {
 			what = "MessagePlaySessionStarted"
 		}
 	}
+}
+
+// waitPlay waits for the client's next play message, up to bound. While the
+// client started the game and announces no session, it also looks at the
+// programs that run from dir, the game's folder: the game runs while one does,
+// which stops bound, and an "ended" error says that the last one is gone.
+func (r *s1Run) waitPlay(bound time.Duration, what, dir string) (s1Item, error) {
+	began := time.Now()
+	for {
+		look := r.started && !r.session
+		step := bound
+		if look {
+			step = min(s1Timeout("PROGRAM"), max(time.Millisecond, bound-time.Since(began)))
+		}
+		it, err := r.wait(step, what, func(it s1Item) bool {
+			return it.kind == "event" && strings.HasPrefix(it.ev.Name, "MessagePlay")
+		}, nil)
+		if !look || errKind(err) != "timeout" {
+			return it, err
+		}
+		if !r.installing {
+			r.program = programIn(dir, r.program)
+		}
+		switch {
+		case r.program != "":
+			if r.programSeen.IsZero() {
+				logf("info", "stage 1 run "+r.id+": the game runs without a session; following its programs")
+				setLaunchStatus(r.launch, "running", "")
+			}
+			r.followed = true
+			r.programSeen = time.Now()
+			began = r.programSeen
+		case !r.programSeen.IsZero():
+			if time.Since(r.programSeen) >= s1Timeout("GONE") {
+				r.programSeen = time.Time{}
+				return it, s1Fail("ended", what)
+			}
+		case time.Since(began) >= bound:
+			return it, err
+		}
+	}
+}
+
+// gameFolder is app's install folder with symlinks resolved, or "" when it
+// can't tell the game's programs from the client's.
+func gameFolder(prefix, app string) string {
+	dir, err := filepath.EvalSymlinks(windowsPath(prefix, clientInstallDir(prefix, app)))
+	if err != nil || !filepath.IsAbs(dir) {
+		return ""
+	}
+	client, err := filepath.EvalSymlinks(upcPath(prefix))
+	if err != nil || strings.HasPrefix(client, dir+"/") {
+		return ""
+	}
+	return dir
 }
 
 // pickLanguage is the install language: the user's locale when the client
