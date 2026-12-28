@@ -56,9 +56,12 @@ type programRun struct {
 
 // startPlay launches an entry of the game: "" is the default, "1" its settings
 // tool.
-func startPlay(t *testing.T, choice string, extra map[string]string) programRun {
+func startPlay(t *testing.T, choice string, extra map[string]string, setUp ...func(*fakeCore)) programRun {
 	t.Helper()
 	sess, fc, prefix := stage1Start(t, extra)
+	for _, f := range setUp {
+		f(fc)
+	}
 	plantInstalls(t, prefix, map[string]string{"635": `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Game`})
 	plantKept(t, sess, prefix, `{"id":"635","title":"Game","state":3,"exes":[{"index":0,"name":"Game"},{"index":1,"name":"Settings"}]}`)
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "choice": choice}, nil)
@@ -120,6 +123,20 @@ func (p programRun) quits() {
 	if _, stops := p.fc.counts(); stops != 0 {
 		p.t.Error("a client that quit was stopped")
 	}
+}
+
+// The game's programs are looked at right before the client is asked to quit: one
+// that shows while the run still waits for the client's library keeps it.
+func TestStage1ProgramShowsWhileTheRunSettles(t *testing.T) {
+	p := startPlay(t, "", map[string]string{"PLATYPUS_UBISOFT_T_GAME": "0.6", "PLATYPUS_UBISOFT_T_STEP": "8"}, (*fakeCore).manual)
+	waitFor(t, "the launch to give up on a session", 5*time.Second, func() bool {
+		return strings.Contains(strings.Join(p.fc.logs(), "\n"), "no MessagePlaySessionStarted; asking the client to quit")
+	})
+	p.program("Game.exe")
+	time.Sleep(200 * time.Millisecond)
+	p.fc.event("r1", "QueryResultGetConnectGameStateInfo", map[string]any{"myGamesMap": map[string]any{}})
+	p.waitStatus("running")
+	p.fc.never("MessageShutdown")
 }
 
 // The tool runs while one of its programs does, past the wait for a session.

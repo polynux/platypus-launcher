@@ -1015,20 +1015,25 @@ func (r *s1Run) shutdown() s1Quit {
 	if r.frozen && !r.finishing.Load() {
 		return r.stop() // the page would pass no MessageShutdown on
 	}
-	if r.lookAgain() {
-		return quitRefused
-	}
 	if r.ready && !r.finishing.Load() {
 		bound := s1Timeout("STEP")
 		if r.hurried {
 			bound = s1Timeout("REPLY")
 		}
-		if err := r.settle(bound); r.closed {
+		err := r.settle(bound)
+		if errKind(err) == "canceled" {
+			err = r.settle(s1Timeout("REPLY")) // only a moment more, then
+		}
+		if r.closed {
 			return quitDone
 		} else if errKind(err) == "timeout" {
 			logf("info", "stage 1 run "+r.id+": the client never answered its library")
 			r.listed = true // asked to quit again, it isn't waited for again
 		}
+	}
+	// Right before the message: a program may have shown during that wait.
+	if r.lookAgain() {
+		return quitRefused
 	}
 	// A client that quits at once takes its page with it before the call is
 	// answered: only one that stays up didn't get the message.

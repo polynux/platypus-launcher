@@ -323,6 +323,21 @@ func TestEveryRunSettlesAutoPatchBeforeItQuits(t *testing.T) {
 			fc.waitSend("MessageVerifyGame")
 			fc.event("r1", "MessageVerifyGameFailed", map[string]any{"myGameId": 111})
 		},
+		"paused update": func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
+			call(t, sess, "game.update", map[string]any{"id": "111", "jobId": "job-1"}, nil)
+			fc.login("r1", "job-1")
+			fc.waitSend("MessageDownloadGame")
+			fc.download("r1")
+			call(t, sess, "job.cancel", map[string]any{"jobId": "job-1"}, nil)
+			fc.waitSend("MessagePauseDownload")
+			fc.event("r1", "MessageDownloadPaused", nil)
+		},
+		"update paused as it ends": func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
+			job("game.update")(t, sess, fc)
+			fc.waitSend("QueryGetDownloadQueue")
+			time.Sleep(200 * time.Millisecond) // it waits for the library
+			call(t, sess, "job.cancel", map[string]any{"jobId": "job-1"}, nil)
+		},
 		"launch": func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
 			call(t, sess, "game.launchSpec", map[string]any{"id": "111"}, nil)
 			fc.login("r1", "")
