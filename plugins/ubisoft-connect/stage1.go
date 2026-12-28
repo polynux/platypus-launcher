@@ -33,9 +33,9 @@ import (
 //     client's library (QueryGetConnectGameStateInfo), kept when it comes;
 //   - the job: install (MessageDownloadGame ... LicensesAccepted, the
 //     licence shown in Platypus first), uninstall (MessageUninstallGame,
-//     then ...Confirmed with both ids), launch (MessagePlayGame), or, for
-//     a library refresh (protocol 1.27) or a run nothing claims, the
-//     library alone;
+//     then ...Confirmed with both ids), update, check or repair
+//     (update.go), launch (MessagePlayGame), or, for a library refresh
+//     (protocol 1.27) or a run nothing claims, the library alone;
 //   - MessageShutdown once the job is done: no idle client. A launch
 //     shuts down on MessagePlayEnd, and waits when the client refuses
 //     because a game still runs. A client that neither quits nor refuses
@@ -61,8 +61,9 @@ var s1Defaults = map[string]float64{
 	"CALL":     15,   // one bridge call (the core's timeoutMs)
 	"GRACE":    10,   // past CALL before the plugin gives up on the core's answer
 	"SHUTDOWN": 30,   // MessageShutdown to the run closing
+	"REPLY":    3,    // the client's word on a pause, a canceled check or a setting, before the run goes on without it
 	"TERMS":    1800, // the user reading the licence
-	"IDLE":     1800, // an install or uninstall with no news from the client
+	"IDLE":     1800, // an install, uninstall, update or check with no news from the client
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
 	"DISK":     15,   // the install registry catching up after the run closed
 	"GAME":     600,  // a launch with no game session (starting, or saves syncing after it) and no news
@@ -110,7 +111,7 @@ type s1Job struct {
 	key      string          // the jobId's canonical JSON
 	id       json.RawMessage // the jobId as sent
 	app      string          // "" for a refresh
-	action   string          // "install", "uninstall" or "refresh"
+	action   string          // "install", "uninstall", "update", "verify", "repair" or "refresh"
 	prefix   string
 	at       time.Time
 	run      *s1Run
@@ -119,7 +120,7 @@ type s1Job struct {
 
 type s1Run struct {
 	id     string
-	job    *s1Job // an install, an uninstall or a library refresh
+	job    *s1Job // a job on a game, or a library refresh
 	launch string // the game of a launch
 	choice string // the launch entry the user picked for it, if any
 	prefix string
@@ -142,6 +143,29 @@ type s1Run struct {
 	refused bool
 
 	closed bool
+	// attached: the client's page is up and can be asked. ready: signed in
+	// and past the page swap, so the run may steer the client.
+	attached, ready bool
+	// downloads are the client's unfinished downloads by game, with their
+	// state, active the one it is at, and paused says its queue is. own is
+	// the game this run's job downloads, fetching once it asked for it.
+	downloads map[string]int
+	active    string
+	paused    bool
+	own       string
+	fetching  bool
+	steers    int
+	// listed: the client answered its library in this run.
+	listed bool
+	// updates is what this run learnt of games' updates (markUpdate), asked
+	// the games whose auto-patch setting the client still has to confirm.
+	updates map[string]bool
+	asked   map[string]bool
+	// checking: a check runs. report is what a verify job found.
+	checking bool
+	report   *verifyReport
+	// told: the launch already says why it ended.
+	told bool
 	// frozen: the page answered no ping any more. It can't be asked to quit.
 	frozen bool
 	// signedIn: the sign-in succeeded, so the page wasn't stuck after all.
@@ -205,9 +229,8 @@ var s1 = struct {
 	calls: map[string]chan bridgeResult{}, status: map[string]launchState{},
 }
 
-// s1AddJob records an install, uninstall or refresh answered with a stage-1
-// spec;
-// its run claims it by jobId when the core starts the client.
+// s1AddJob records a job or refresh answered with a stage-1 spec; its run
+// claims it by jobId when the core starts the client.
 func s1AddJob(key string, id json.RawMessage, app, action, prefix string) {
 	s1.Lock()
 	defer s1.Unlock()
@@ -262,12 +285,12 @@ func s1LaunchStatus(app string, since float64) (status, bool) {
 	return st.status, true
 }
 
-// s1Cancel is job.cancel for a stage-1 job: the core already stops the
-// run; the driver sends nothing more for the job.
+// s1Cancel is job.cancel for a stage-1 job: the driver sends nothing more
+// for the job, and ends its run (cancel).
 func s1Cancel(key string) {
 	s1.Lock()
 	var run *s1Run
-	if j := s1.jobs[key]; j != nil {
+	if j := s1.jobs[key]; j != nil && !j.canceled {
 		j.canceled = true
 		run = j.run
 	}
@@ -351,7 +374,7 @@ func s1Busy() string {
 		st, launch := s1.status[r.launch]
 		switch {
 		case r.finishing.Load():
-		case r.job != nil && s1.jobs[r.job.key] == r.job:
+		case r.job != nil && s1.jobs[r.job.key] == r.job && !r.job.canceled:
 			if r.job.action == "refresh" {
 				return "client_refresh"
 			}
@@ -399,7 +422,7 @@ func s1Find(id string) *s1Run {
 // else the newest stage-1 launch from the last ten minutes, else nothing
 // (it is shut down once its DevTools are up).
 func s1Start(id, jobID string) {
-	r := &s1Run{id: id, signal: make(chan struct{}, 1), playing: map[string]bool{}}
+	r := newS1Run(id)
 	s1.Lock()
 	if _, dup := s1.runs[id]; dup || id == "" {
 		s1.Unlock()
@@ -407,8 +430,14 @@ func s1Start(id, jobID string) {
 	}
 	if jobID != "" {
 		key, _ := json.Marshal(jobID)
-		if j := s1.jobs[string(key)]; j != nil && j.run == nil && !j.canceled {
+		if j := s1.jobs[string(key)]; j != nil && j.run == nil {
 			j.run, r.job, r.prefix = r, j, j.prefix
+			if j.action == "install" || j.action == "update" {
+				r.own = j.app
+			}
+			if j.canceled {
+				r.push(s1Item{kind: "cancel"}) // before its run started
+			}
 		}
 	} else if n := len(s1.launches); n > 0 && time.Since(s1.launches[n-1].at) < 10*time.Minute {
 		l := s1.launches[n-1]
@@ -424,6 +453,11 @@ func s1Start(id, jobID string) {
 	s1.runs[id] = r
 	s1.Unlock()
 	go r.drive()
+}
+
+func newS1Run(id string) *s1Run {
+	return &s1Run{id: id, signal: make(chan struct{}, 1), playing: map[string]bool{},
+		downloads: map[string]int{}, updates: map[string]bool{}, asked: map[string]bool{}}
 }
 
 func (r *s1Run) push(it s1Item) {
@@ -486,8 +520,10 @@ func errKind(err error) string {
 	return ""
 }
 
-// observe keeps what every step needs to know: which games run.
+// observe keeps what every step needs to know: which games run, and what the
+// client downloads.
 func (r *s1Run) observe(ev s1Event) {
+	r.observeDownload(ev)
 	g := ev.game()
 	switch ev.Name {
 	case "MessagePlayStart":
@@ -534,7 +570,7 @@ func (r *s1Run) observe(ev s1Event) {
 		}
 		// The label is for a core that never saw the game run: it tells
 		// the user why the launch failed.
-		if g == r.launch {
+		if g == r.launch && !r.told {
 			setLaunchStatus(r.launch, "idle", tr("game_closed"))
 		}
 	case "MessagePlayEnd":
@@ -543,19 +579,38 @@ func (r *s1Run) observe(ev s1Event) {
 			r.refused = false
 		}
 		// Without a session, its programs tell when it ends (play).
-		if g == r.launch && (!r.followed || r.session) {
+		if g == r.launch && !r.told && (!r.followed || r.session) {
 			setLaunchStatus(r.launch, "idle", tr("game_closed"))
 		}
 	case "QueryResultGetConnectGameStateInfo":
-		if n, err := keepGameStates(r.prefix, ev.field("myGamesMap")); err != nil {
+		n, patching, err := keepGameStates(r.prefix, ev.field("myGamesMap"))
+		if err != nil {
 			logf("warning", "stage 1 run "+r.id+": the client's library wasn't kept ("+err.Error()+")")
 		} else if n > 0 {
 			logf("info", fmt.Sprintf("stage 1 run %s: kept the client's library (%d games)", r.id, n))
 		} else {
 			logf("info", "stage 1 run "+r.id+": the client listed no games; the kept library stays")
 		}
+		r.listed = r.listed || err == nil && n > 0
+		r.keepUpdates()
+		if r.ready {
+			for _, app := range patching {
+				if !r.autoPatchOff(app) {
+					break // the page is gone: each try would wait for it
+				}
+			}
+		}
+	case "QueryResultGetGameAutoPatchSettings":
+		app := strings.Trim(string(ev.field("myProductId")), `"`)
+		if delete(r.asked, app); string(ev.field("myEnabled")) == "true" {
+			logf("warning", "stage 1 run "+r.id+": the client still updates "+app+" by itself")
+		}
 	case "MessageGameStateUpdated":
-		if err := keepGameState(r.prefix, g, ev.field("myState"), ev.field("myInstallDir")); err != nil {
+		if err := keepGameState(r.prefix, g, ev.field("myState"), ev.field("myInstallDir"), string(ev.field("myIsDownloadNeeded")) == "true"); err != nil {
+			logf("warning", "stage 1 run "+r.id+": a game's state wasn't kept ("+err.Error()+")")
+		}
+	case "MessageGameUninstalled":
+		if err := keepGameState(r.prefix, g, json.RawMessage("1"), nil, false); err != nil {
 			logf("warning", "stage 1 run "+r.id+": a game's state wasn't kept ("+err.Error()+")")
 		}
 	}
@@ -754,6 +809,10 @@ func (r *s1Run) drive() {
 			err = r.refresh()
 		case r.job.action == "install":
 			err = r.install()
+		case r.job.action == "update":
+			err = r.update()
+		case r.job.action == "verify" || r.job.action == "repair":
+			err = r.verify()
 		default:
 			err = r.uninstall()
 		}
@@ -769,6 +828,7 @@ func (r *s1Run) login() error {
 	if _, err := r.wait(s1Timeout("ATTACH"), "attached", func(it s1Item) bool { return it.kind == "attached" }, nil); err != nil {
 		return err
 	}
+	r.attached = true
 	if r.launch != "" {
 		setLaunchStatus(r.launch, "updating", tr("status_signing_in"))
 	}
@@ -826,6 +886,10 @@ func (r *s1Run) login() error {
 	if err := r.send("QueryGetConnectGameStateInfo", nil); err != nil {
 		logf("warning", "stage 1 run "+r.id+": the library query wasn't delivered")
 	}
+	// What the client downloads by itself since the sign-in (steer).
+	r.sent("QueryGetDownloadQueue", nil)
+	r.ready = true
+	r.steer()
 	return nil
 }
 
@@ -834,6 +898,9 @@ func (r *s1Run) login() error {
 // does the same, with nobody to tell.
 func (r *s1Run) refresh() error {
 	if _, err := r.waitFor(s1Timeout("STEP"), nil, "QueryResultGetConnectGameStateInfo"); err != nil {
+		return err
+	}
+	if err := r.settle(); err != nil {
 		return err
 	}
 	if r.job == nil {
@@ -874,7 +941,8 @@ func (r *s1Run) end(err error) {
 		logf("info", "stage 1 run "+r.id+": stopped ("+kind+")")
 	}
 	if kind == "canceled" {
-		return // the core stopped the run and canceled the job
+		r.cancel()
+		return // the core canceled the job
 	}
 	var msg string
 	switch kind {
@@ -895,6 +963,7 @@ func (r *s1Run) end(err error) {
 	}
 	if r.launch != "" {
 		// Before the shutdown: the core reads why as soon as the run ends.
+		r.told = true
 		setLaunchStatus(r.launch, "idle", msg)
 	}
 	r.shutdown()
@@ -1029,7 +1098,11 @@ func (r *s1Run) finish(onDisk func() bool, missing string) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	if !r.canceled() {
-		notify("job.done", map[string]json.RawMessage{"jobId": r.job.id})
+		done := map[string]any{"jobId": r.job.id}
+		if r.report != nil {
+			done["verify"] = r.report
+		}
+		notify("job.done", done)
 	}
 }
 
@@ -1062,7 +1135,8 @@ func (r *s1Run) progress(ev s1Event) bool {
 // install drives the client's install flow (§4): language, folder (the
 // client's default; the client owns the location), the licence shown in
 // Platypus and accepted only once the user agreed, then progress until
-// MessageInstallCompleted.
+// MessageInstallCompleted. An install paused during its download is in the
+// client's queue already, and asks nothing again.
 func (r *s1Run) install() error {
 	app := r.job.app
 	gid := gameNumber(app)
@@ -1070,29 +1144,79 @@ func (r *s1Run) install() error {
 	if err := r.send("MessageDownloadGame", map[string]any{"myGameId": gid, "mySetActive": true}); err != nil {
 		return err
 	}
-	ev, err := r.waitFor(step, nil, "MessageDownloadSetupLanguageRequired")
-	if err != nil {
+	const language = "MessageDownloadSetupLanguageRequired"
+	queued := func() bool { _, ok := r.downloads[app]; return ok }
+	if !queued() {
+		it, err := r.wait(step, language, func(it s1Item) bool {
+			return queued() || it.ev.Name == language && (it.ev.game() == "" || it.ev.game() == app)
+		}, nil)
+		if err != nil {
+			return err
+		}
+		if it.ev.Name == language {
+			if err := r.setUp(it.ev); err != nil {
+				return err
+			}
+		}
+	}
+	if err := r.follow("MessageInstallCompleted", ""); err != nil {
 		return err
 	}
-	lang := pickLanguage(ev.field("myLanguages"))
-	if err := r.send("MessageDownloadSetupLanguageSelected", map[string]any{"myGameId": gid, "myLanguage": lang, "myInstalledLanguages": []string{lang}}); err != nil {
+	logf("info", "stage 1 run "+r.id+": install completed")
+	r.autoPatchOff(app)
+	if err := r.settle(); err != nil {
+		return err
+	}
+	r.finish(func() bool { return installDir(r.prefix, app) != "" }, fmt.Sprintf(tr("not_on_disk"), app))
+	return nil
+}
+
+// setUp answers an install's questions, from its first one.
+func (r *s1Run) setUp(ev s1Event) error {
+	step := s1Timeout("STEP")
+	err := r.answerLanguage(ev)
+	if err != nil {
 		return err
 	}
 	if ev, err = r.waitFor(step, nil, "MessageDownloadSetupInstallDirRequired"); err != nil {
 		return err
 	}
+	if err := r.answerFolder(ev); err != nil {
+		return err
+	}
+	if ev, err = r.waitFor(step, nil, "MessageDownloadSetupLicensesAcceptanceRequired"); err != nil {
+		return err
+	}
+	return r.answerLicence(ev)
+}
+
+// answerLanguage picks the game's language, among those installed when the
+// game already is.
+func (r *s1Run) answerLanguage(ev s1Event) error {
+	lang := pickLanguage(ev.field("myLanguages"))
+	installed := []string{}
+	if _ = json.Unmarshal(ev.field("myInstalledLanguages"), &installed); len(installed) == 0 {
+		installed = []string{lang}
+	} else if !slices.Contains(installed, lang) {
+		lang = pickLanguage(ev.field("myInstalledLanguages"))
+	}
+	return r.send("MessageDownloadSetupLanguageSelected", map[string]any{"myGameId": gameNumber(r.job.app), "myLanguage": lang, "myInstalledLanguages": installed})
+}
+
+// answerFolder keeps the client's own folder, when the disk has the room.
+func (r *s1Run) answerFolder(ev s1Event) error {
 	var need, free int64
 	_ = json.Unmarshal(ev.field("myRequiredDiskSpaceInBytes"), &need)
 	_ = json.Unmarshal(ev.field("myAvailableDiskSpaceInBytes"), &free)
 	if need > 0 && free > 0 && need > free {
 		return s1Fail("user", fmt.Sprintf(tr("no_space"), humanBytes(need), humanBytes(free)))
 	}
-	if err := r.send("MessageDownloadSetupInstallDirSelected", map[string]any{"myGameId": gid, "myCreateDesktopShortcut": false, "myCreateStartMenuShortcut": false}); err != nil {
-		return err
-	}
-	if ev, err = r.waitFor(step, nil, "MessageDownloadSetupLicensesAcceptanceRequired"); err != nil {
-		return err
-	}
+	return r.send("MessageDownloadSetupInstallDirSelected", map[string]any{"myGameId": gameNumber(r.job.app), "myCreateDesktopShortcut": false, "myCreateStartMenuShortcut": false})
+}
+
+// answerLicence shows the licence in Platypus and accepts it once the user
+// did.
+func (r *s1Run) answerLicence(ev s1Event) error {
 	if terms := licenceTerms(ev.field("myLicenses")); len(terms) > 0 {
 		notify("job.terms", map[string]any{"jobId": r.job.id, "terms": terms})
 		logf("info", "stage 1 run "+r.id+": waiting for the user to accept the licence")
@@ -1104,35 +1228,7 @@ func (r *s1Run) install() error {
 			return err
 		}
 	}
-	if err := r.send("MessageDownloadSetupLicensesAccepted", map[string]any{"myGameId": gid}); err != nil {
-		return err
-	}
-	lastNews, lastPush := time.Now(), time.Now()
-	for {
-		_, err := r.waitFor(s1Timeout("POLL"), func(ev s1Event) {
-			lastNews = time.Now()
-			if (ev.Name == "MessageDownloadProgress" || ev.Name == "QueryResultDownloadProgress") && (ev.game() == "" || ev.game() == app) && r.progress(ev) && ev.Name == "MessageDownloadProgress" {
-				lastPush = time.Now()
-			}
-		}, "MessageInstallCompleted")
-		if err == nil {
-			break
-		}
-		if errKind(err) != "timeout" {
-			return err
-		}
-		if time.Since(lastNews) > s1Timeout("IDLE") {
-			return s1Fail("timeout", "MessageInstallCompleted")
-		}
-		if time.Since(lastPush) >= s1Timeout("POLL") {
-			if err := r.send("QueryDownloadProgress", map[string]any{"myGameId": gid}); err != nil {
-				return err
-			}
-		}
-	}
-	logf("info", "stage 1 run "+r.id+": install completed")
-	r.finish(func() bool { return installDir(r.prefix, app) != "" }, fmt.Sprintf(tr("not_on_disk"), app))
-	return nil
+	return r.send("MessageDownloadSetupLicensesAccepted", map[string]any{"myGameId": gameNumber(r.job.app)})
 }
 
 // uninstall drives the client's uninstall (§4): the confirmation names
@@ -1176,6 +1272,8 @@ func (r *s1Run) uninstall() error {
 // refuses because another game still runs. So does a game that never gets a
 // session, or a session's end with no MessagePlayEnd, after a while (GAME): no
 // idle client. The client refuses then too if a game runs after all.
+// An update the client offers meanwhile is declined, or ends the launch when
+// the game needs it (patchAnswer).
 // myExeIndex is the launch entry the user chose (protocol 1.28), else the
 // first one the client lists for the game (kept with its library; 0 without
 // it).
@@ -1194,6 +1292,12 @@ func (r *s1Run) play() error {
 	for {
 		it, err := r.waitPlay(bound, what)
 		ran = ran || r.followed
+		if err == nil && strings.HasPrefix(it.ev.Name, "MessageGamePatch") {
+			if err := r.patchAnswer(it.ev); err != nil {
+				return err
+			}
+			continue
+		}
 		quit := false
 		switch errKind(err) {
 		case "ended":
@@ -1252,7 +1356,8 @@ func (r *s1Run) waitPlay(bound time.Duration, what string) (s1Item, error) {
 			step = min(s1Timeout("PROGRAM"), max(time.Millisecond, bound-time.Since(began)))
 		}
 		it, err := r.wait(step, what, func(it s1Item) bool {
-			return it.kind == "event" && strings.HasPrefix(it.ev.Name, "MessagePlay")
+			return it.kind == "event" && (strings.HasPrefix(it.ev.Name, "MessagePlay") ||
+				it.ev.Name == "MessageGamePatchInfo" || it.ev.Name == "MessageGamePatchAcceptLicenseRequired")
 		}, nil)
 		if !look || errKind(err) != "timeout" {
 			return it, err

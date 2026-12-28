@@ -991,7 +991,7 @@ func TestStage1HiddenRunHoldsStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
-	const game, job, finishing = "Un jeu est en cours via Ubisoft Connect", "installe ou désinstalle un jeu", "termine encore sa session précédente"
+	const game, job, finishing = "Un jeu est en cours via Ubisoft Connect", "travaille sur un jeu", "termine encore sa session précédente"
 
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, nil)
 	fc.login("r1", "")
@@ -1026,7 +1026,10 @@ func TestStage1HiddenRunHoldsStarts(t *testing.T) {
 	fc.waitSend("MessageUninstallGame")
 	startsRefused(t, sess, job)
 	visibleRefused(t, sess, prefix, job)
-	// Canceled: the core still stops the run.
+	// Canceled: the plugin has the run stopped, which takes a moment.
+	fc.mu.Lock()
+	fc.stuck = true
+	fc.mu.Unlock()
 	call(t, sess, "job.cancel", map[string]any{"jobId": "hold-1"}, nil)
 	waitFor(t, "the canceled job to let go", 5*time.Second, func() bool {
 		err := sess.Call("game.launchSpec", map[string]any{"id": "635"}, nil)
@@ -1344,16 +1347,6 @@ func TestStage1Fallback(t *testing.T) {
 		os.Remove(filepath.Join(prefix, "user.reg"))
 		legacyInstall(t, sess, "fb-3")
 		wantLog(t, fc, "no user.reg")
-	})
-	t.Run("update", func(t *testing.T) {
-		sess, _, prefix := stage1Start(t, nil)
-		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
-		var raw json.RawMessage
-		call(t, sess, "game.update", map[string]any{"id": "635", "jobId": "fb-4"}, &raw)
-		if strings.Contains(string(raw), "isolation") || !strings.Contains(string(raw), "uplay://install/635") {
-			t.Fatalf("game.update = %s, want the visible uplay:// command", raw)
-		}
-		call(t, sess, "job.cancel", map[string]any{"jobId": "fb-4"}, nil)
 	})
 }
 

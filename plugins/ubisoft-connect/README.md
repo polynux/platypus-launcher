@@ -1,9 +1,9 @@
-# Ubisoft Connect (library + setup + launch + client-run installs, protocol 1.28)
+# Ubisoft Connect (library + setup + launch + client-run installs, updates and checks, protocol 1.29)
 
 Ubisoft games through the official Ubisoft Connect client in one
 Platypus-managed Wine prefix. The client owns installs and launches; this
 plugin answers the installer spec, the wine-client launch spec, the
-client-run install/uninstall commands, the standalone client spec for the
+client-run install, update, check and uninstall commands, the standalone client spec for the
 plugin card's Open button, and reads the client's on-disk state:
 the local-cache library reader is issue #192, written clean-room from
 `docs/research/ubisoft-library-format.md`. See `docs/research/ubisoft-options.md`
@@ -15,9 +15,9 @@ and issues
 
 The plugin starts no process of its own: only the core runs Wine (installer,
 client, client commands), from the specs this plugin answers. It speaks
-protocol 1.20, 1.23, 1.25, 1.26, 1.27 and 1.28 (the `install` capability is
-on only over 1.23; stage 1 below needs 1.26, a library refresh 1.27, launch
-choices 1.28).
+protocol 1.20, 1.23, 1.25, 1.26, 1.27, 1.28 and 1.29 (the `install` capability
+is on only over 1.23; stage 1 below, and with it any update, needs 1.26, a
+library refresh 1.27, launch choices 1.28, the `verify` capability 1.29).
 
 It is a Go binary (issue #217; it was a Python script up to 0.3.1, and the
 Go port answers the same JSON, checked by a differential run against it).
@@ -27,14 +27,15 @@ reader), `installer.go` (the pinned installer, `client.setup`), `client.go`
 (launch, open, refresh and clientRun specs, `clientStatus`), `jobs.go` (the install
 watch), `process.go` (the `/proc` scan), `main.go` (the JSON-RPC loop), and
 stage 1: `isolation.go` (when it runs, the isolation request, the prefix
-preparation), `stage1.go` (the bridge driver), `realign.go` (libcef),
+preparation), `stage1.go` (the bridge driver), `update.go` (its downloads,
+updates, checks and repairs), `realign.go` (libcef),
 `regedit.go` and `wineserver_linux.go` (user.reg), `bridge/` (the observer
 and the bridge page).
 
 ## Stage 1: the hidden, isolated, short-lived client (protocol 1.26, #217)
 
-Over 1.26, `game.install`, `game.uninstall` and `game.launchSpec` answer the
-real client, `upc.exe -uplay_silent -upc_enable_dev_ui_tools`, with
+Over 1.26, `game.install`, `game.update`, `game.uninstall` and
+`game.launchSpec` (over 1.29 `game.verify` too) answer the real client, `upc.exe -uplay_silent -upc_enable_dev_ui_tools`, with
 `isolation: {network: "private", wine: "plain", bridge}`: the core runs it
 hidden in its own network namespace, and the plugin drives it over the core's
 page bridge (`docs/research/ubisoft-light-client.md` §3-§6,
@@ -70,7 +71,8 @@ registry selects.** Each run:
    (`MessageDownloadGame`, language, folder, the licence shown in Platypus as
    `job.terms` and accepted only after the user agreed, then
    `MessageDownloadProgress`/`QueryDownloadProgress` as `job.progress` until
-   `MessageInstallCompleted`); uninstall (`MessageUninstallGame`, then
+   `MessageInstallCompleted`); update, check and repair ("Updates and checks"
+   below); uninstall (`MessageUninstallGame`, then
    `MessageUninstallGameConfirmed` with the confirmation's uplay id); launch
    (`MessagePlayGame {myGameId, myExeIndex}`: the launch entry the user
    picked, else the first of the client's executables;
@@ -113,13 +115,69 @@ counting, nothing is stopped, and the job or launch ends once the run closed
 once a launch's game session ended no Stop button ends the run: the message
 says it can take a few minutes.
 
+### Updates and checks
+
+Platypus decides when a game updates, never the client:
+
+- **Auto-patching off.** The client patches by itself by default. After the page
+  swap, every run turns that off for each installed game that has it on
+  (`MessageEnableGameAutoPatching {myProductId, myEnabled: false}`), and asks
+  for the setting back (`QueryGetGameAutoPatchSettings`; the log says when it
+  stays on). A finished install does the same for its game.
+- **A download the client started by itself** (at sign-in, before the swap, or
+  when it resumes its queue after a game session) is paused in a run that isn't
+  its job (`MessagePauseDownload`), never canceled: what it fetched stays. A job
+  of another game takes the queue over (`MessageSetActiveDownload`,
+  `MessageResumeDownload`).
+- **`updateAvailable`** in `library.list` is the client's `myHasPendingPatch`,
+  for an installed game only (it says so of games that aren't installed too), or
+  such a paused download. A finished update clears it for the run, whatever the
+  client still says. The core runs the update when the user asks, or by itself
+  with automatic updates on. An installed game that reads `myState` 1 with
+  `myIsDownloadNeeded` (under repair, or damaged and left so) stays installed.
+
+`game.update` sends the message of the client's own Update button
+(`MessageDownloadGame` with `myDownloadTriggerInfo`), reports
+`MessageDownloadProgress`, answers what the client asks on the way like an
+install (a new licence goes through `job.terms`), and ends on
+`MessageDownloadCompleted`: `MessageInstallCompleted` comes earlier, once the
+required files are there. A prompt Platypus can't answer fails the job and names
+it. When nothing starts within a minute, the job is done if the client lists the
+game as up to date in that run, else it failed.
+
+`game.verify` sends `MessageVerifyGame` and reports its progress in percent. The
+client only counts damaged files (`damaged`, its two counts added): `checked`
+and `missing` stay 0, and Platypus names no count of files checked. A repair
+checks first, since the client only repairs in the run that found the damage,
+sends `MessageVerifyGameRepair`, follows the download to
+`MessageDownloadCompleted` and checks again: the report is what the second check
+says.
+
+`job.cancel`, which is also how Platypus pauses a job, comes before the core
+stops the client over 1.29: a download is paused, a check canceled
+(`MessageCancelVerifyGame`), and the client asked to quit. The same job sent
+again goes on from there: `MessageDownloadGame` again, with the queue resumed. A
+client whose page isn't up yet, and an uninstall, are stopped at once.
+
+A launch of a game with an update to do may bring the client's own offer
+(`MessageGamePatchInfo`). One the game can do without is declined
+(`MessageGamePatchDeclined`); one that is required or forced, or comes with a
+licence, ends the launch (`MessageCancelPlay`) with "Ce jeu doit être mis à jour
+avant de pouvoir se lancer…", and the game shows its update.
+
+Neither has a visible way: without stage 1, `game.update` and `game.verify` are
+refused with why.
+
+### The library
+
 Every run also asks the client's backend for the library once signed in
 (`QueryGetConnectGameStateInfo`, after the swap): it answers every owned
 PC game, with its title, install state (`myState` 3 = installed) and
 folder, and its executables, though the client's caches on disk are the
 encrypted `.vdat`. The plugin keeps that answer in `PLATYPUS_PLUGIN_DATA`
 (`library.json`: game id, title, install state, the client's Windows
-install folder, and the index and name of each executable, for the remembered
+install folder, whether an update is to do, and the index and name of each
+executable, for the remembered
 prefix; no user, profile or session id, and the observer passes only those
 fields of each game: of an executable, `myIndex` and `myDescription`), and keeps it current from the client's `MessageGameStateUpdated`
 pushes. An empty answer (a client not signed in yet) keeps what was there.
@@ -147,7 +205,8 @@ signs in, waits for the answer, asks the client to quit and ends the core's
 expired session ends the run with `code: -32001`. `library.list` says when a
 kept library was read (`refreshedAt`, kept in `library.json`; 0 for one kept
 before 0.6.0, which reads as old), so the core starts a refresh by itself when
-nothing is kept (the -32002 status below) or when it is more than a week old,
+nothing is kept (the -32002 status below) or when it is more than a week old (a
+day with automatic updates on, since only the client knows of an update),
 and when the user presses "Refresh library" on the card. The plaintext caches
 carry no `refreshedAt`: the client keeps them current. `client.refreshSpec`
 answers -32002, which counts as no failure, while a hidden run isn't over, while
@@ -192,7 +251,8 @@ DLL missing from the prefix — and `libcef.dll` realigned so Wine maps it inste
 copying it (the stock DLL kept as `libcef.dll.platypus-stock`, re-realigned
 when the client replaced it, the stock one restored when realigning fails).
 
-Stage 1 is off, and the plugin answers today's visible `uplay://` commands
+Stage 1 is off, and the plugin answers today's visible `uplay://` commands for
+an install, an uninstall and a launch,
 with no DevTools flag and logs one line saying why, when: the core speaks
 below 1.26; `unshare` or `pasta` is missing or unprivileged user namespaces
 are off (the plugin mirrors the core's check from PATH and sysctls: it can't
@@ -200,9 +260,8 @@ ask the core, and the core's own check stays authoritative); `upc.exe` or
 `user.reg` is missing; or the registry can't be written. A hidden run that
 hasn't closed, or a client that still runs, refuses the start instead, with a
 message: stop the game or the install it is at, wait for it (or a lingering
-wineserver) to finish, or quit the visible client. `game.update` always takes
-the visible path (no bridge flow for it is verified yet); like the card's
-"Open Ubisoft Connect", it is refused while a hidden run is live.
+wineserver) to finish, or quit the visible client. The card's "Open Ubisoft
+Connect" is refused while a hidden run is live too.
 
 Bridge payloads carry tickets, session ids and emails: the observer passes
 only the fields the plugin reads, and the plugin logs message names only.
@@ -218,7 +277,7 @@ Verified with fakes and loopback (no network, no Wine, no account):
   installed (so the core reports `client.notSetUp`), with the preferred
   `UbisoftConnect.exe` path, `uplay://launch/<id>/0`, `find` = the game's
   exe, and `startTimeout` 900 (the visible path; stage 1 needs no exe name).
-- `game.install`/`game.update`/`game.uninstall` answer the `clientRun`
+- Without stage 1, `game.install`/`game.uninstall` answer the `clientRun`
   command (`uplay://install/<id>` / `uplay://uninstall/<id>`) with
   `clientOwnsLocation`, and end the job from the client's on-disk state
   (the install registry gaining `InstallDir`, the catalogue cache being
@@ -242,6 +301,31 @@ Verified with fakes and loopback (no network, no Wine, no account):
 The library reader is written only from the public formats in
 `docs/research/ubisoft-library-format.md` (issue #197 leaves the project
 licence open, so no code was ported from any project).
+
+What the live test of updates and checks must look at (#10; none of the messages
+marked [code] in `docs/research/ubisoft-light-client.md` §4 was ever sent):
+
+- Auto-patching: the setting reads back off, stays off at the next start, and a
+  pending update then no longer starts at sign-in. `myProductId` is taken to be
+  the game id.
+- An update that starts at sign-in anyway: the pause takes, what it fetched
+  stays, and the game shows an update.
+- `game.update`: `MessageDownloadGame` with `myInitiator: 5` starts it (the
+  value of `myBrandedInstallerInfo.myId` is a guess, and `myPriorityOrder` is
+  left out), real bytes move, and `myHasPendingPatch` is false afterwards (if it
+  stays true, automatic updates would run it once a day).
+- Pause, then resume, during a real download: the client quits within the core's
+  20 s, and the download goes on from where it was, without starting over. The
+  same for an install, and for a repair.
+- A cancel during a check: `MessageCancelVerifyGame` is answered, and the game
+  still launches.
+- A check with a file changed and one deleted: both are in `damaged`; the repair
+  brings the count to 0, and the game stays installed in Platypus throughout.
+- A launch with an update to do: which of `MessageGamePatchInfo` and
+  `MessagePlayStart` comes first, whether `MessageGamePatchDeclined` launches the
+  game, and what a required one sends.
+- A launch with no update to do gets no `MessageGamePatchInfo`, or one that
+  declining does no harm to.
 
 Pending a real prefix and a Ubisoft account (untouched by this plugin):
 
@@ -290,7 +374,7 @@ noted in #195.
   install/uninstall watch.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
-  `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `TERMS`, `IDLE`,
+  `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `REPLY`, `TERMS`, `IDLE`,
   `POLL`, `DISK`, `GAME`, `PROGRAM`, `GONE`, `INSTALL`; defaults in
   `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace

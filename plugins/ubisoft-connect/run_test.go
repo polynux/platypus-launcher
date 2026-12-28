@@ -50,6 +50,15 @@ func TestQuitFitsTheCoreStop(t *testing.T) {
 	}
 }
 
+// A canceled job's client quits by itself only if the pause and the quit fit
+// the core's wait (clientQuitWait in internal/app, copied here).
+func TestCancelFitsTheCoreWait(t *testing.T) {
+	const clientQuitWait, clientQuit, margin = 20, 8, 5
+	if took := s1Defaults["REPLY"] + clientQuit; took > clientQuitWait-margin {
+		t.Errorf("a canceled job's client is gone after %v s, want %v at most", took, clientQuitWait-margin)
+	}
+}
+
 // The core takes any status but "running" for the game's end and never follows
 // it again: what the client says before the real end leaves "running" alone.
 func TestRunningIsNotTakenBack(t *testing.T) {

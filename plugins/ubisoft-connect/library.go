@@ -728,6 +728,8 @@ type game struct {
 	// ClientLaunch is always true: the client runs its games in its own prefix.
 	ClientLaunch bool   `json:"clientLaunch"`
 	InstallPath  string `json:"installPath,omitempty"`
+	// UpdateAvailable comes from the client backend's library alone.
+	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 }
 
 // library is what the client's caches say: the owned launchable games, or
@@ -854,6 +856,7 @@ type keptGame struct {
 	Title      string `json:"title"`
 	State      int    `json:"state"`
 	InstallDir string `json:"installDir,omitempty"` // the client's Windows path
+	Update     bool   `json:"update,omitempty"`     // it is installed and has an update to do
 	// Exes are the client's launch entries, in its order (myExecutableList).
 	Exes []keptExe `json:"exes,omitempty"`
 	// ExeIndexes is what a file from before 0.7.0 has instead: the indexes
@@ -908,22 +911,37 @@ func writeKept(kept keptLibrary) error {
 
 // keepGameStates keeps the client's answer to QueryGetConnectGameStateInfo
 // (its myGamesMap, keyed by game id) as prefix's library. An empty map
-// keeps the library as it was: the client answers {} until it signed in.
-func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
+// keeps the library as it was: the client answers {} until it signed in. A
+// game that was installed and needs a download stays so: it reads as
+// downloadable while it is repaired, or once damage was found and left. The
+// client says "pending patch" of games that aren't installed too; those have
+// no update here. autoPatch lists the installed games it updates by itself.
+func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []string, err error) {
 	var games map[string]struct {
 		Name   string `json:"myName"`
 		State  int    `json:"myState"`
 		Folder string `json:"myInstallationFolder"`
+		Patch  bool   `json:"myHasPendingPatch"`
+		Needed bool   `json:"myIsDownloadNeeded"`
+		Auto   bool   `json:"myIsAutoPatchEnabled"`
 		Exes   []struct {
 			Index int    `json:"myIndex"`
 			Name  string `json:"myDescription"`
 		} `json:"myExecutableList"`
 	}
 	if err := json.Unmarshal(raw, &games); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if prefix == "" {
-		return 0, errors.New("no client prefix")
+		return 0, nil, errors.New("no client prefix")
+	}
+	keptMu.Lock()
+	defer keptMu.Unlock()
+	was := map[string]keptGame{}
+	if before, ok := readKept(prefix); ok {
+		for _, g := range before.Games {
+			was[g.ID] = g
+		}
 	}
 	kept := keptLibrary{Prefix: prefix, RefreshedAt: time.Now().Unix(), Games: []keptGame{}}
 	for id, g := range games {
@@ -936,6 +954,14 @@ func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
 		}
 		if g.State == stateInstalled {
 			k.InstallDir = g.Folder
+		} else if g.Needed && was[id].State == stateInstalled {
+			k.State, k.InstallDir = stateInstalled, was[id].InstallDir
+		}
+		if k.State == stateInstalled || installDir(prefix, id) != "" {
+			k.Update = g.Patch
+			if g.Auto {
+				autoPatch = append(autoPatch, id)
+			}
 		}
 		for _, e := range g.Exes {
 			k.Exes = append(k.Exes, keptExe{e.Index, pyStrip(e.Name)})
@@ -943,7 +969,7 @@ func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
 		kept.Games = append(kept.Games, k)
 	}
 	if len(kept.Games) == 0 {
-		return 0, nil
+		return 0, nil, nil
 	}
 	sort.SliceStable(kept.Games, func(i, j int) bool {
 		if a, b := caseFold(kept.Games[i].Title), caseFold(kept.Games[j].Title); a != b {
@@ -951,14 +977,38 @@ func keepGameStates(prefix string, raw json.RawMessage) (int, error) {
 		}
 		return kept.Games[i].ID < kept.Games[j].ID
 	})
+	slices.Sort(autoPatch)
+	return len(kept.Games), autoPatch, writeKept(kept)
+}
+
+// keepUpdates sets which games of prefix's kept library have an update to do,
+// for those named. A game that isn't installed has none.
+func keepUpdates(prefix string, updates map[string]bool) error {
 	keptMu.Lock()
 	defer keptMu.Unlock()
-	return len(kept.Games), writeKept(kept)
+	kept, ok := readKept(prefix)
+	if !ok {
+		return nil
+	}
+	changed := false
+	for i, g := range kept.Games {
+		due, known := updates[g.ID]
+		due = due && keptInstallDir(prefix, g.ID, kept) != ""
+		if known && g.Update != due {
+			kept.Games[i].Update, changed = due, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return writeKept(kept)
 }
 
 // keepGameState applies one MessageGameStateUpdated push (myState and, once
-// installed, myInstallDir) to a game of prefix's kept library.
-func keepGameState(prefix, app string, rawState, rawDir json.RawMessage) error {
+// installed, myInstallDir) to a game of prefix's kept library. needed is its
+// myIsDownloadNeeded: an installed game that needs a download stays installed
+// (see keepGameStates).
+func keepGameState(prefix, app string, rawState, rawDir json.RawMessage, needed bool) error {
 	var state int
 	var dir string
 	if json.Unmarshal(rawState, &state) != nil {
@@ -975,15 +1025,19 @@ func keepGameState(prefix, app string, rawState, rawDir json.RawMessage) error {
 		if g.ID != app {
 			continue
 		}
+		update := g.Update
 		if state != stateInstalled {
-			dir = ""
+			if needed && g.State == stateInstalled {
+				return nil
+			}
+			dir, update = "", false
 		} else if dir == "" {
 			dir = g.InstallDir
 		}
-		if g.State == state && g.InstallDir == dir {
+		if g.State == state && g.InstallDir == dir && g.Update == update {
 			return nil
 		}
-		kept.Games[i].State, kept.Games[i].InstallDir = state, dir
+		kept.Games[i].State, kept.Games[i].InstallDir, kept.Games[i].Update = state, dir, update
 		return writeKept(kept)
 	}
 	return nil
@@ -1101,7 +1155,7 @@ func keptGames(prefix string) library {
 	for _, g := range kept.Games {
 		e := game{ID: g.ID, Title: g.Title, Installable: true, ClientLaunch: true}
 		if win := keptInstallDir(prefix, g.ID, kept); win != "" {
-			e.Installed = true
+			e.Installed, e.UpdateAvailable = true, g.Update
 			e.InstallPath = windowsPath(prefix, win)
 		}
 		lib.games = append(lib.games, e)
@@ -1110,9 +1164,14 @@ func keptGames(prefix string) library {
 }
 
 // knownLibrary is the client's caches, else the kept backend library when
-// the caches can't be read (the encrypted .vdat).
+// the caches can't be read (the encrypted .vdat). The caches don't tell which
+// games have an update: the kept library does.
 func knownLibrary(prefix string) library {
 	if lib := readLibrary(prefix); !lib.unreadable {
+		lib.games = slices.Clone(lib.games) // the cached one stays as read
+		for i, g := range lib.games {
+			lib.games[i].UpdateAvailable = g.Installed && keptGameOf(prefix, g.ID).Update
+		}
 		return lib
 	}
 	return keptGames(prefix)
