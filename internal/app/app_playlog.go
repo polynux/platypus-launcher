@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"platypus/internal/playlog"
@@ -20,7 +21,9 @@ import (
 // "stopping" carry no time: only "running" opens a session and only
 // "stopped"/"failed" close one. A failure without a running state (the
 // store's client never started the game) closes nothing. The UI hears of a
-// closed one: its game was last played now, whatever the store reports.
+// closed one: its game was last played now, whatever the store reports. The
+// event carries the game: reading the library for it could list every store
+// again. A game no listing in memory has is one the UI reads anew anyway.
 func (a *App) playSession(e types.SessionEvent) {
 	if a.playlog == nil || e.GameID == "" {
 		return
@@ -30,9 +33,34 @@ func (a *App) playSession(e types.SessionEvent) {
 		a.playlog.Start(e.GameID)
 	case "stopped", "failed":
 		if _, ok := a.playlog.Finish(e.GameID); ok && a.host != nil {
-			a.host.Emit("playtime")
+			if game, ok := a.playedGame(e.GameID); ok {
+				a.host.Emit("playtime", game)
+			} else {
+				a.host.Emit("playtime")
+			}
 		}
 	}
+}
+
+// playedGame is a game with its play time merged, from its store's last
+// listing in memory, however old: no store is asked.
+func (a *App) playedGame(id string) (types.Game, bool) {
+	var games []types.Game
+	if a.settings != nil {
+		games = a.customGames()
+	}
+	a.library.mu.Lock()
+	for _, e := range a.library.entries {
+		games = slices.Concat(games, e.games, e.lastGood)
+	}
+	a.library.mu.Unlock()
+	i := slices.IndexFunc(games, func(g types.Game) bool { return g.ID == id })
+	if i < 0 {
+		return types.Game{}, false
+	}
+	played := games[i : i+1]
+	a.applyPlaytime(played)
+	return played[0], true
 }
 
 // playHeartbeatLoop refreshes the open sessions while games run, so a core

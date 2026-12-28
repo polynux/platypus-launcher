@@ -211,6 +211,48 @@ func TestSessionEndTellsThePlaytimeChanged(t *testing.T) {
 	}
 }
 
+// playtimeHost keeps what each "playtime" event carried.
+type playtimeHost struct {
+	*diskHost
+	sent [][]any
+}
+
+func (h *playtimeHost) Emit(event string, data ...any) {
+	if event == "playtime" {
+		h.sent = append(h.sent, data)
+	}
+}
+
+// The event carries the game with its new numbers, so that the UI needs no
+// library read: past the cache's 30 s, that lists every store again.
+func TestSessionEndListsNoStore(t *testing.T) {
+	t.Parallel()
+	game := gameOf("a", "1", "One")
+	game.StoreAppID = "1"
+	src := &countingSource{fakeSource: fakeSource{id: "a", games: []types.Game{game}}}
+	a := cacheApp(t, src)
+	a.library.ttl = time.Nanosecond // every listing is old
+	a.playlog = playlogApp(t).playlog
+	a.stats.setPlaytime("a", map[string]int{"1": 150})
+	host := &playtimeHost{}
+	a.host = host
+	if _, err := a.GetLibrary(); err != nil {
+		t.Fatal(err)
+	}
+	a.playSession(types.SessionEvent{GameID: game.ID, State: "running"})
+	a.playSession(types.SessionEvent{GameID: game.ID, State: "stopped"})
+	if len(host.sent) != 1 || len(host.sent[0]) != 1 {
+		t.Fatalf("playtime events = %v, want one with the game", host.sent)
+	}
+	got, _ := host.sent[0][0].(types.Game)
+	if got.ID != game.ID || got.LastPlayed == 0 || got.PlaytimeMin != 150 || !sameInt(got.PlaytimeStoreMin, 150) {
+		t.Errorf("sent %+v, want the game just played, with its store's 150 min", got)
+	}
+	if n := src.calls.Load(); n != 1 {
+		t.Errorf("the store was listed %d times, want the first library read only", n)
+	}
+}
+
 func TestHeartbeatKeepsTheSessionOpen(t *testing.T) {
 	t.Parallel()
 	a := playlogApp(t)

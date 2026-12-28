@@ -698,8 +698,8 @@ export function onNotice(cb: (n: Notice) => void): () => void {
   return onEvent('notice', cb);
 }
 
-/** Subscribe to playtime changes: a session ended, or a plugin's report changed a library value. */
-export function onPlaytime(cb: () => void): () => void {
+/** Subscribe to playtime changes: a session ended (with its game, its numbers updated), or a plugin's report changed library values (with nothing). */
+export function onPlaytime(cb: (game?: Game) => void): () => void {
   return onEvent('playtime', cb);
 }
 

@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   minutes: 30,
   library: 0,
   runners: 0,
-  onPlaytime: null as null | (() => void),
+  onPlaytime: null as null | ((game?: unknown) => void),
   // When set, a library read waits for it.
   gate: null as null | Promise<void>,
 }));
@@ -46,7 +46,7 @@ vi.mock('../../effect/runtime', async (importOriginal) => ({
     chatConversations: () => Effect.succeed([] as never),
     chatAlerts: () => Effect.succeed({} as never),
   },
-  onPlaytime: (cb: () => void) => {
+  onPlaytime: (cb: (game?: unknown) => void) => {
     state.onPlaytime = cb;
     return () => {};
   },
@@ -67,6 +67,19 @@ describe('playtime event merges the library silently', () => {
     await waitFor(() => expect(state.library).toBe(2), { timeout: 3000 });
     expect(state.runners).toBe(runnersBefore);
     expect(queryByText('Library rescanned')).toBeNull();
+  });
+
+  // Past the core's cache, a library read lists every store again (#195).
+  it('takes the game a session end sends without reading the library', async () => {
+    const { findAllByText, queryByText } = render(<App />);
+    await findAllByText('Test Game');
+    await waitFor(() => expect(state.onPlaytime).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(queryByText(/12\.5 h/)).toBeNull();
+    const before = state.library;
+    act(() => state.onPlaytime?.({ id: 'g1', playtime_minutes: 750 }));
+    expect((await findAllByText(/12\.5 h/)).length).toBeGreaterThan(0);
+    expect(state.library).toBe(before);
   });
 
   it('shares one read between the reports that arrive while it is out', async () => {
