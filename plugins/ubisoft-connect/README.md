@@ -138,8 +138,16 @@ host.
 
 A stage-1 launch answers no `find`: the core follows the isolated run and
 the plugin's `game.clientStatus` (the game counts as running while the
-status says `running`), and "Arrêter" ends the run, the client and the game
-with it, through the core.
+status says `running`). "Arrêter" closes the game alone, through the core: its
+windows are asked to close, so it can save, and its processes (those that run
+from its install folder) are killed if they stay. The client then ends the
+session as after any game: it syncs the saves, and the plugin asks it to quit
+(step 4). When the client doesn't report the session's end within 30 s after
+that, or within 4 s when no process is the game's (the user just quit it, say),
+the run ends with the game in it, as for "Forcer l'arrêt", and the saves aren't
+synced. A helper the game started from another folder (Common Files, say) is
+neither closed nor killed: it isn't told from the client's own. If it outlives
+the client, the run's bound on what a client leaves ends it (5 minutes).
 
 Before a start, while the client isn't running and no wineserver holds the
 prefix (5 s grace), the prefix is prepared: Wine settings in `user.reg`

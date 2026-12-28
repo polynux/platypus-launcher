@@ -352,8 +352,8 @@ func TestUbisoftHandshake(t *testing.T) {
 	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26", "1.27"}) {
 		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26 1.27]", man.Protocol.Versions)
 	}
-	if man.Version != "0.6.0" {
-		t.Fatalf("manifest version = %q, want 0.6.0", man.Version)
+	if man.Version != "0.6.1" {
+		t.Fatalf("manifest version = %q, want 0.6.1", man.Version)
 	}
 	// The store in the Store browser: the sign-in (connect.ubisoft.com) and
 	// the account pages are subdomains of the first domain, and the store's
@@ -377,13 +377,13 @@ func TestUbisoftHandshake(t *testing.T) {
 	}
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26", "1.27"}}, &init)
-	if init.Protocol != "1.27" || !init.Features["library"]["clientRefresh"] {
-		t.Fatalf("initialize = %+v, want the 1.27 pick with library refreshes", init)
+	if init.Protocol != "1.27" || !init.Features["library"]["clientRefresh"] || !init.Features["install"]["clientOwnsLocation"] {
+		t.Fatalf("initialize = %+v, want the 1.27 pick with library refreshes and installs where the client wants", init)
 	}
 	init.Features = nil
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
-	if init.Protocol != "1.26" || init.Features != nil {
+	if init.Protocol != "1.26" || init.Features["library"] != nil || !init.Features["install"]["clientOwnsLocation"] {
 		t.Fatalf("initialize = %+v, want the 1.26 pick without library refreshes", init)
 	}
 	wantCode(t, s, "client.refreshSpec", map[string]any{"prefix": "/x", "jobId": "r"}, jsonrpc.CodeMethodNotFound)
@@ -1175,7 +1175,7 @@ func TestUbisoftClientStatusSignin(t *testing.T) {
 	if status.State != "launching" {
 		t.Fatalf("clientStatus = %+v, want launching with nothing running", status)
 	}
-	wantLabel("Lancement de 635 dans Ubisoft Connect")
+	wantLabel("Lancement de Game dans Ubisoft Connect")
 	// A client process in this prefix without the game: waiting for the
 	// user in the client. (bash's exec -a sets argv[0], which the /proc
 	// scan reads; dash's exec has no -a. WINEPREFIX scopes the match to

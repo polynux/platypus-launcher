@@ -109,11 +109,16 @@ func (a *App) CheckInstallFolder(folder string) (types.InstallFolderCheck, error
 // GetInstallLocations lists where the install dialog can put a game: the
 // store's install folder first, then each of the user's game folders (as the
 // store's folder inside it), then folders picked before. Folders that repeat
-// are listed once.
+// are listed once. A store whose client owns the install location (its plugin
+// says so with the clientOwnsLocation feature of install) has one place, with
+// no folder: the client picks it and ignores the job's.
 func (a *App) GetInstallLocations(game types.Game) ([]types.InstallLocation, error) {
 	p, ok := a.plugins.Plugin(game.Source)
 	if !ok {
 		return nil, apperr.New("game.notFromStore", fmt.Sprintf("%s doesn't come from a store plugin", game.Title), map[string]string{"title": game.Title})
+	}
+	if a.plugins.Runtime(game.Source).Features["install"]["clientOwnsLocation"] {
+		return []types.InstallLocation{{Kind: "client", FreeBytes: -1}}, nil
 	}
 	def, _ := a.plugins.InstallFolder(game.Source, a.settings.GamesFolder())
 	var out []types.InstallLocation

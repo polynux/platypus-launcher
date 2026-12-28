@@ -573,10 +573,18 @@ prefix from setup.
 what stopping signals. An [isolated client](#isolated-clients-126) with a
 `bridge` may leave `find` out (protocol 1.26): it hears its game over the
 bridge, so the game counts as running while the client run lasts and
-`game.clientStatus` answers `running`, at the run's pid; Stop ends the whole
-run (its namespace takes the game down), a Stop before the game started ends
-the run too, and a run that exits before the game started fails the launch at
-once, with the last `idle` status `label` as the reason. A client that self-updates, logs in, or compiles
+`game.clientStatus` answers `running`, at the run's pid. With
+`isolation.wine: "plain"`, Stop closes the game and leaves the client up:
+Platypus asks the windows of the programs that run from the game's
+`installPath` to close (Wine's `taskkill`, inside the run), kills the ones
+still there after a few seconds, and leaves the plugin to report the end and
+to quit the client, as after any game. When `game.clientStatus` still says
+`running` 30 seconds after that, or 4 seconds after a Stop that finds no
+process of the game's, Stop ends the whole run (its namespace takes the game
+down), and so does a forced stop. A
+Stop before the game started ends the run too, and a run that exits before
+the game started fails the launch at once, with the last `idle` status
+`label` as the reason. A client that self-updates, logs in, or compiles
 shaders on first run should report `game.clientStatus` (1.18) while it works,
 or the start timeout fails the launch.
 
@@ -1602,7 +1610,10 @@ core validates paths before expanding or serving them.
 `clientLaunch` (`LibraryGame.clientLaunch`, 1.17) is an optional boolean saying the store
 client must launch this game and owns its compatibility data. The core uses
 this generic fact to omit client-owned prefixes from its prefix picker and
-refuse prefix presets. It is persisted in library snapshots.
+refuse prefix presets. It is persisted in library snapshots. Set it on every
+game whose launch spec is a `store-client` or [wine-client](#wine-clients-120) one: it
+has no prefix of its own, and without the flag Platypus reads the missing one as
+damaged once the game was played.
 
 For backward compatibility, the local-art route also accepts relative
 slash-separated paths from older snapshots. The path must be local and resolve
@@ -1729,7 +1740,9 @@ clientRun = { exe, args?, env?, redact?, isolation? }
   job's `installDir` doesn't apply: the core passes `installDir` as usual but
   skips creating or claiming it, and the game's path is whatever the next
   `library.list` reports. Without it the core uses `installDir` as for any
-  other install.
+  other install. Say it before any install too, with the `clientOwnsLocation`
+  feature of `install` in `initialize`: the install dialog then offers no
+  folder, which the client would ignore.
 - **`size`.** The download bytes for the free-space check. Without it the
   check is skipped.
 - **Holds.** While a clientRun job runs, the client's games refuse to launch
@@ -1916,7 +1929,8 @@ client.bridgeResult { callId, value?, error? }                    core -> plugin
   and a `job.cancel` end that one, a `clientRun`'s too (its job still fails
   when the plugin exits). A run left with a running game by its plugin
   counts as that game until its client exits or the user stops it: nothing
-  reports the game's own end any more, and the session's message says so.
+  reports the game's own end any more, and the session's message says so. Stop
+  then ends the run as soon as the game closed.
 - **Exit.** Every call admitted before the client exited is answered before
   `closed`; calls after it get `-32002`.
 - **Logs.** Bridge payloads (events, call arguments and values, the page)
@@ -1979,8 +1993,10 @@ job.failed          { jobId, error, code? }    plugin -> core
   a client command or its client open; the user's request is refused with the
   reason. During the run, the plugin's queued jobs wait and start once it is
   over; launches and opening the client are refused, with "try again in a
-  moment". A run is never stopped to make room for any of them: a client killed
-  while it signs in can lose the session the user saved.
+  moment". That is every launch of the plugin's games, direct ones included:
+  Platypus refuses before it asks for the launch spec. A run is never stopped
+  to make room for any of them: a client killed while it signs in can lose the
+  session the user saved.
 - **`client.refreshSpec`.** Answers the client command, in the shape of a
   `clientRun`: Platypus validates it the same way and runs it in the client's
   `prefix`, isolated when it says so. Its bridge states carry the `jobId` (see

@@ -41,6 +41,8 @@ export function InstallDialog({ game, plugin, onClose, onChanged, onNotify }: In
   const [busy, setBusy] = useState(false);
   const total = size.state === 'known' ? size.total : null;
   const short = isShort(total, free);
+  // '' is the store's own folder: the button then names none.
+  const place = folder.split('/').filter(Boolean).at(-1);
 
   const install = async () => {
     setBusy(true);
@@ -78,7 +80,7 @@ export function InstallDialog({ game, plugin, onClose, onChanged, onNotify }: In
       </div>
 
       <div className="mt-5">
-        <InstallLocationPicker game={game} needBytes={total} value={folder} onChange={(f, fr) => { setFolder(f); setFree(fr); }} disabled={busy} />
+        <InstallLocationPicker game={game} store={plugin.name} needBytes={total} value={folder} onChange={(f, fr) => { setFolder(f); setFree(fr); }} disabled={busy} />
       </div>
       {short && (
         <p role="alert" className="mt-3 flex items-center gap-1.5 text-[12.5px] text-danger">
@@ -88,7 +90,7 @@ export function InstallDialog({ game, plugin, onClose, onChanged, onNotify }: In
 
       {tabs ? <ModalFoot>
         <Button variant="neutral" size="sm" disabled={busy} onClick={onClose}>{t('common:cancel')}</Button>
-        <Button variant="primary" size="sm" disabled={busy || short} onClick={() => void install()}>{t('gameOps:install.toFolder', { folder: folder.split('/').filter(Boolean).at(-1) || t('gameOps:location.choose') })}</Button>
+        <Button variant="primary" size="sm" disabled={busy || short} onClick={() => void install()}>{place ? t('gameOps:install.toFolder', { folder: place }) : t('gameOps:install.action')}</Button>
       </ModalFoot> : <div className="mt-6 flex justify-end gap-2.5"><Button variant="neutral" size="sm" disabled={busy} onClick={onClose}>{t('common:cancel')}</Button><Button variant="primary" size="sm" disabled={busy || short} onClick={() => void install()}>{t('gameOps:install.action')}</Button></div>}
     </Modal>
   );

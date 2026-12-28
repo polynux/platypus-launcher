@@ -22,11 +22,13 @@ export function useCanForceStop(stopping: boolean): boolean {
   return canForce;
 }
 
-/** What only the user can do about a running game: the plugin that followed it
- *  is gone, so only Stop ends it (protocol 1.26). */
+/** What the user should know about a live game (protocol 1.26): the plugin that
+ *  followed it is gone, so only Stop ends it; or its store client goes on once
+ *  the game it stops is closed. */
 export function sessionNote(session?: SessionEvent | null): string | undefined {
-  if (session?.state !== 'running' || session.code !== 'session.unfollowed') return undefined;
-  return codedText(session.message ?? '', session.code, session.params);
+  const told = (session?.state === 'running' && session.code === 'session.unfollowed')
+    || (session?.state === 'stopping' && session.code === 'session.clientFinishing');
+  return told ? codedText(session.message ?? '', session.code, session.params) : undefined;
 }
 
 interface PlayButtonProps {
@@ -60,10 +62,10 @@ export function PlayButton(p: PlayButtonProps) {
   const clientProgress = clientStatus?.progress == null ? '' : ` ${Math.round(clientStatus.progress * 100)}%`;
   const message = p.session?.message && codedText(p.session.message, p.session.code, p.session.params);
   const canForce = useCanForceStop(stopping);
+  const note = sessionNote(p.session);
 
   if (state === 'running' || state === 'starting') {
     const running = state === 'running';
-    const note = sessionNote(p.session);
     return (
       <div className="flex flex-col items-start gap-2">
         <div className="flex items-center gap-2.5">
@@ -90,16 +92,19 @@ export function PlayButton(p: PlayButtonProps) {
 
   if (stopping) {
     return (
-      <div className="flex items-center gap-2.5">
-        <Button variant="neutral" size="none" disabled className={cx(stopBtn, 'bg-white/[0.08] text-white/60 ring-1 ring-white/[0.12]')}>
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t('game:play.stopping')}
-        </Button>
-        {canForce && (
-          <Button variant="danger" size="none" onClick={p.onForceStop} className={cx(stopBtn, 'bg-red-400/20 text-red-100 ring-1 ring-red-300/40 hover:bg-red-400/30')}>
-            {t('game:play.forceStop')}
+      <div className="flex flex-col items-start gap-2">
+        <div className="flex items-center gap-2.5">
+          <Button variant="neutral" size="none" disabled className={cx(stopBtn, 'bg-white/[0.08] text-white/60 ring-1 ring-white/[0.12]')}>
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {t('game:play.stopping')}
           </Button>
-        )}
+          {canForce && (
+            <Button variant="danger" size="none" onClick={p.onForceStop} className={cx(stopBtn, 'bg-red-400/20 text-red-100 ring-1 ring-red-300/40 hover:bg-red-400/30')}>
+              {t('game:play.forceStop')}
+            </Button>
+          )}
+        </div>
+        {note && <p role="status" className="max-w-md text-sm text-text-muted">{note}</p>}
       </div>
     );
   }
