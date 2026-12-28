@@ -17,6 +17,21 @@ export function resolveUserData(env: NodeJS.ProcessEnv, def: string): string {
   return path.join(base, 'platypus-shell');
 }
 
+/** Undoes, in place, what the AppImage's AppRun and runtime put in the
+ * environment. Everything Platypus starts inherits it, and a game, a plugin
+ * or the user's browser must not search the AppImage's own library folder
+ * (LD_LIBRARY_PATH) first. Without APPDIR (not an AppImage) nothing changes. */
+export function dropAppImageEnv(env: NodeJS.ProcessEnv): void {
+  const dir = env.APPDIR;
+  if (!dir) return;
+  for (const name of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
+    const rest = (env[name] ?? '').split(':').filter((p) => p !== '' && p !== dir && !p.startsWith(dir + '/'));
+    if (rest.length > 0) env[name] = rest.join(':');
+    else delete env[name];
+  }
+  for (const name of ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD']) delete env[name];
+}
+
 /** Environment the shell spawns the core with: everything it has, so the
  * PLATYPUS_* variables it was started with reach the core. Explicit (rather
  * than relying on spawn's default inherit) so tests can assert the

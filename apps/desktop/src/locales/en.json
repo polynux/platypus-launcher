@@ -20,5 +20,12 @@
   "approvePluginWrites": "Writes",
   "approvePluginNone": "none declared",
   "approvePluginNoHosts": "no hosts declared",
-  "approvePluginNoPaths": "no paths declared"
+  "approvePluginNoPaths": "no paths declared",
+  "noSandboxTitle": "Reduced protection",
+  "noSandboxMessage": "This system prevents Platypus from isolating the pages it displays.",
+  "noSandboxDetail": "This isolation (the sandbox) keeps a page, store pages included, away from your files. It needs user namespaces, which this system blocks or which Platypus could not check.\n\nYou can quit, or continue without this protection.",
+  "noSandboxDetailAppArmor": "This isolation (the sandbox) keeps a page, store pages included, away from your files. It needs user namespaces, which AppArmor blocks here, as it does on Ubuntu 24.04 and later.\n\nTo allow them for every app until the next restart, run this command, then open Platypus again:\nsudo sysctl kernel.apparmor_restrict_unprivileged_userns=0\n\nYou can also continue without this protection.",
+  "noSandboxQuit": "Quit",
+  "noSandboxContinue": "Continue without protection",
+  "noSandboxRemember": "Don't ask again"
 }

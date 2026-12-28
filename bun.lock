@@ -11,7 +11,6 @@
     },
     "apps/desktop": {
       "name": "platypus-desktop",
-      "version": "0.0.0",
       "devDependencies": {
         "@types/node": "^24.0.0",
         "electron": "44.7.0",
@@ -22,7 +21,6 @@
     },
     "apps/ui": {
       "name": "platypus-ui",
-      "version": "0.0.0",
       "dependencies": {
         "@fontsource-variable/albert-sans": "5.3.0",
         "@fontsource-variable/geist-mono": "5.3.0",

@@ -1,7 +1,7 @@
 {
   "name": "platypus",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Platypus game launcher: React UI (apps/ui) and desktop shell (apps/desktop) around the Go core",
@@ -29,7 +29,8 @@
     "test:network": "PLATYPUS_TEST_NETWORK=1 go test ./... && PLATYPUS_TEST_NETWORK=1 bun run test:ui",
     "test:all": "PLATYPUS_TEST_SLOW=1 PLATYPUS_TEST_NETWORK=1 go test ./... && PLATYPUS_TEST_SLOW=1 PLATYPUS_TEST_NETWORK=1 bun run test",
     "gen-ts": "go run ./cmd/gen-ts",
-    "package": "node apps/desktop/scripts/package.mjs"
+    "package": "node apps/desktop/scripts/package.mjs",
+    "package:smoke": "node apps/desktop/scripts/smoke.mjs"
   },
   "trustedDependencies": [
     "electron"

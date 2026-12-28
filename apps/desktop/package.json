@@ -1,7 +1,6 @@
 {
   "name": "platypus-desktop",
   "private": true,
-  "version": "0.0.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Desktop shell for the Platypus Go core (issue #29)",

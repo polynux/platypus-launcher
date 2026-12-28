@@ -20,5 +20,12 @@
   "approvePluginWrites": "Écrit",
   "approvePluginNone": "rien de déclaré",
   "approvePluginNoHosts": "aucun hôte déclaré",
-  "approvePluginNoPaths": "aucun chemin déclaré"
+  "approvePluginNoPaths": "aucun chemin déclaré",
+  "noSandboxTitle": "Protection réduite",
+  "noSandboxMessage": "Ce système empêche Platypus d'isoler les pages qu'il affiche.",
+  "noSandboxDetail": "Cette isolation (le bac à sable) tient les pages, y compris celles des magasins, à l'écart de vos fichiers. Elle a besoin des espaces de noms utilisateur, que ce système bloque ou que Platypus n'a pas pu vérifier.\n\nVous pouvez quitter, ou continuer sans cette protection.",
+  "noSandboxDetailAppArmor": "Cette isolation (le bac à sable) tient les pages, y compris celles des magasins, à l'écart de vos fichiers. Elle a besoin des espaces de noms utilisateur, qu'AppArmor bloque ici, comme sur Ubuntu 24.04 et versions suivantes.\n\nPour les autoriser à toutes les applications jusqu'au prochain redémarrage, lancez cette commande, puis rouvrez Platypus :\nsudo sysctl kernel.apparmor_restrict_unprivileged_userns=0\n\nVous pouvez aussi continuer sans cette protection.",
+  "noSandboxQuit": "Quitter",
+  "noSandboxContinue": "Continuer sans protection",
+  "noSandboxRemember": "Ne plus demander"
 }

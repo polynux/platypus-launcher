@@ -22,6 +22,10 @@ import (
 	"platypus/internal/paths"
 )
 
+// version is the app's version (the root package.json), set at link time by
+// apps/desktop/scripts/package.mjs; any other build says "dev".
+var version = "dev"
+
 func main() {
 	// The isolated client helper (protocol 1.26) is this binary run inside
 	// the client's namespace: it speaks to the core over its own stdin and
@@ -64,7 +68,8 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	srv.Info = map[string]any{"artURL": art.url, "artToken": art.token}
+	srv.Info = map[string]any{"artURL": art.url, "artToken": art.token, "version": version}
+	logf("info", "platypus-core %s (core protocol %s)", version, corerpc.Protocol)
 	srv.OnInitialize = func() error {
 		app.Startup(a, ctx)
 		return nil

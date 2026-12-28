@@ -8,12 +8,16 @@ import { approvalDetail, approvalMessage, runApproveGate, testApproveAnswer, typ
 import { resolveShellLanguage, shellText } from './locale.ts';
 import { resolvePaths } from './paths.ts';
 import { restoreWindow, TrayState, type TrayGame } from './tray.ts';
-import { coreEnv, resolveUserData } from './userdata.ts';
+import { acceptNoSandbox, appArmorBlocks } from './sandbox.ts';
+import { coreEnv, dropAppImageEnv, resolveUserData } from './userdata.ts';
 import { APP_ORIGIN, csp, isAppURL, isArtPath, safePath, staticFile, webURL } from './security.ts';
 import { isReloadOrInspect } from './shortcuts.ts';
 import { validPluginId, validStoreBounds, type StorePluginInfo } from './store.ts';
 import { StoreViews } from './storeview.ts';
 import { clampState, DEFAULT_STATE, loadState, saveState } from './window-state.ts';
+
+// Before anything starts a child: the core, or the desktop's link opener.
+dropAppImageEnv(process.env);
 
 // Where things are: next to the app in production, the repo build outputs in
 // development. run.mjs and the tests override with the environment.
@@ -354,6 +358,10 @@ function fromApp(e: IpcMainInvokeEvent | Electron.IpcMainEvent): boolean {
   return isAppURL(e.senderFrame?.url ?? '');
 }
 
+// Logged once the page's first call is answered: the bundle runs, the bridge
+// and the core work. The package smoke test (scripts/smoke.mjs) waits for it.
+let pageReady = false;
+
 function registerIPC(): void {
   ipcMain.handle('platypus:invoke', async (e, method: unknown, args: unknown) => {
     if (!fromApp(e)) return { ok: false, error: 'refused: not the app page' };
@@ -365,7 +373,12 @@ function registerIPC(): void {
     if (method === 'ApprovePlugin') return approvePlugin(e, args);
     if (!core) return { ok: false, error: notAllowedMessage(method) };
     try {
-      return { ok: true, result: await core.call(method, args) };
+      const result = await core.call(method, args);
+      if (!pageReady) {
+        pageReady = true;
+        console.log(`Platypus ${app.getVersion()} ready (core ${core.info.version})`);
+      }
+      return { ok: true, result };
     } catch (err) {
       // A coded core error (issue #39, phase 3) keeps its translatable
       // payload across the IPC: the page looks up errors:<code>.
@@ -452,6 +465,21 @@ function registerStoreIPC(stores: StoreViews): void {
     if (!fromApp(e)) return;
     stores.close(pluginId);
   });
+}
+
+/** The native notice for a run without Chromium's sandbox (sandbox.ts). */
+async function askNoSandbox(): Promise<{ accepted: boolean; remember: boolean }> {
+  const r = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: [shellText(shellLang, 'noSandboxContinue'), shellText(shellLang, 'noSandboxQuit')],
+    defaultId: 1,
+    cancelId: 1,
+    title: shellText(shellLang, 'noSandboxTitle'),
+    message: shellText(shellLang, 'noSandboxMessage'),
+    detail: shellText(shellLang, appArmorBlocks() ? 'noSandboxDetailAppArmor' : 'noSandboxDetail'),
+    checkboxLabel: shellText(shellLang, 'noSandboxRemember'),
+  });
+  return { accepted: r.response === 0, remember: r.checkboxChecked };
 }
 
 /** Serves app://platypus: the built frontend (or the dev server) and, through the core, the art. */
@@ -606,6 +634,10 @@ void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   // Nothing in the page asks for a permission (camera, notifications...); refuse them all.
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  if (app.isPackaged && app.commandLine.hasSwitch('no-sandbox') && !(await acceptNoSandbox(app.getPath('userData'), askNoSandbox))) {
+    app.exit(0);
+    return;
+  }
   try {
     core = await startCore();
   } catch (err) {

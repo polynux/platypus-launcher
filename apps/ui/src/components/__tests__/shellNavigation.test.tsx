@@ -533,7 +533,7 @@ describe('sourcebar activity footer (issue #125)', () => {
     expect(container.querySelector('[data-region="sourcebar-footer"]')?.className).toMatch(/h-7/);
     expect(screen.getByText(/Library scanned/)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/Offline/);
-    expect(screen.getByText('Platypus 0.2.0')).toBeInTheDocument();
+    expect(screen.getByText(/^Platypus \d+\.\d+\.\d+$/)).toBeInTheDocument();
     (expect(await axe(container)) as any).toHaveNoViolations();
   });
 
