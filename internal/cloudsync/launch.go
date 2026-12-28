@@ -33,7 +33,7 @@ func (c *Orchestrator) BeforeLaunch(ctx context.Context, g Game, cc types.CloudC
 	// The prompt goes out once the job is over, so the UI's answer (resolve,
 	// another launch) never meets a busy game.
 	if !d.Proceed && d.Prompt != "" {
-		ev := types.CloudEvent{GameID: g.ID, Kind: types.CloudEvPrompt, Prompt: d.Prompt, Message: d.Message, Reason: d.Reason, Detail: d.Detail, Status: d.Status, Title: g.Title}
+		ev := types.CloudEvent{GameID: g.ID, Kind: types.CloudEvPrompt, Prompt: d.Prompt, Message: d.Message, Reason: d.Reason, Detail: d.Detail, Status: d.Status, Title: g.Title, LaunchPick: g.LaunchPick}
 		if d.Status != nil && d.Status.Client != nil {
 			ev.Client = d.Status.Client.Name
 		}

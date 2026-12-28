@@ -25,6 +25,9 @@ type Game struct {
 	PluginID string
 	StoreID  string // the plugin's id for the game
 	Title    string
+	// LaunchPick is a launch's own launch entry pick (types.Game): its prompt
+	// hands it back, so the answer goes on with that launch and no other.
+	LaunchPick *types.LaunchPick
 }
 
 // Backend reaches the plugin that owns a game.

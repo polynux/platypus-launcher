@@ -21,6 +21,7 @@ import { CloudSavesPanel } from '../CloudSavesPanel';
 import { CloudConflictDialog } from '../CloudSavesConflict';
 import { CloudSavesHost } from '../CloudSavesHost';
 import { CloudSavesDefaults } from '../CloudSavesSetting';
+import { setLaunchChoiceHost } from '../../lib/launchChoice';
 import type { CloudEvent, CloudInfo, CloudStatus, Game, StorePlugin } from '../../types';
 
 const emit = (e: Partial<CloudEvent>) => act(() => { h.handlers.forEach((cb) => cb({ game_id: 'p.echo.tiny', kind: 'status', ...e })); });
@@ -69,6 +70,7 @@ beforeEach(() => {
     cancelCloudSync: ok(true),
     launchGameAnyway: ok({ message: 'Started' }),
     launchGameViaClient: ok({ message: 'Asked Steam' }),
+    getLaunchChoices: ok({ choices: [], pick: { kind: 'ask' } }),
     launchGame: ok({ message: 'Started' }),
     getCloudSettings: ok({ plugins: {}, games: {} }),
     setCloudPluginMode: ok(undefined),
@@ -254,7 +256,23 @@ describe('Cloud saves row: official client', () => {
     const note = await screen.findByRole('note');
     expect(note).toHaveTextContent('Steam is running');
     fireEvent.click(within(note).getByRole('button', { name: /launch through steam/i }));
-    expect(h.api.launchGameViaClient).toHaveBeenCalledWith(expect.objectContaining({ id: g.id }));
+    await waitFor(() => expect(h.api.launchGameViaClient).toHaveBeenCalledWith(expect.objectContaining({ id: g.id })));
+  });
+
+  it('asks which entry to start through the client, like Play, and starts nothing on cancel', async () => {
+    const g = fresh();
+    h.api.getCloudInfo = ok(info({ status: status({ client: { running: true, name: 'Steam', canLaunch: true } }) }));
+    h.api.getLaunchChoices = ok({ choices: [{ id: 'dx11', label: 'DX11' }, { id: 'dx12', label: 'DX12' }], pick: { kind: 'ask' } });
+    const answers: (string | null)[] = [null, 'dx12'];
+    const off = setLaunchChoiceHost((r) => r.done(answers.shift() ?? null));
+    render(<CloudSavesPanel game={g} plugin={plugin()} />);
+    const button = await screen.findByRole('button', { name: /launch through steam/i });
+    fireEvent.click(button);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(h.api.launchGameViaClient).toHaveBeenCalled());
+    expect(h.api.launchGameViaClient.mock.calls).toEqual([[{ ...g, launch_pick: { kind: 'entry', id: 'dx12' } }]]);
+    off();
   });
 
   it('only explains when the plugin has no client launch', async () => {

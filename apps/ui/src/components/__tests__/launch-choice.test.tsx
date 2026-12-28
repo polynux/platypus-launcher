@@ -123,10 +123,14 @@ describe('Play', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Launch' }));
     await waitFor(() => expect(launched()).toEqual([entry('vulkan')]));
     expect(h.api.setLaunchPick).not.toHaveBeenCalled();
-    // The launch runs into a cloud prompt: its answer starts the same entry.
-    act(() => h.cloud.forEach((cb) => cb({ game_id: 'p.echo.renderers', kind: 'prompt', prompt: 'offline', message: 'offline' })));
-    fireEvent.click(await screen.findByRole('button', { name: /launch anyway/i }));
-    await waitFor(() => expect(h.api.launchGameAnyway).toHaveBeenCalledWith(expect.objectContaining({ launch_pick: entry('vulkan') }), 'offline'));
+    // The launch runs into a cloud prompt: its answer starts the same entry. A
+    // later launch of the game (an invite's Join) brings no pick, and gets none.
+    for (const pick of [entry('vulkan'), undefined]) {
+      act(() => h.cloud.forEach((cb) => cb({ game_id: 'p.echo.renderers', kind: 'prompt', prompt: 'offline', message: 'offline', launch_pick: pick })));
+      fireEvent.click(await screen.findByRole('button', { name: /launch anyway/i }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    expect(h.api.launchGameAnyway.mock.calls.map(([g]) => (g as Game).launch_pick)).toEqual([entry('vulkan'), undefined]);
   });
 
   it('is one vertical list for the arrow keys and the pad, which otherwise jump over its entries', async () => {

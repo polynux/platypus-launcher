@@ -179,6 +179,9 @@ type CloudEvent struct {
 	Client string `json:"client,omitempty"`
 	// Title is the game's title, so a prompt can be shown without the library.
 	Title string `json:"title,omitempty"`
+	// LaunchPick is what the launch behind a prompt went by (Game.LaunchPick),
+	// for the launch that answers it. Nil when that launch brought none.
+	LaunchPick *LaunchPick `json:"launch_pick,omitempty"`
 }
 
 // Normalize makes a plugin's status safe to act on: a state this Platypus

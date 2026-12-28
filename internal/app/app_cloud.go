@@ -138,7 +138,7 @@ func (a *App) cloudGame(game types.Game) (cloudsync.Game, bool) {
 	if game.Features != nil && !slices.Contains(game.Features, "cloud-saves") {
 		return cloudsync.Game{}, false
 	}
-	return cloudsync.Game{ID: game.ID, PluginID: game.Source, StoreID: game.StoreAppID, Title: game.OriginalTitle()}, true
+	return cloudsync.Game{ID: game.ID, PluginID: game.Source, StoreID: game.StoreAppID, Title: game.OriginalTitle(), LaunchPick: game.LaunchPick}, true
 }
 
 // cloudContext is the context for a game with the prefix its runner plugin

@@ -284,6 +284,8 @@ export interface CloudEvent {
   client?: string;
   /** The game's title, for a prompt about a game the library may not list. */
   title?: string;
+  /** What the launch behind a prompt went by, for the launch that answers it. */
+  launch_pick?: LaunchPick;
 }
 
 // The install-options capability (protocol 1.5, docs/plugins/protocol.md,
