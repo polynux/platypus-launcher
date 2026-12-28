@@ -282,8 +282,12 @@ func (b jobBackend) RunsInCore(j types.Job) bool {
 // moved, checked, rewritten or deleted. A game its store client launches
 // also waits for the client's own setup (protocol 1.20); wine-client
 // launches without that flag are checked again after the launch spec is
-// known (see launchGame).
+// known (see launchGame). A library refresh refuses every launch of its store
+// at once: asked for a spec then, the plugin refuses in its own words.
 func (a *App) heldByJob(game types.Game) error {
+	if a.clientRunKind(game.Source) == kindRefresh {
+		return a.clientBusy(game.Source, kindRefresh)
+	}
 	if game.ClientLaunch {
 		if _, ok := a.jobs.Holding(stores.ClientGameID(game.Source), jobs.KindClientSetup); ok {
 			return apperr.New("game.launchBusy", fmt.Sprintf("%s is being set up; launch it once that finishes", game.Title), map[string]string{"title": game.Title, "what": "set up"})

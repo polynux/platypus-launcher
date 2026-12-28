@@ -615,6 +615,21 @@ func TestRefreshHoldsTheClient(t *testing.T) {
 	}
 }
 
+// The core refuses Play during a refresh before it asks the plugin, which may
+// refuse in its own words (Ubisoft Connect does), flagged game or not (#195).
+func TestRefreshRefusesPlayBeforeThePlugin(t *testing.T) {
+	e := newRefreshEnv(t, wineClientRefreshManifest, map[string]string{"ECHO_UNAVAILABLE": "game.launchSpec"})
+	e.endWith(t, "wait")
+	e.list(t) // by itself
+	e.refreshing(t)
+	for _, game := range []types.Game{wineGame(), wineGameDirect()} {
+		if _, err := e.a.LaunchGame(game); apperr.CodeOf(err) != "client.readingLibrary" {
+			t.Errorf("LaunchGame during a refresh: %v, want client.readingLibrary", err)
+		}
+	}
+	e.endWith(t, "")
+}
+
 // A refresh that gives way to a launch, an Open or a job is never what
 // refuses them: they find no hold of it.
 func TestRefreshGivesWay(t *testing.T) {
