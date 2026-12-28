@@ -7,8 +7,9 @@
 //    installs the bundled plugins; nothing the AppImage put in the environment
 //    reaches the core; SIGTERM ends it all cleanly. An AppImage is run as its
 //    runtime runs it, and again as an unpacked AppRun started by hand.
-// 2. The Chromium sandbox is on wherever the system allows it. Elsewhere the
-//    app says so and waits, with nothing else started.
+// 2. The Chromium sandbox is on wherever the system allows it. Elsewhere
+//    Chromium must confirm AppRun's probe by refusing to start as it is, and
+//    the app says so and waits, with nothing else started.
 // 3. The packaged core, asked directly, lists the bundled plugins as ready and
 //    installs the plugin zips next to the AppImage, unapproved.
 import assert from 'node:assert/strict';
@@ -113,6 +114,14 @@ async function checkNotice(command, resources, display) {
   step('this system blocks the Chromium sandbox: the app says so and waits');
 }
 
+/** The probe said no: a wrong no would cost the sandbox, so Chromium has to refuse to start too. */
+async function checkBlocked(resources, display) {
+  const app = start(path.join(resources, '..', 'platypus'), ['--mute-audio'], { env: { ...newUser('blocked'), DISPLAY: display } });
+  const [line] = await app.line(/^.*(FATAL.*sandbox| ready \(core ).*$/);
+  assert.match(line, /FATAL/, 'the probe says the sandbox is blocked, but Chromium starts with it');
+  await within(app.exited, 40_000, 'Chromium refusing to start');
+}
+
 async function checkApp(command, resources, bundled, { env, display, sandbox, runtimeEnv }) {
   // The "don't ask again" answer: used without the sandbox, forgotten with it.
   mkdirSync(path.dirname(marker(env)));
@@ -134,7 +143,7 @@ async function checkApp(command, resources, bundled, { env, display, sandbox, ru
   const cores = coresOf(pid, resources);
   assert.equal(cores.length, 1, 'expected one core under the shell');
   const leaked = readFileSync(`/proc/${cores[0]}/environ`, 'utf8').split('\0')
-    .filter((v) => isAppImage && (v.includes(path.dirname(command)) || /^(APPDIR|APPIMAGE|ARGV0)=/.test(v)));
+    .filter((v) => isAppImage && (v.includes(path.dirname(command)) || /^(APPDIR|APPIMAGE|ARGV0|OWD)=/.test(v)));
   assert.deepEqual(leaked, [], 'the core inherited the AppImage environment');
   const sandboxed = !readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').includes('--no-sandbox');
   assert.equal(sandboxed, sandbox, `the system ${sandbox ? 'allows' : 'blocks'} the sandbox`);
@@ -198,10 +207,13 @@ try {
   const display = `:${(await xvfb.line(/^(\d+)$/, 15_000))[1]}`;
   // The installed package can always use the sandbox: its helper is setuid.
   const sandbox = !isAppImage || spawnSync(path.join(resources, 'platypus-core'), ['userns-probe'], { stdio: 'ignore' }).status === 0;
-  if (!sandbox) await checkNotice(command, resources, display);
+  if (!sandbox) {
+    await checkBlocked(resources, display);
+    await checkNotice(command, resources, display);
+  }
   const env = newUser('user');
   if (isAppImage) {
-    const runtimeEnv = { APPDIR: path.dirname(command), APPIMAGE: target, ARGV0: target };
+    const runtimeEnv = { APPDIR: path.dirname(command), APPIMAGE: target, ARGV0: target, OWD: scratch };
     await checkApp(command, resources, bundled, { env: newUser('mounted'), display, sandbox, runtimeEnv });
     step('again, as an unpacked AppRun started by hand');
   }

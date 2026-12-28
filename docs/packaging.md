@@ -13,7 +13,7 @@ bun run package:arch   # the Arch package from that tar.gz (needs podman)
 bun run package:check  # all three
 ```
 
-`package` needs Go, bun, node ≥ 22, `python3` (it reads the plugin manifests and
+`package` needs Go, bun, node 22 or later, `python3` (it reads the plugin manifests and
 zips the plugins) and one `bun install`. It checks for them before it builds
 anything, and `package:check` checks for Xvfb and podman too. A build that
 fails leaves the artifacts already in `packaging/dist` alone.
@@ -30,7 +30,9 @@ home. It fails unless the page gets an answer from the core, the bundled
 plugins install and are ready, the versions match, the AppImage's environment
 stays out of the core (mounted, or unpacked and started by hand), the Chromium
 sandbox is on wherever the system allows it and the notice shows elsewhere,
-SIGTERM quits cleanly, and the five plugin zips install unapproved. `package:arch` runs it again on the installed Arch package.
+SIGTERM quits cleanly, and the five plugin zips install unapproved.
+`package:arch` runs it again in its container, on the installed Arch package and
+on the AppImage: the sandbox works there, whatever the build machine blocks.
 
 ## Version
 
@@ -38,20 +40,20 @@ The root `package.json` holds the app's only version, `major.minor.patch`. The
 UI footer, the shell, the core (its first log line and its `initialize`
 answer) and the file names take it from there at build time. A core built any
 other way says `dev`. The PKGBUILD needs its own copy, so
-`bun run set-version 0.3.0` writes both, with `.SRCINFO`, and a desktop test
-fails when the PKGBUILD or `.SRCINFO` disagrees. Plugins keep their own version in
-`plugin.json`, and the two protocols (core, plugins) keep theirs.
+`bun run set-version 0.3.0` writes both, and a desktop test fails when they
+disagree. Plugins keep their own version in `plugin.json`, and the two protocols
+(core, plugins) keep theirs.
 
 ### Release
 
 1. `bun run set-version <x.y.z>`.
 2. `bun run package:check`. It writes the tar.gz's checksum in
-   `packaging/arch/PKGBUILD` and regenerates `.SRCINFO`.
+   `packaging/arch/PKGBUILD`.
 3. Commit, tag `v<x.y.z>`, push the tag.
-4. Attach the AppImage, the tar.gz and the plugin zips **from that same run** to
-   the GitHub release: a second build has another checksum.
-5. Copy `PKGBUILD`, `.SRCINFO` and the `.desktop` file from `packaging/arch` to
-   the AUR repository `platypus-launcher-bin`.
+4. Attach to the GitHub release, **from that same run** (a second build has
+   another checksum): the AppImage, the tar.gz, the `.pkg.tar.zst` and the plugin
+   zips from `packaging/dist`, and `PKGBUILD` and
+   `io.github.polynux.platypus.desktop` from `packaging/arch`.
 
 Until a release exists, the committed checksum is the last local build's, and
 running `package:arch` changes it; `git checkout packaging/arch` drops that.
@@ -116,19 +118,27 @@ the first on behalf of the second.
 
 ## Arch package
 
-`packaging/arch` holds one variant, **`platypus-launcher-bin`**, which
-repackages the release tar.gz. Why that one:
+Install the package from a release:
+
+```sh
+sudo pacman -U platypus-launcher-bin-<version>-1-x86_64.pkg.tar.zst
+```
+
+Or build it: put the release's `PKGBUILD` and `.desktop` file in one folder (or
+use `packaging/arch` at the release's tag) and run `makepkg -si` there. It
+downloads the release tar.gz. pacman doesn't
+update it by itself: install the next release the same way.
+
+`platypus-launcher-bin` is the only variant, and repackages the release tar.gz.
+Why that one:
 
 - Electron is a pinned prebuilt binary whatever the variant (never the system
   Electron), so a source package would only rebuild the small rest, with Go,
   bun and a download inside `build()`.
 - Users get the files the smoke test ran on.
-- The AUR wants `-bin` for prebuilt files. It `provides` `platypus-launcher`,
-  which leaves that name for a source package and `-git` for the main branch.
 
 `platypus` is taken on the AUR by another program that also installs
-`/usr/bin/platypus`, hence the longer name and the `conflicts`.
-`platypus-launcher`, `-bin` and `-git` were free on 2026-12-28. The files go to
+`/usr/bin/platypus`, hence the longer name and the `conflicts`. The files go to
 `/usr/lib/platypus`: namcap refuses ELF files under `/opt`.
 
 namcap reports no error. Its warnings are expected: static Go binaries (no PIE,

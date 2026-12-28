@@ -35,6 +35,7 @@ const run = (cmd, args, cwd, env = {}) => execFileSync(cmd, args, { cwd, stdio: 
 // manifests in plugins/install.sh and zips the plugins.
 const missing = ['bun', 'go', 'python3', ...(process.argv.includes('--check') ? ['Xvfb', 'podman'] : [])]
   .filter((tool) => spawnSync('sh', ['-c', 'command -v "$0"', tool], { stdio: 'ignore' }).status !== 0);
+if (Number(process.versions.node.split('.')[0]) < 22) missing.push(`node 22 or later (this is ${process.versions.node})`);
 if (!existsSync(builder)) missing.push('electron-builder (bun install)');
 if (missing.length > 0) {
   console.error(`missing: ${missing.join(', ')}`);

@@ -1,7 +1,8 @@
 # Maintainer: polynux
-# The release tar.gz, repackaged (docs/packaging.md says why -bin). Change the
-# version with `bun run set-version`; `bun run package:arch` updates the
-# checksums and .SRCINFO, and checks the result.
+# The release tar.gz, repackaged (docs/packaging.md says why -bin). Build and
+# install it with `makepkg -si`, next to the .desktop file. Maintainers: change
+# the version with `bun run set-version`; `bun run package:arch` updates the
+# checksums and checks the result.
 pkgname=platypus-launcher-bin
 pkgver=0.2.0
 pkgrel=1
@@ -26,13 +27,13 @@ optdepends=('gamemode: per-game GameMode option'
             'wine: run Windows games with the system Wine'
             'winetricks: apply Windows components to a game')
 provides=("platypus-launcher=$pkgver")
-# The AUR's platypus is another program that installs /usr/bin/platypus too.
+# The platypus on the AUR is another program; it installs /usr/bin/platypus too.
 conflicts=('platypus-launcher' 'platypus')
 options=('!strip' '!debug')
 _dir="Platypus-$pkgver-x64"
 source=("$url/releases/download/v$pkgver/$_dir.tar.gz"
         'io.github.polynux.platypus.desktop')
-sha256sums=('38f950363121dbe9cbfd867c0f9806479c61f58c5f7c1df91a2870903e128ce7'
+sha256sums=('648b20e166c79f4f5623fb66f4b76c221ce5ba24621a15a36f102f0372581570'
             'b7047be3d0780577111928f83d415390618553596608405a640841dc1ab9f220')
 
 package() {
