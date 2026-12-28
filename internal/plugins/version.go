@@ -183,8 +183,10 @@ func (s *VersionSet) UnmarshalJSON(data []byte) error {
 // client.openSpec: a private user and network namespace) and the page bridge
 // over the client's DevTools (the client.bridge* notifications); 1.27 adds
 // library refreshes through the store's client (the client.refreshSpec method,
-// library.list's refreshedAt, the clientRefresh feature of library).
-var SupportedProtocols = []Version{{1, 0}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {1, 6}, {1, 7}, {1, 8}, {1, 9}, {1, 10}, {1, 11}, {1, 12}, {1, 13}, {1, 14}, {1, 15}, {1, 16}, {1, 17}, {1, 18}, {1, 19}, {1, 20}, {1, 21}, {1, 22}, {1, 23}, {1, 24}, {1, 25}, {1, 26}, {1, 27}}
+// library.list's refreshedAt, the clientRefresh feature of library); 1.28 adds
+// launch choices (the game.launchChoices method, the choice param of
+// game.launchSpec).
+var SupportedProtocols = []Version{{1, 0}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {1, 6}, {1, 7}, {1, 8}, {1, 9}, {1, 10}, {1, 11}, {1, 12}, {1, 13}, {1, 14}, {1, 15}, {1, 16}, {1, 17}, {1, 18}, {1, 19}, {1, 20}, {1, 21}, {1, 22}, {1, 23}, {1, 24}, {1, 25}, {1, 26}, {1, 27}, {1, 28}}
 
 // InviteVersion is the first protocol revision with game invites: a plugin
 // below it sends no social.invite and no join fields.
@@ -229,6 +231,12 @@ var IsolationVersion = Version{1, 26}
 // plugin whose library only its store's client can read asks for a run of it
 // (client.refreshSpec). An older plugin is never sent it.
 var RefreshVersion = Version{1, 27}
+
+// LaunchChoicesVersion is the first protocol revision with launch choices: a
+// plugin lists a game's launch entries (game.launchChoices) and
+// game.launchSpec names the one the user picked (choice). An older plugin is
+// sent neither and starts the store's default.
+var LaunchChoicesVersion = Version{1, 28}
 
 // Negotiate picks the highest version both sides speak.
 func Negotiate(offered VersionSet, supported []Version) (Version, bool) {

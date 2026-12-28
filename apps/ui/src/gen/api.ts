@@ -69,6 +69,7 @@ export interface CoreApi {
   GetInstallFreeSpace(game: types.Game): Promise<number>;
   GetInstallLocations(game: types.Game): Promise<types.InstallLocation[]>;
   GetInstallSize(game: types.Game): Promise<number>;
+  GetLaunchChoices(game: types.Game): Promise<types.LaunchChoices>;
   GetLauncherSettings(): Promise<types.LauncherSettings>;
   GetLibrary(): Promise<types.Library>;
   GetNetState(): Promise<types.NetState>;
@@ -186,6 +187,7 @@ export interface CoreApi {
   SetGameSteamAppID(game: types.Game, appID: string): Promise<types.Compat>;
   SetGameTone(tone: string): Promise<types.LauncherSettings>;
   SetLanguage(lang: string): Promise<types.LauncherSettings>;
+  SetLaunchChoice(gameID: string, choiceID: string): Promise<void>;
   SetMinimizeToTray(on: boolean): Promise<types.LauncherSettings>;
   SetPluginEnabled(id: string, enabled: boolean): Promise<void>;
   SetPluginInstallFolder(id: string, path: string): Promise<void>;
@@ -280,6 +282,7 @@ export const coreMethods: (keyof CoreApi)[] = [
   'GetInstallFreeSpace',
   'GetInstallLocations',
   'GetInstallSize',
+  'GetLaunchChoices',
   'GetLauncherSettings',
   'GetLibrary',
   'GetNetState',
@@ -397,6 +400,7 @@ export const coreMethods: (keyof CoreApi)[] = [
   'SetGameSteamAppID',
   'SetGameTone',
   'SetLanguage',
+  'SetLaunchChoice',
   'SetMinimizeToTray',
   'SetPluginEnabled',
   'SetPluginInstallFolder',

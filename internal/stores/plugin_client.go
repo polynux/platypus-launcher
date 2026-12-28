@@ -19,6 +19,7 @@ type ClientLauncher interface {
 func (s *Plugin) LaunchViaClient(ctx context.Context, game types.Game) (*ClientLaunch, error) {
 	var spec plugins.LaunchSpec
 	params := map[string]any{"id": game.StoreAppID, "preview": false, "via": "client"}
+	s.addChoice(params, game)
 	if err := s.m.Call(ctx, s.ID(), "game.launchSpec", params, &spec); err != nil {
 		return nil, err
 	}

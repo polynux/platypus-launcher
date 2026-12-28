@@ -403,6 +403,7 @@ export namespace types {
     prefix_damaged?: boolean;
     cloud_sync?: boolean;
     features: string[];
+    launch_choice?: string;
     pinned?: types.VersionPin | null;
     status?: string;
     user_notes?: string;
@@ -603,6 +604,19 @@ export namespace types {
     title: string;
     version: string;
     text: string;
+  }
+
+  export interface LaunchChoice {
+    id: string;
+    label: string;
+    detail?: string;
+  }
+
+  export interface LaunchChoices {
+    choices: types.LaunchChoice[];
+    default?: string;
+    picked?: string;
+    ask?: boolean;
   }
 
   export interface LauncherSettings {

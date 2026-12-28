@@ -56,6 +56,8 @@ func TestAFailedSaveChangesNothing(t *testing.T) {
 		"no options":        func(id string) error { return s.SetOptions(id, nil) },
 		"pin":               func(id string) error { return s.SetPin(id, types.VersionPin{Kind: types.PinBuild, ID: "9"}) },
 		"no pin":            func(id string) error { return s.ClearPin(id) },
+		"launch choice":     func(id string) error { return s.SetLaunchChoice(id, "new") },
+		"no launch choice":  func(id string) error { return s.SetLaunchChoice(id, "") },
 		"plugin values":     func(id string) error { return s.SetPluginValues(id, map[string]any{"a": "new"}) },
 		"no plugin values":  func(id string) error { return s.SetPluginValues(id, nil) },
 		"plugin game values": func(id string) error {
@@ -103,7 +105,7 @@ func TestAFailedSaveChangesNothing(t *testing.T) {
 		"add collection":     func(string) error { _, err := s.CreateCollection("New", types.SmartFilter{}); return err },
 	}
 	for _, name := range []string{"backups folder", "prefixes folder", "game backup", "save paths", "cloud plugin", "cloud game", "info source", "compat app", "status", "notes",
-		"options", "pin", "plugin values", "plugin game values", "preset", "relocation", "friends", "playing", "chat alerts", "terms", "no game update", "game settings", "plugin state"} {
+		"options", "pin", "launch choice", "plugin values", "plugin game values", "preset", "relocation", "friends", "playing", "chat alerts", "terms", "no game update", "game settings", "plugin state"} {
 		if err := setters[name]("old"); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

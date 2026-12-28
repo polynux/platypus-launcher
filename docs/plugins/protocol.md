@@ -1,4 +1,4 @@
-# Store plugin protocol (1.27, draft)
+# Store plugin protocol (1.28, draft)
 
 A store plugin is a folder in `~/.local/share/platypus/plugins/<id>/` with a
 `plugin.json` and an executable. Platypus starts the executable on demand and talks
@@ -138,7 +138,8 @@ other errors can contain.
 | `client.setup` | `{ jobId, prefix }` | `{ exe, args?, env?, redact?, size?, confirm? }` (1.20, [Wine clients](#wine-clients-120)) |
 | `client.openSpec` | `{ prefix }` | `{ exe, args?, cwd?, redact?, isolation? }` (1.25, [Wine clients](#wine-clients-120); `isolation` 1.26, [Isolated clients](#isolated-clients-126)) |
 | `client.refreshSpec` | `{ prefix, jobId }` | a client command, like `clientRun`: `{ exe, args?, env?, redact?, isolation? }` (1.27, [Library refreshes](#library-refreshes-127)) |
-| `game.launchSpec` | `{ id, preview, via?, executable?, prefix? }` | `LaunchSpec` (`executable` 1.15, [Offline launches](#offline-launches-115); `prefix` 1.20, [Wine clients](#wine-clients-120)) |
+| `game.launchSpec` | `{ id, preview, via?, executable?, prefix?, choice? }` | `LaunchSpec` (`executable` 1.15, [Offline launches](#offline-launches-115); `prefix` 1.20, [Wine clients](#wine-clients-120); `choice` 1.28, [Launch choices](#launch-choices-128)) |
+| `game.launchChoices` | `{ id }` | `{ choices: [{ id, label, detail? }], default? }` (optional, 1.28, [Launch choices](#launch-choices-128)) |
 | `game.clientStatus` | `{ id, since }` (`since` is launch time, Unix seconds) | `{ state, label?, progress?, bytes?, total? }` (`signin` 1.23, [Client-run commands](#client-run-commands-123); 1.18, [Client launch status](#client-launch-status-118)) |
 | `cloud.status` | `{ id, ctx }` | `CloudStatus` (1.2, [Cloud saves](#cloud-saves-12)) |
 | `cloud.pull` | `{ id, ctx, jobId }` | `CloudStatus` |
@@ -537,6 +538,9 @@ store-client spec for the game; a plugin that has none answers `-32000` with a m
 sends it when the user set one, instead of bypassing the plugin: answer with a
 direct spec for that file.
 
+`choice` (optional, 1.28) is the launch entry the user picked, one of
+`game.launchChoices`: see [Launch choices](#launch-choices-128).
+
 ## Wine clients (1.20)
 
 For games a store's own Windows client has to start (Ubisoft Connect runs its
@@ -622,7 +626,7 @@ like a `clientRun` exe); a missing executable inside the prefix reads as
 the client's own arguments, `cwd` (default the executable's folder) its
 working directory, resolved the same way, and `redact` hides argument
 values from the session log, like a `clientRun`. Answer `-32601` when the
-store has no standalone client to open, and `-32002` with a message when it
+store has no standalone client to open (its card then has no client row), and `-32002` with a message when it
 can't open right now (an isolated run of it isn't over): the card still
 offers Open, and opening shows the message. Platypus sends `client.openSpec`
 only to a plugin that settled on 1.25 or later, and a plugin never relies
@@ -748,7 +752,7 @@ that doesn't know it.
   given, it is the manifest's `version`.
 - **Negotiation.** The manifest declares the versions the plugin speaks
   (`protocol.versions`). `initialize` carries the versions Platypus speaks
-  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27"]`, and the legacy `api: 1`); the plugin answers with
+  (`protocols: ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28"]`, and the legacy `api: 1`); the plugin answers with
   `protocol`, the highest it shares with Platypus. Platypus checks that the pick is one
   it offered and the manifest declares. A plugin that predates negotiation leaves
   `protocol` out and is taken to speak the highest version the manifest and Platypus
@@ -776,7 +780,7 @@ that doesn't know it.
   1.21: [Download limit](#download-limit-121). 1.22: [Workshop](#workshop-122).
   1.23: [Client-run commands](#client-run-commands-123). 1.24: [Game invites](#game-invites-124). 1.25: `client.openSpec`.
   1.26: [Isolated clients](#isolated-clients-126), [Job terms](#job-terms-126).
-  1.27: [Library refreshes](#library-refreshes-127).
+  1.27: [Library refreshes](#library-refreshes-127). 1.28: [Launch choices](#launch-choices-128).
   A capability newer than the negotiated version is off for that plugin: Platypus never calls its methods.
 - **Transport.** Today the only transport is `jsonrpc-stdio` (this document). It
   is an interface in `internal/plugins`: a future transport is a new
@@ -794,7 +798,7 @@ plugin read the same table. Names are lowercase words joined by `-`.
 |---|---|---|---|
 | `library` | 1.0 | `library.list` | `game.details`, `client.refreshSpec` (1.27) |
 | `install` | 1.0 | `game.installSize`, `game.install`, `game.update`, `game.uninstall`, `job.cancel` | |
-| `launch` | 1.0 | `game.launchSpec` | `client.setup` (1.20), `client.openSpec` (1.25) |
+| `launch` | 1.0 | `game.launchSpec` | `client.setup` (1.20), `client.openSpec` (1.25), `game.launchChoices` (1.28) |
 | `auth` | 1.0 | `auth.status`, `auth.begin`, `auth.complete`, `auth.logout` | |
 | `discard` | 1.0 | `job.discard` | |
 | `cloud-saves` | 1.2 | `cloud.status`, `cloud.pull`, `cloud.push`, `cloud.resolve` | |
@@ -2001,6 +2005,51 @@ job.failed          { jobId, error, code? }    plugin -> core
   turned off, and when it quits.
 - **After.** Platypus lists the library again. Until then the store shows that
   its library is being read, in place of its `-32002` message.
+
+## Launch choices (1.28)
+
+Some games have several launch entries: DirectX 11 or 12, Vulkan, 32- or
+64-bit, single- or multiplayer, a benchmark. The plugin lists them, Platypus
+asks the user which one to start, and the pick comes back in the launch.
+
+```
+game.launchChoices { id }                  -> { choices: [{ id, label, detail? }], default? }
+game.launchSpec    { id, ..., choice? }    -> LaunchSpec
+```
+
+```json
+{ "choices": [
+    { "id": "0", "label": "Goose", "detail": "DirectX 11" },
+    { "id": "1", "label": "Goose (DX12)", "detail": "DirectX 12" } ],
+  "default": "0" }
+```
+
+- **`game.launchChoices`.** An optional method of `launch`. `id` (at most 256
+  bytes) names the entry for good: Platypus saves it, so it must mean the same
+  entry after an update or a restart. `label` is the store's own text, `detail`
+  an optional hint the store gives ("DirectX 12", "64-bit"). `default` is the
+  entry the store starts by itself; without it, the first one. List only the
+  entries this install can start on this machine. Platypus reads the first 50.
+- **Answer from what the plugin already knows.** The user waits on Play:
+  Platypus asks at every launch, gives it 5 seconds, and starts the game without
+  asking when there is no answer. No network call, and an empty list when
+  the store hasn't told yet.
+- **Nothing to ask.** Zero or one entry, or a game with the user's own
+  executable (`executable`, 1.15): Play starts the game at once.
+- **The pick.** Platypus asks at Play when a game has two entries or more and
+  the user has no saved pick, and keeps the pick with the game when they say so.
+  It can be changed or cleared in the game's settings. The join of a [game
+  invite](#game-invites-124) never asks: it takes the saved pick, or the
+  default.
+- **`choice`.** The `id` of the entry to start, in every kind of launch,
+  previews and `via` included. Left out, the plugin starts the store's default,
+  exactly as before 1.28. A saved pick the plugin no longer lists isn't sent,
+  and stays saved in case the entry comes back. When Platypus couldn't read the
+  list, it sends the saved pick as it is: start the default for an `id` you don't
+  know, never an error.
+- **Gating.** Platypus sends neither the method nor `choice` to a plugin that
+  negotiated 1.27 or older, and an older Platypus sends neither to any plugin:
+  the default starts, and nobody is asked.
 
 ## Game invites (1.24)
 
