@@ -159,7 +159,9 @@ release URL, and there is no release yet.
 ## Plugins as separate packages
 
 **Not bundled** (Epic, GOG, Amazon, standalone Steam, Ubisoft Connect): already
-separate. Each is a zip with its own version, installed and approved by the
+separate. The Ubisoft one also carries a Windows helper that runs in the
+client's Wine prefix; `plugins/install.sh` builds it with the same Go, for
+windows/386. Each is a zip with its own version, installed and approved by the
 user. The manifest declares the protocol versions it speaks, and the core
 refuses one it can't run.
 

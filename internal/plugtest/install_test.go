@@ -2,10 +2,11 @@ package plugtest_test
 
 // plugins/install.sh against a throwaway plugin tree (PLUG-5): reinstalls
 // must not leave files upstream deleted, a data plugin must install, the
-// manifest is parsed as JSON, and a helper built from cmd/ survives a
-// reinstall.
+// manifest is parsed as JSON, and a helper built from cmd/ (a Windows one too)
+// survives a reinstall.
 
 import (
+	"debug/pe"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -129,6 +130,35 @@ func TestInstallScriptKeepsBuiltHelpersOnReinstall(t *testing.T) {
 		}
 		if !e.installed("p", "bin/helper") {
 			t.Fatalf("install %d: the helper built from cmd/ is missing", i)
+		}
+	}
+}
+
+// A helper with a main_windows.go runs in the store client's Wine prefix: it
+// is built as a 32-bit Windows program, whatever the target of the plugin
+// itself (package.mjs sets one), and a reinstall keeps it too.
+func TestInstallScriptBuildsWindowsHelpers(t *testing.T) {
+	e := newInstallEnv(t)
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOARCH", "amd64")
+	e.write("plugins/p/plugin.json", `{"id": "p", "exec": "bin/platypus-p"}`)
+	e.write("plugins/p/bin/platypus-p", "#!/bin/sh\n")
+	e.write("plugins/p/cmd/helper/main_windows.go", "package main\n\nfunc main() {}\n")
+	e.write("plugins/p/cmd/helper/main_other.go", "//go:build !windows\n\npackage main\n\nfunc main() {}\n")
+	for i := 0; i < 2; i++ {
+		if out, err := e.install("p"); err != nil {
+			t.Fatalf("install %d: %v\n%s", i, err, out)
+		}
+		f, err := pe.Open(filepath.Join(e.dest, "p", "bin", "helper.exe"))
+		if err != nil {
+			t.Fatalf("install %d: the Windows helper: %v", i, err)
+		}
+		f.Close()
+		if h, ok := f.OptionalHeader.(*pe.OptionalHeader32); !ok || h.Subsystem != pe.IMAGE_SUBSYSTEM_WINDOWS_GUI {
+			t.Fatalf("install %d: the helper isn't a 32-bit windowed program", i)
+		}
+		if e.installed("p", "bin/helper") {
+			t.Fatalf("install %d: the helper was built for Linux too", i)
 		}
 	}
 }
