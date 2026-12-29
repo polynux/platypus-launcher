@@ -356,6 +356,7 @@ func TestEveryRunSettlesAutoPatchBeforeItQuits(t *testing.T) {
 			fc.waitSend("QueryGetConnectGameStateInfo")
 			time.Sleep(400 * time.Millisecond)
 			fc.never("MessageShutdown")
+			fc.answers(map[string]any{"myHasPendingPatch": false}) // when asked again
 			fc.event("r1", "QueryResultGetConnectGameStateInfo", ownedStates(nil))
 			fc.waitSend("MessageEnableGameAutoPatching")
 			fc.waitSend("QueryGetGameAutoPatchSettings")
@@ -556,6 +557,66 @@ func TestUpdateAsksWhetherItIsStillPending(t *testing.T) {
 	}
 }
 
+// The sign-in's library answer can come after the update ran. It was asked for
+// before, so its pending patch says nothing of the update: with no answer to
+// the question asked since, nothing is hidden.
+func TestAnswerFromBeforeTheUpdateHidesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		reply   string
+		queries int // when the old answer comes
+	}{
+		{"before the client is asked again", "3", 1},
+		{"after", "0.3", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, fc, prefix := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_CALL": "1", "PLATYPUS_UBISOFT_T_STEP": "1", "PLATYPUS_UBISOFT_T_REPLY": tc.reply})
+			fc.manual()
+			begin(t, sess, fc, "game.update", "r1", "update-1", nil)
+			fc.waitSend("MessageDownloadGame")
+			fc.download("r1")
+			fc.event("r1", "MessageDownloadCompleted", map[string]any{"myGameId": 111})
+			waitFor(t, "the library's queries", 5*time.Second, func() bool { return fc.sendCount("QueryGetConnectGameStateInfo") == tc.queries })
+			time.Sleep(200 * time.Millisecond)
+			fc.event("r1", "QueryResultGetConnectGameStateInfo", ownedStates(map[string]any{"myIsAutoPatchEnabled": false}))
+			fc.quits("r1", "update-1")
+			fc.waitJobNote("job.done", "update-1")
+			if n := fc.sendCount("QueryGetConnectGameStateInfo"); n != 2 {
+				t.Errorf("the library was asked %d times, want 2", n)
+			}
+			if !fc.logged("the client didn't say whether 111 still has a pending update") {
+				t.Error("the old answer passed for the new one")
+			}
+			if listed(t, sess, "111").UpdateAvailable {
+				t.Error("the finished update is still to do")
+			}
+			if !refreshed(t, sess, fc, prefix, "r2", map[string]any{}) {
+				t.Error("the old answer hid the update at the next refresh")
+			}
+		})
+	}
+}
+
+// A client that goes away once its update ran, before it answered again,
+// leaves the update done.
+func TestClientGoneAfterItsUpdate(t *testing.T) {
+	sess, fc, _ := updateStart(t, nil)
+	begin(t, sess, fc, "game.update", "r1", "update-1", nil)
+	fc.waitSend("MessageDownloadGame")
+	fc.download("r1")
+	fc.manual()
+	fc.event("r1", "MessageDownloadCompleted", map[string]any{"myGameId": 111})
+	waitFor(t, "the client to be asked again", 5*time.Second, func() bool { return fc.sendCount("QueryGetConnectGameStateInfo") == 2 })
+	fc.state("r1", "closed", "update-1")
+	fc.waitJobNote("job.done", "update-1")
+	if failed := fc.jobNotes("job.failed", "update-1"); len(failed) != 0 {
+		t.Errorf("the finished update failed: %s", failed)
+	}
+	if listed(t, sess, "111").UpdateAvailable {
+		t.Error("the finished update is still to do")
+	}
+}
+
 // The library's answer can come after the launch gave up on it. When it calls
 // an update pending, the client is waiting for an answer nobody sees: the
 // launch ends then, unless the game is on its way.
@@ -600,6 +661,17 @@ func TestLaunchWhoseLibraryAnswerIsLate(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 		if state, _ := playStatus(t, sess); state != "running" {
 			t.Errorf("status = %s, want running", state)
+		}
+		fc.never("MessageShutdown")
+	})
+	t.Run("the client starts the game", func(t *testing.T) {
+		sess, fc := launch(t, nil)
+		fc.event("r1", "MessageInstallingDependency", nil)
+		fc.event("r1", "MessagePlayLaunchingGame", map[string]any{"myGameId": 111})
+		late(fc)
+		time.Sleep(500 * time.Millisecond)
+		if state, label := playStatus(t, sess); state != "launching" {
+			t.Errorf("status = %s %q, want it still launching", state, label)
 		}
 		fc.never("MessageShutdown")
 	})

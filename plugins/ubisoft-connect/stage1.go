@@ -160,6 +160,7 @@ type s1Run struct {
 	// listed: the client answered its library since the page swap. hurried:
 	// the run failed or was canceled, and waits only a moment for that.
 	listed, hurried bool
+	owed            int // library queries the client hasn't answered yet
 	// updates is what this run learnt of games' updates (markUpdate), asked
 	// the games whose auto-patch setting the client still has to confirm.
 	updates map[string]bool
@@ -173,8 +174,9 @@ type s1Run struct {
 	frozen bool
 	// signedIn: the sign-in succeeded, so the page wasn't stuck after all.
 	signedIn bool
-	// started: the client said it starts the launched game.
-	started bool
+	// started: the client said it starts the launched game. launching: it is
+	// at the game itself, past its updates and installers.
+	started, launching bool
 	// session: the launched game had a session, so the client tells its end.
 	session bool
 	// other: the user picked another launch entry than the default: it may be
@@ -548,7 +550,7 @@ func (r *s1Run) observe(ev s1Event) {
 		r.program, r.programSeen = "", time.Time{} // that was an installer
 	case "MessagePlayLaunchingGame":
 		logf("info", "stage 1 run "+r.id+": the client launches the game ("+ev.Name+")")
-		r.installing, r.installSeen = "", time.Time{}
+		r.installing, r.installSeen, r.launching = "", time.Time{}, true
 	case "MessagePlaySessionStarted":
 		if g != "" {
 			r.playing[g] = true
@@ -595,8 +597,10 @@ func (r *s1Run) observe(ev s1Event) {
 		} else {
 			logf("info", "stage 1 run "+r.id+": the client listed no games; the kept library stays")
 		}
-		r.listed = r.listed || r.ready
-		r.keepUpdates(time.Now().Unix())
+		if r.ready {
+			r.listed, r.owed = true, max(0, r.owed-1)
+		}
+		r.keepUpdates(0)
 		if r.ready {
 			for _, app := range patching {
 				if !r.autoPatchOff(app) {
@@ -887,9 +891,7 @@ func (r *s1Run) login() error {
 	}
 	// The library, kept when the answer comes (observe): every run
 	// refreshes it, whatever its job.
-	if err := r.send("QueryGetConnectGameStateInfo", nil); err != nil {
-		logf("warning", "stage 1 run "+r.id+": the library query wasn't delivered")
-	}
+	r.askLibrary()
 	// What the client downloads by itself since the sign-in (steer).
 	r.sent("QueryGetDownloadQueue", nil)
 	r.ready = true
@@ -1031,7 +1033,7 @@ func (r *s1Run) shutdown() s1Quit {
 			return quitDone
 		} else if errKind(err) == "timeout" {
 			logf("info", "stage 1 run "+r.id+": the client never answered its library")
-			r.listed = true // asked to quit again, it isn't waited for again
+			r.listed, r.owed = true, 0 // asked to quit again, it isn't waited for again
 		}
 	}
 	// Right before the message: a program may have shown during that wait.
@@ -1320,7 +1322,7 @@ func (r *s1Run) play() error {
 		if err == nil && it.ev.Name == "QueryResultGetConnectGameStateInfo" {
 			// It came late. With an update pending, the client waits for an
 			// answer nobody sees, unless the game is on its way.
-			if keptGameOf(r.prefix, app).Update && !r.session && !r.followed && r.installSeen.IsZero() && !r.look() {
+			if keptGameOf(r.prefix, app).Update && !r.session && !r.followed && !r.launching && r.installSeen.IsZero() && !r.look() {
 				return s1Fail("user", tr("needs_update"))
 			}
 			continue

@@ -99,3 +99,24 @@ func TestRunningIsNotTakenBack(t *testing.T) {
 		}
 	}
 }
+
+// The client's messages spell one folder in several ways. A drive the prefix
+// doesn't map tells nothing apart by itself: the paths do.
+func TestSameFolder(t *testing.T) {
+	prefix := t.TempDir()
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{`C:\Games\PoP`, `c:/games/pop/`, true},
+		{`C:\Games\PoP`, `C:\Games\AC3`, false},
+		{`Q:\Games\PoP`, `q:/games/pop/`, true},
+		{`Q:\Games\PoP`, `Q:\Games\AC3`, false},
+		{`Q:\Games\PoP`, `C:\Games\PoP`, false},
+		{`Q:\Games\PoP`, "", false},
+	} {
+		if got := sameFolder(prefix, tc.a, tc.b); got != tc.same {
+			t.Errorf("sameFolder(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.same)
+		}
+	}
+}

@@ -116,8 +116,8 @@ func (r *s1Run) markUpdate(app string, due bool) {
 	r.keepUpdates(0)
 }
 
-// keepUpdates keeps what markUpdate said, after the client's own word (at now)
-// or on its own (0): see keepUpdates in library.go.
+// keepUpdates keeps what markUpdate said; at is when an update the client still
+// calls pending ran, else 0 (see keepUpdates in library.go).
 func (r *s1Run) keepUpdates(at int64) {
 	if err := keepUpdates(r.prefix, r.updates, at); err != nil {
 		logf("warning", "stage 1 run "+r.id+": a game's update wasn't kept ("+err.Error()+")")
@@ -199,13 +199,25 @@ func (r *s1Run) settle(bound time.Duration) error {
 	return err
 }
 
-// awaitLibrary waits for the client's library of this run, up to bound.
+// awaitLibrary waits for the client's library of this run, up to bound, and for
+// every answer it still owes.
 func (r *s1Run) awaitLibrary(bound time.Duration) error {
-	if r.listed {
+	if r.listed && r.owed == 0 {
 		return nil
 	}
-	_, err := r.waitFor(bound, nil, "QueryResultGetConnectGameStateInfo")
+	_, err := r.wait(bound, "QueryResultGetConnectGameStateInfo", func(it s1Item) bool {
+		return it.ev.Name == "QueryResultGetConnectGameStateInfo" && r.owed == 0
+	}, nil)
 	return err
+}
+
+// askLibrary asks the client for its library (observe keeps the answer).
+func (r *s1Run) askLibrary() bool {
+	if !r.sent("QueryGetConnectGameStateInfo", nil) {
+		return false
+	}
+	r.owed++
+	return true
 }
 
 // queued says whether the client still has a download of the job's game in its
@@ -224,22 +236,20 @@ func (r *s1Run) queued() (bool, error) {
 }
 
 // askAgain has the client answer its library once more, and says whether it did
-// in time.
+// in time. Answers don't say which query they are for: one still owed from
+// before comes first, and never passes for this one.
 func (r *s1Run) askAgain() (bool, error) {
 	if err := r.awaitLibrary(s1Timeout("REPLY")); err != nil && errKind(err) != "timeout" {
-		return false, err // the login's own answer comes first
+		return false, err
 	}
-	r.listed = false
-	var err error
-	if r.sent("QueryGetConnectGameStateInfo", nil) {
-		err = r.awaitLibrary(s1Timeout("CALL"))
+	if !r.askLibrary() {
+		return false, nil
 	}
-	answered := r.listed
-	r.listed = true // nothing waits for it again
+	err := r.awaitLibrary(s1Timeout("CALL"))
 	if errKind(err) == "timeout" {
-		err = nil
+		return false, nil
 	}
-	return answered, err
+	return err == nil, err
 }
 
 // update has the client bring the game up to date, from its own Update
@@ -296,13 +306,19 @@ func (r *s1Run) download() error {
 		return err
 	}
 	r.markUpdate(app, false)
+	delete(r.updates, app) // the client's word again
 	answered, err := r.askAgain()
 	switch {
-	case err != nil:
+	case err != nil && errKind(err) != "closed":
 		return err
 	case !answered:
+		// An answer from before the update may have come: it says nothing of it.
+		r.markUpdate(app, false)
 		logf("info", "stage 1 run "+r.id+": the client didn't say whether "+app+" still has a pending update")
 	case keptGameOf(r.prefix, app).pending():
+		r.updates[app] = false
+		r.keepUpdates(time.Now().Unix())
+		delete(r.updates, app)
 		logf("info", "stage 1 run "+r.id+": the client still calls the update of "+app+" pending after it ran")
 	default:
 		logf("info", "stage 1 run "+r.id+": the client cleared the pending update of "+app)

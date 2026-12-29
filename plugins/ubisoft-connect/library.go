@@ -993,9 +993,15 @@ func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []stri
 func (g keptGame) pending() bool { return g.Update || g.UpdatedAt != 0 }
 
 // sameFolder says whether two of the client's Windows paths name one folder:
-// its messages don't all spell it alike.
+// its messages don't all spell it alike. Paths the prefix doesn't map are
+// compared as they are.
 func sameFolder(prefix, a, b string) bool {
-	return strings.EqualFold(windowsPath(prefix, a), windowsPath(prefix, b))
+	x, y := windowsPath(prefix, a), windowsPath(prefix, b)
+	if x == "" || y == "" {
+		plain := func(p string) string { return strings.TrimRight(strings.ReplaceAll(p, "/", `\`), `\`) }
+		x, y = plain(a), plain(b)
+	}
+	return strings.EqualFold(x, y)
 }
 
 // updateSettled says whether the client's "pending patch" of a game is the one
