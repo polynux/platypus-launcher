@@ -338,10 +338,13 @@ func (a *App) CancelCloudSync(gameID string) bool {
 // unreachable store lets `auto` mode stop asking. join is the prompt's: the
 // invite the stopped launch joins, nil for none.
 func (a *App) LaunchGameAnyway(game types.Game, prompt string, join *types.LaunchJoin) (types.Notice, error) {
+	game.Join = join
+	if _, err := joinArgs(game); err != nil {
+		return types.Notice{}, err // refused before `auto` mode learns anything
+	}
 	if g, ok := a.cloudGame(game); ok && prompt == types.CloudPromptOffline {
 		a.cloud.Confirm(g.ID)
 	}
-	game.Join = join
 	return a.launchGame(game, true)
 }
 

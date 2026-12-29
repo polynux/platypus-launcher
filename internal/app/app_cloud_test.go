@@ -381,8 +381,17 @@ func TestAnswersToACloudPromptKeepTheJoin(t *testing.T) {
 				t.Fatal("the game started before the answer")
 			}
 			// Nobody can swap the join for other arguments on the way back.
-			if _, err := a.LaunchGameAnyway(g, tc.prompt, &types.LaunchJoin{Kind: "connect", Connect: "+exec x"}); apperr.CodeOf(err) != "game.badJoinArg" {
+			bad := &types.LaunchJoin{Kind: "connect", Connect: "+exec x"}
+			if _, err := a.LaunchGameAnyway(g, tc.prompt, bad); apperr.CodeOf(err) != "game.badJoinArg" {
 				t.Fatalf("a bad join: %v, want game.badJoinArg", err)
+			}
+			if _, err := a.LaunchGameViaClient(g, bad); apperr.CodeOf(err) != "game.badJoinArg" {
+				t.Fatalf("a bad join through the client: %v, want game.badJoinArg", err)
+			}
+			// A refused launch never tells `auto` mode to stop asking
+			// (cloudApp's cloud.json, next to Games/).
+			if state, _ := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(g.InstallDir)), "cloud.json")); strings.Contains(string(state), "confirmed") {
+				t.Fatalf("a refused launch confirmed the game: %s", state)
 			}
 			if _, err := tc.answer(a, g, e.Join); err != nil {
 				t.Fatal(err)

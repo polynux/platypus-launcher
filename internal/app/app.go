@@ -1511,7 +1511,12 @@ func (a *App) launchGame(game types.Game, anyway bool) (types.Notice, error) {
 func (a *App) startClient(game types.Game, cmd *exec.Cmd, cl *stores.ClientLaunch, extra ...session.StartOption) (types.Notice, error) {
 	var sessLog io.WriteCloser
 	if cl.Wine != nil {
-		if lw, err := a.sessions.OpenSessionLog(game.ID, redactedCommand(cmd, cl.Wine.Redact), cl.Wine.Redact); err == nil {
+		// The join's arguments come last: another user's data, never logged.
+		shown := cmd.Args
+		if join, _ := joinArgs(game); len(join) <= len(shown) {
+			shown = shown[:len(shown)-len(join)]
+		}
+		if lw, err := a.sessions.OpenSessionLog(game.ID, strings.Join(stores.RedactArgs(shown, cl.Wine.Redact), " "), cl.Wine.Redact); err == nil {
 			sessLog = lw
 			cmd.Stdout, cmd.Stderr = lw, lw
 			extra = append(extra, session.WithSessionLog(lw))
@@ -1620,12 +1625,6 @@ func clientRunFind(run *bridgeRun, status func(time.Time) (*types.ClientStatus, 
 		}
 		return run.proc.cmd.Process.Pid
 	}
-}
-
-// redactedCommand renders cmd for the session log with secret values hidden,
-// like the launch preview (stores.RedactArgs).
-func redactedCommand(cmd *exec.Cmd, redact []string) string {
-	return strings.Join(stores.RedactArgs(cmd.Args, redact), " ")
 }
 
 // StopGame asks a running game to quit: SIGTERM to its processes (and the
