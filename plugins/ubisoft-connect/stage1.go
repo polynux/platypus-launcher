@@ -596,7 +596,7 @@ func (r *s1Run) observe(ev s1Event) {
 			logf("info", "stage 1 run "+r.id+": the client listed no games; the kept library stays")
 		}
 		r.listed = r.listed || r.ready
-		r.keepUpdates()
+		r.keepUpdates(time.Now().Unix())
 		if r.ready {
 			for _, app := range patching {
 				if !r.autoPatchOff(app) {
@@ -1317,6 +1317,14 @@ func (r *s1Run) play() error {
 	for {
 		it, err := r.waitPlay(bound, what)
 		ran = ran || r.followed
+		if err == nil && it.ev.Name == "QueryResultGetConnectGameStateInfo" {
+			// It came late. With an update pending, the client waits for an
+			// answer nobody sees, unless the game is on its way.
+			if keptGameOf(r.prefix, app).Update && !r.session && !r.followed && r.installSeen.IsZero() && !r.look() {
+				return s1Fail("user", tr("needs_update"))
+			}
+			continue
+		}
 		if err == nil && strings.HasPrefix(it.ev.Name, "MessageGamePatch") {
 			if err := r.patchAnswer(it.ev); err != nil {
 				return err
@@ -1336,8 +1344,8 @@ func (r *s1Run) play() error {
 				msg := noAnswer(what)
 				if r.started {
 					msg = tr("launch_stuck")
-					if keptGameOf(r.prefix, app).updateSettled() {
-						// The client still called an update pending: it meant it.
+					if g := keptGameOf(r.prefix, app); r.listed && g.Update || g.updateSettled() {
+						// The client calls an update pending: it meant it.
 						r.markUpdate(app, true)
 						msg = tr("needs_update")
 					}
@@ -1396,7 +1404,7 @@ func (r *s1Run) waitPlay(most time.Duration, what string) (s1Item, error) {
 			step = min(s1Timeout("PROGRAM"), max(time.Millisecond, bound-time.Since(began)))
 		}
 		it, err := r.wait(step, what, func(it s1Item) bool {
-			return it.kind == "event" && (strings.HasPrefix(it.ev.Name, "MessagePlay") ||
+			return it.kind == "event" && (strings.HasPrefix(it.ev.Name, "MessagePlay") || it.ev.Name == "QueryResultGetConnectGameStateInfo" ||
 				it.ev.Name == "MessageGamePatchInfo" || it.ev.Name == "MessageGamePatchAcceptLicenseRequired")
 		}, nil)
 		if !look || errKind(err) != "timeout" {

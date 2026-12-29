@@ -963,7 +963,7 @@ func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []stri
 		}
 		if k.State == stateInstalled || installDir(prefix, id) != "" {
 			k.Update = g.Patch
-			if old := was[id]; g.Patch && !g.Needed && old.InstallDir == k.InstallDir && old.updateSettled() {
+			if old := was[id]; g.Patch && !g.Needed && sameFolder(prefix, old.InstallDir, k.InstallDir) && old.updateSettled() {
 				k.Update, k.UpdatedAt = false, old.UpdatedAt
 			}
 			if g.Auto {
@@ -988,6 +988,16 @@ func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []stri
 	return len(kept.Games), autoPatch, writeKept(kept)
 }
 
+// pending says whether the client calls an update of the game pending, done
+// (updateSettled) or not.
+func (g keptGame) pending() bool { return g.Update || g.UpdatedAt != 0 }
+
+// sameFolder says whether two of the client's Windows paths name one folder:
+// its messages don't all spell it alike.
+func sameFolder(prefix, a, b string) bool {
+	return strings.EqualFold(windowsPath(prefix, a), windowsPath(prefix, b))
+}
+
 // updateSettled says whether the client's "pending patch" of a game is the one
 // that already ran: the flag stayed true after a finished update live, and the
 // client gives no version to compare. That holds until the client says
@@ -1006,9 +1016,10 @@ func stillThere(prefix string, g keptGame) bool {
 }
 
 // keepUpdates sets which games of prefix's kept library have an update to do,
-// for those named. A game that isn't installed has none; one that had one and
-// has it no more was just updated.
-func keepUpdates(prefix string, updates map[string]bool) error {
+// for those named. A game that isn't installed has none. One whose update ran
+// (false) while the client calls it pending is settled at that time
+// (updateSettled), in Unix seconds, or just has none when that is 0.
+func keepUpdates(prefix string, updates map[string]bool, at int64) error {
 	keptMu.Lock()
 	defer keptMu.Unlock()
 	kept, ok := readKept(prefix)
@@ -1019,12 +1030,12 @@ func keepUpdates(prefix string, updates map[string]bool) error {
 	for i, g := range kept.Games {
 		due, known := updates[g.ID]
 		due = due && keptInstallDir(prefix, g.ID, kept) != ""
-		if !known || g.Update == due && (!due || g.UpdatedAt == 0) {
+		if !known || due && g.Update || !due && !g.pending() {
 			continue
 		}
 		kept.Games[i].Update, kept.Games[i].UpdatedAt, changed = due, 0, true
 		if !due {
-			kept.Games[i].UpdatedAt = time.Now().Unix()
+			kept.Games[i].UpdatedAt = at
 		}
 	}
 	if !changed {

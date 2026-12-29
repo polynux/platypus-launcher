@@ -86,9 +86,7 @@ func (r *s1Run) observeDownload(ev s1Event) {
 	case "MessageDownloadCompleted":
 		g := ev.game()
 		r.dropDownload(g)
-		if r.job == nil || r.job.action != "repair" {
-			r.markUpdate(g, false)
-		}
+		delete(r.updates, g) // whether that was its update is the client's word
 		if g == r.own {
 			r.own, r.fetching = "", false
 		}
@@ -115,11 +113,13 @@ func (r *s1Run) markUpdate(app string, due bool) {
 		return
 	}
 	r.updates[app] = due
-	r.keepUpdates()
+	r.keepUpdates(0)
 }
 
-func (r *s1Run) keepUpdates() {
-	if err := keepUpdates(r.prefix, r.updates); err != nil {
+// keepUpdates keeps what markUpdate said, after the client's own word (at now)
+// or on its own (0): see keepUpdates in library.go.
+func (r *s1Run) keepUpdates(at int64) {
+	if err := keepUpdates(r.prefix, r.updates, at); err != nil {
 		logf("warning", "stage 1 run "+r.id+": a game's update wasn't kept ("+err.Error()+")")
 	}
 }
@@ -223,38 +223,90 @@ func (r *s1Run) queued() (bool, error) {
 	return known(), nil
 }
 
+// askAgain has the client answer its library once more, and says whether it did
+// in time.
+func (r *s1Run) askAgain() (bool, error) {
+	if err := r.awaitLibrary(s1Timeout("REPLY")); err != nil && errKind(err) != "timeout" {
+		return false, err // the login's own answer comes first
+	}
+	r.listed = false
+	var err error
+	if r.sent("QueryGetConnectGameStateInfo", nil) {
+		err = r.awaitLibrary(s1Timeout("CALL"))
+	}
+	answered := r.listed
+	r.listed = true // nothing waits for it again
+	if errKind(err) == "timeout" {
+		err = nil
+	}
+	return answered, err
+}
+
 // update has the client bring the game up to date, from its own Update
-// button's message, or the download it still has queued, to
-// MessageDownloadCompleted. The client may already have finished it by itself
-// at sign-in.
+// button's message to MessageDownloadCompleted. A download it has queued from
+// before, or finished by itself at sign-in, may be a repair's: that one is
+// followed first, and the client then says whether an update is left.
 func (r *s1Run) update() error {
 	app := r.job.app
 	queued, err := r.queued()
 	if err != nil {
 		return err
 	}
-	if due, known := r.updates[app]; queued || !known || due {
-		asked := "MessageResumeDownload"
-		if !queued {
-			asked = "MessageDownloadGame"
-			err := r.send(asked, map[string]any{"myGameId": gameNumber(app), "myDownloadTriggerInfo": map[string]any{
-				"myBrandedInstallerInfo": map[string]any{"myId": "SHELL"}, "myInitiator": 5}})
-			if err != nil {
+	left := true
+	if queued || r.own == "" {
+		if queued {
+			if err := r.follow("MessageDownloadCompleted", "MessageResumeDownload"); err != nil {
 				return err
 			}
 		}
-		err = r.follow("MessageDownloadCompleted", asked)
-		var stopped *s1Error
-		switch {
-		case errors.As(err, &stopped) && stopped.kind == "timeout" && stopped.msg == "MessageDownloadGame" && r.listed && !keptGameOf(r.prefix, app).Update:
-			logf("info", "stage 1 run "+r.id+": the client has no update for "+app)
-			r.own, r.fetching = "", false
-		case err != nil:
+		answered, err := r.askAgain()
+		if err != nil {
+			return err
+		}
+		left = !answered || keptGameOf(r.prefix, app).pending()
+	}
+	if left {
+		if err := r.download(); err != nil {
 			return err
 		}
 	}
 	logf("info", "stage 1 run "+r.id+": update completed")
 	r.finish(func() bool { return true }, "")
+	return nil
+}
+
+// download asks for the game's update and follows it. Once it ran, the client
+// is asked whether it still calls one pending (seen live): only then is that
+// flag set aside (updateSettled).
+func (r *s1Run) download() error {
+	app := r.job.app
+	err := r.send("MessageDownloadGame", map[string]any{"myGameId": gameNumber(app), "myDownloadTriggerInfo": map[string]any{
+		"myBrandedInstallerInfo": map[string]any{"myId": "SHELL"}, "myInitiator": 5}})
+	if err != nil {
+		return err
+	}
+	err = r.follow("MessageDownloadCompleted", "MessageDownloadGame")
+	var stopped *s1Error
+	if errors.As(err, &stopped) && stopped.kind == "timeout" && stopped.msg == "MessageDownloadGame" && r.listed && !keptGameOf(r.prefix, app).Update {
+		logf("info", "stage 1 run "+r.id+": the client has no update for "+app)
+		r.own, r.fetching = "", false
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	r.markUpdate(app, false)
+	answered, err := r.askAgain()
+	switch {
+	case err != nil:
+		return err
+	case !answered:
+		logf("info", "stage 1 run "+r.id+": the client didn't say whether "+app+" still has a pending update")
+	case keptGameOf(r.prefix, app).pending():
+		logf("info", "stage 1 run "+r.id+": the client still calls the update of "+app+" pending after it ran")
+	default:
+		logf("info", "stage 1 run "+r.id+": the client cleared the pending update of "+app)
+	}
 	return nil
 }
 
@@ -334,6 +386,9 @@ func (r *s1Run) answer(ev s1Event) error {
 	case "MessageNewerVersionPartiallyDownloaded":
 		return r.send("MessageNewerVersionContinueDownload", map[string]any{"myGameId": gameNumber(r.job.app)})
 	case "MessageVerifyGameFailed":
+		if r.job.action != "repair" {
+			return s1Fail("user", tr("verify_failed"))
+		}
 		return s1Fail("user", tr("repair_failed"))
 	case "MessageDownloadFailed", "MessageDownloadStateUpdated":
 		return downloadError(ev, "error_unknown", "error_disk", "error_disk_full", "error_disk_access")
@@ -369,10 +424,16 @@ type verifyReport struct {
 // says nothing of the result: a second check does. A repair the client still
 // has queued is finished first, and may leave nothing else to do.
 func (r *s1Run) verify() error {
-	if r.job.action == "repair" {
+	repair := r.job.action == "repair"
+	resume := func() error {
+		err := r.follow("MessageDownloadCompleted", "MessageResumeDownload")
+		r.own = r.job.app // one that shows later is this job's too
+		return err
+	}
+	if repair {
 		queued, err := r.queued()
 		if err == nil && queued {
-			err = r.follow("MessageDownloadCompleted", "MessageResumeDownload")
+			err = resume()
 		}
 		if err != nil {
 			return err
@@ -383,7 +444,16 @@ func (r *s1Run) verify() error {
 		return err
 	}
 	report := verifyReport{Damaged: damaged}
-	if r.job.action == "repair" && damaged > 0 {
+	if _, queued := r.downloads[r.job.app]; repair && queued && damaged > 0 {
+		// It showed during the check.
+		if err := resume(); err != nil {
+			return err
+		}
+		if report.Damaged, err = r.check(); err != nil {
+			return err
+		}
+	}
+	if repair && report.Damaged > 0 {
 		if err := r.send("MessageVerifyGameRepair", map[string]any{"myGameId": gameNumber(r.job.app)}); err != nil {
 			return err
 		}
@@ -393,6 +463,8 @@ func (r *s1Run) verify() error {
 		if report.Damaged, err = r.check(); err != nil {
 			return err
 		}
+	}
+	if repair {
 		report.Repaired = max(0, damaged-report.Damaged)
 	}
 	r.report = &report

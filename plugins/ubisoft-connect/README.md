@@ -134,9 +134,11 @@ Platypus decides when a game updates, never the client:
 - **`updateAvailable`** in `library.list` is the client's `myHasPendingPatch`,
   for an installed game only (it says so of games that aren't installed too), or
   such a paused download. The client went on saying so after a finished update
-  live, and gives no version to compare: an update that finished stays finished
-  until the client says something else of the game (no pending patch, a download
-  needed, another folder), or for 7 days. The core runs the update when the user asks, or by itself
+  live, and gives no version to compare. So once an update ran, the run asks the
+  client again: only if it still calls one pending is that flag set aside, until
+  the client says something else of the game (no pending patch, a download
+  needed, another folder), or for 7 days. A repair, or an update that only
+  finished a queued download, sets nothing aside. The core runs the update when the user asks, or by itself
   with automatic updates on. An installed game that reads `myState` 1 with
   `myIsDownloadNeeded` (under repair, or damaged and left so) stays installed
   while the client's registry has it or its folder exists: one uninstalled
@@ -148,8 +150,9 @@ Platypus decides when a game updates, never the client:
 install (a new licence goes through `job.terms`), and ends on
 `MessageDownloadCompleted`: `MessageInstallCompleted` comes earlier, once the
 required files are there. A download of the game the client still has queued,
-paused or resumed by itself at sign-in, is followed (and resumed) instead of
-asked again. A prompt Platypus can't answer fails the job and names
+paused or resumed by itself at sign-in, is followed (and resumed) first: it may
+be a repair's, so the client is then asked whether an update is still pending,
+and `MessageDownloadGame` is only sent if it is. A prompt Platypus can't answer fails the job and names
 it. When nothing starts within a minute, the job is done if the client lists the
 game as up to date in that run, else it failed.
 
@@ -176,6 +179,8 @@ launched: "Ce jeu doit être mis à jour avant de pouvoir se lancer…". The cli
 asks for the update in a window of its own (`uplay://localhost/ui/view/start/`),
 which nobody sees and the bridge doesn't reach, and starts nothing meanwhile. An
 update the game could do without can't be told apart there, and is asked for too.
+The launch waits up to 15 s for that answer; one that comes later still ends it,
+unless the game or its installers already started.
 A launch the client accepts and then leaves there, with no session, no program
 of the game's and no installer for 3 minutes, ends with what to do. A client
 that makes its offer over the bridge (`MessageGamePatchInfo`, never seen live)
@@ -333,10 +338,16 @@ and canceled. What the next live test must look at (#10):
   starting over.
 - A game with an update to do doesn't launch, says so at once, and shows its
   update.
-- A real update clears `myHasPendingPatch`. If it doesn't, the game shows no
-  update for a week, and whether it then launches is what to look at: the client
-  may still ask for the update in its own window (the launch ends after 3 minutes
-  and the update shows again).
+- A real update clears `myHasPendingPatch`: after the update, the plugin's log
+  says "the client cleared the pending update of <id>", or "the client still
+  calls the update of <id> pending after it ran" (or that it didn't answer within
+  15 s). If it stays pending, the game shows no update for a week, and whether it
+  then launches is what to look at: the client may still ask for the update in
+  its own window (the launch ends after 3 minutes and the update shows again).
+- A repair canceled during its download, then an update: the queued download is
+  finished, and `MessageDownloadGame` is sent after it while a patch is pending.
+- A launch with a long silent step before the game's first program (a large
+  cloud-save download, say) isn't cut by the 3 minutes.
 - A launch that installs dependencies for the first time isn't cut short.
 - The value of `myIsDownloadNeeded` for a game uninstalled in the visible client,
   and what is left of its folder and registry entry: it must read as not
