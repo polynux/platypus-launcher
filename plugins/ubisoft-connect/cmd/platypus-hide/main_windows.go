@@ -12,8 +12,9 @@
 // window, still hidden, it adds WS_EX_LAYERED and never sets the layered
 // attributes. Wine's X11 and Wayland drivers don't map such a window (Windows
 // doesn't draw one either), however often the client shows it, while the
-// client goes on as if it were on screen. Other programs' windows, games' among
-// them, are not touched.
+// client goes on as if it were on screen. The windows the client makes layered
+// itself need more (seal). Other programs' windows, games' among them, are not
+// touched.
 //
 // It exits with the client's code, as if the client had been started directly.
 package main
@@ -39,6 +40,7 @@ var (
 	getWindowLong              = user32.NewProc("GetWindowLongW")
 	setWindowLong              = user32.NewProc("SetWindowLongW")
 	getLayeredWindowAttributes = user32.NewProc("GetLayeredWindowAttributes")
+	setLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
 	getAncestor                = user32.NewProc("GetAncestor")
 	getDesktopWindow           = user32.NewProc("GetDesktopWindow")
 	isWindowVisible            = user32.NewProc("IsWindowVisible")
@@ -60,6 +62,7 @@ const (
 	eventObjectCreate = 0x8000
 	eventObjectShow   = 0x8002
 	wsExLayered       = 0x00080000
+	lwaAlpha          = 2
 	gwlExStyle        = ^uintptr(19) // -20
 	gaParent          = 1
 	swHide            = 0
@@ -119,42 +122,70 @@ func isClientWindow(hwnd uintptr) bool {
 // while this thread waits for the client's to answer.
 var handling uintptr
 
-// keepUnmapped makes the window layered without attributes. The style is set
-// by the window's own thread (Wine sends it there), so it is in place when
-// this returns. A window that is already shown, or that got attributes, is
-// hidden and shown again, which is when the driver looks at the style.
-//
-// A window the client made layered itself (created says it is new) is mapped
-// once the client gives it attributes or draws it: no event tells when, so only
-// one that has attributes when it is shown is caught. The log names it.
+// sealKey is the colour key of the attributes the helper gives a window (it is
+// not used as one: only LWA_ALPHA is set), to tell them from the client's own.
+const sealKey = 0x00504C54
+
+// styled holds the windows this process made layered itself.
+var styled = map[uintptr]bool{}
+
+// seal keeps a window the client made layered itself (its install and launch
+// windows) from being mapped by its first UpdateLayeredWindow: that call fails
+// for a window that has layered attributes, so the helper sets them, fully
+// transparent. Wine's drivers only note attributes set by the window's own
+// process, and go on waiting for them. Taking the style off and on first drops
+// what the client drew before. False means the window is gone.
+func seal(hwnd, ex uintptr) bool {
+	setWindowLong.Call(hwnd, gwlExStyle, ex&^wsExLayered)
+	setWindowLong.Call(hwnd, gwlExStyle, ex|wsExLayered)
+	ok, _, _ := setLayeredWindowAttributes.Call(hwnd, sealKey, 0, lwaAlpha)
+	return ok != 0
+}
+
+// keepUnmapped keeps a window of the client's from being mapped, once: when it
+// is created, or when it is shown if its creation was missed or the client
+// changed its attributes since. A plain window becomes layered without
+// attributes, one the client made layered is sealed. The style is set by the
+// window's own thread (Wine sends it there), so it is in place when this
+// returns. A window that is already shown is hidden and shown again, which is
+// when the driver looks at the style.
 func keepUnmapped(hwnd uintptr, created bool) {
 	if hwnd == handling {
 		return
 	}
 	defer func(was uintptr) { handling = was }(handling)
 	handling = hwnd
+	if created {
+		delete(styled, hwnd) // an earlier window had the same handle
+	}
 	ex, _, _ := getWindowLong.Call(hwnd, gwlExStyle)
-	if ex&wsExLayered != 0 {
+	own, how := ex&wsExLayered != 0, ""
+	if own {
 		var key, alpha, flags uint32
-		if set, _, _ := getLayeredWindowAttributes.Call(hwnd, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&alpha)), uintptr(unsafe.Pointer(&flags))); set == 0 {
-			if created {
-				logf("the client's window %x (%s) has a layered style of its own: it may show", hwnd, className(hwnd))
-			}
+		set, _, _ := getLayeredWindowAttributes.Call(hwnd, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&alpha)), uintptr(unsafe.Pointer(&flags)))
+		if set == 0 && styled[hwnd] || set != 0 && key == sealKey {
 			return // already done
 		}
-		setWindowLong.Call(hwnd, gwlExStyle, ex&^wsExLayered) // drops the attributes
+		if !seal(hwnd, ex) {
+			return // closed before its thread answered
+		}
+		how = ", its own layered style sealed"
+	} else {
+		setWindowLong.Call(hwnd, gwlExStyle, ex|wsExLayered)
+		if ex, _, _ := getWindowLong.Call(hwnd, gwlExStyle); ex&wsExLayered == 0 {
+			return // closed too
+		}
+		styled[hwnd] = true
 	}
-	setWindowLong.Call(hwnd, gwlExStyle, ex|wsExLayered)
-	if ex, _, _ := getWindowLong.Call(hwnd, gwlExStyle); ex&wsExLayered == 0 {
-		return // closed before its thread answered
-	}
-	late := ""
 	if visible, _, _ := isWindowVisible.Call(hwnd); visible != 0 {
 		showWindow.Call(hwnd, swHide)
+		if own {
+			seal(hwnd, ex) // the first one doesn't take on a mapped window
+		}
 		showWindow.Call(hwnd, swShowNA)
-		late = " (it was already shown)"
+		how += " (it was already shown)"
 	}
-	logf("the client's window %x (%s) stays unmapped%s", hwnd, className(hwnd), late)
+	logf("the client's window %x (%s) stays unmapped%s", hwnd, className(hwnd), how)
 }
 
 // onWinEvent runs on this thread's message loop.

@@ -422,6 +422,13 @@ Platypus starts every hidden run through a small Windows program in the prefix, 
   window is created, and the client goes on as if it were on screen. The real client leaves 744–836 ms between creating its main
   window and showing it; setting the style takes 32–39 ms. Hiding the window each time it shows is too late: it was mapped for
   7–9 ms, and took the focus, on every show.
+- **Windows the client makes layered itself.** `uplay_download` (the "Installing …" window), `uplay_start`, its dialogs and its
+  notifications are created with `WS_EX_LAYERED` and drawn with `UpdateLayeredWindow`, whose first call lets Wine map them.
+  That call fails for a window that has layered attributes, so the helper sets some (`SetLayeredWindowAttributes`, alpha 0).
+  Wine's drivers only note attributes set from the window's own process: the client's driver goes on waiting for them and never
+  maps the window. The client shows `uplay_download` 390–570 ms after creating it, and the seal is in place within ~30 ms.
+  No form of `MessageDownloadGame` avoids that window (`mySetActive` true, false or absent, or the shell's
+  `myDownloadTriggerInfo`), and moving it under `HWND_MESSAGE` doesn't keep it unmapped.
 - **What it matches.** Every top-level window whose process is `upc.exe`, owned or not, whatever its class: nobody needs to see
   or click one in a hidden run, which Platypus drives over the bridge. The first version matched the main window alone
   (unowned, `Chrome_WidgetWin_1`) and would have let the install window show. The helper hears of windows through an out-of-context WinEvent hook, so nothing is
@@ -435,19 +442,22 @@ Platypus starts every hidden run through a small Windows program in the prefix, 
   running, a second copy of the helper (`-watch`) goes on hiding until that is over.
 - **Result.** With the first version, the main window was never mapped and never focused in 15 of 15 refreshes and launches (two
   games, xfwm4 and gamescope), for 12–14 MB PSS and 0.12 s of CPU a run. Games showed and took the focus normally. The wider
-  match was tried on a stand-in client only (Wine 9.0, xfwm4): its main window, an owned dialog and a window never shown stayed
-  unmapped, and its game's window showed.
+  match with the seal then ran against the real client (2026-12-29, GE-Proton11-3, xfwm4 and gamescope): no `upc.exe` window was
+  mapped and the focus never moved in refreshes, launches of both test games, stops, three hidden installs (licence over the
+  bridge included) and uninstalls. Without the seal, `uplay_download` was mapped for the whole install (28–37 s) and took the
+  focus.
 - **Risks.**
   - A client update that renames `upc.exe` shows its windows again: the "stays unmapped" log lines are then missing.
   - A window shown right after its creation is hidden late, after 3–30 ms, and may take the focus for that time.
-  - A window the client makes layered itself (to fade in, or for per-pixel transparency) is mapped once it gets its attributes or
-    is drawn, and no window event tells when: the stand-in's stayed on screen when that came after the window was shown. The log
-    says "has a layered style of its own" for each; whether the real client has any isn't known yet.
+  - A window that becomes layered by the client's hand only after its creation, or that the client itself gives layered
+    attributes once shown, would still be mapped. None was seen to do either.
+  - `uplay_start` was never seen shown, even with a faked required update, so its seal is proven only by `uplay_download`,
+    which has the same style.
   - A question the client asks in one of these windows goes unseen, and the run then ends on its own timeouts.
   - It relies on what Wine's drivers do (read in GE-Proton11-3's source), so check it again on a new Wine.
   - A crash of the helper ends the client. In its first moments it would also leave the tray policy set: the plugin removes it
     before the client's next start.
-- **Not measured yet:** installs, updates and uninstalls, a real self-update of the client, KWin and Mutter, a Wayland session.
+- **Not measured yet:** updates and repairs through the helper, a real self-update of the client, KWin and Mutter, a Wayland session.
 - **Rejected.** `Managed=N` still maps the window and gives it the focus; a Wine virtual desktop shows a desktop window; the null
   driver hides the games too; a private Xvfb is one more host dependency.
 

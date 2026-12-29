@@ -282,19 +282,19 @@ Pending a real prefix and a Ubisoft account (untouched by this plugin):
 
 ### Live checklist for the hidden windows (#236)
 
-The helper kept the main window unmapped in 15 of 15 real refreshes and launches
-(xfwm4 and gamescope, GE-Proton11-3), when it matched that window alone. It now
-matches every top-level window of `upc.exe`, tried on a stand-in client only
-(Wine 9.0, xfwm4). To check with the real one, recording every window mapped:
+With the real client (GE-Proton11-3, xfwm4 and gamescope), the helper kept every
+`upc.exe` window unmapped in refreshes, launches, stops, hidden installs and
+uninstalls, once it sealed the windows the client draws per pixel. To check again
+on a new Wine or client, recording every window mapped:
 
 - a refresh, a launch (its end included), an install and an uninstall: no window
   of `upc.exe` is mapped or takes the focus. That includes the main window
   (`Chrome_WidgetWin_1`), the "Installing …" one (714x454) and the start window
   (`uplay_start`, where the client asks about required patches);
 - the log has "platypus-hide: the client's window … (class) stays unmapped" for
-  each. "(it was already shown)" means one showed for a moment, and "has a
-  layered style of its own: it may show" one the helper can't be sure of:
-  compare both with the recording;
+  each, with "its own layered style sealed" for those the client draws per pixel
+  (`uplay_download`, `uplay_start`, its dialogs and notifications). "(it was
+  already shown)" means one showed for a moment: compare with the recording;
 - the install, licence included, and the uninstall still finish: the client
   waits for no answer in a window nobody sees;
 - the game's windows show and take the focus as usual;
