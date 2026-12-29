@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { PlayButton, FORCE_STOP_AFTER_MS } from '../PlayButton';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { PlayButton } from '../PlayButton';
 import type { SessionEvent } from '../../types';
 import i18n from '../../lib/i18n';
 
@@ -11,8 +11,6 @@ function setup(session?: SessionEvent, launching = false) {
   const view = render(<PlayButton session={session} launching={launching} disabled={false} {...h} />);
   return { ...h, ...view, rerender: (s?: SessionEvent) => view.rerender(<PlayButton session={s} launching={false} disabled={false} {...h} />) };
 }
-
-afterEach(() => vi.useRealTimers());
 
 describe('PlayButton', () => {
   it('idle: Play launches', () => {
@@ -76,52 +74,41 @@ describe('PlayButton', () => {
     expect(onPlay).not.toHaveBeenCalled();
   });
 
-  it('stopping: pending Stopping…, Force stop only appears after a few seconds', () => {
-    vi.useFakeTimers();
-    const { onStop, onForceStop } = setup(ev('stopping'));
+  it('stopping: pending Stopping…, Force stop only appears once the core offers it', () => {
+    const { onStop, onForceStop, rerender } = setup(ev('stopping'));
     const pending = screen.getByRole('button', { name: /stopping/i }) as HTMLButtonElement;
     expect(pending.disabled).toBe(true);
     fireEvent.click(pending);
     expect(onStop).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /force stop/i })).toBeNull();
 
-    act(() => { vi.advanceTimersByTime(FORCE_STOP_AFTER_MS + 50); });
+    rerender({ ...ev('stopping'), can_force: true });
     fireEvent.click(screen.getByRole('button', { name: /force stop/i }));
     expect(onForceStop).toHaveBeenCalledTimes(1);
   });
 
-  // Forcing is only offered while the game closes: the note promises no more.
+  // The core offers to force a stop while the polite one takes its time, until
+  // the game is gone: the note and the button come and go with it (#229).
   it.each([
     ['en', 'Force stop', /Ubisoft Connect finishes in the background.*Forcing the stop now closes Ubisoft Connect too, before it can do that/],
     ['fr', 'Forcer l\'arrêt', /Ubisoft Connect termine en arrière-plan.*Forcer l’arrêt maintenant ferme aussi Ubisoft Connect, avant qu’il ait pu le faire/],
-  ])('stopping (%s): says that the client finishes, and what forcing does once offered', async (lang, force, note) => {
+  ])('stopping (%s): says what forcing does with the button, and no longer than it', async (lang, force, note) => {
     await i18n.changeLanguage(lang);
-    vi.useFakeTimers();
     try {
-      const { rerender } = setup({ ...ev('stopping'), message: 'raw', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } });
-      expect(screen.getByRole('status').textContent).toMatch(note);
-      act(() => { vi.advanceTimersByTime(FORCE_STOP_AFTER_MS - 50); });
-      expect(screen.queryByRole('button', { name: force })).toBeNull();
-      act(() => { vi.advanceTimersByTime(100); });
+      const { rerender } = setup(ev('stopping'));
+      const neither = () => {
+        expect(screen.queryByRole('button', { name: force })).toBeNull();
+        expect(screen.queryByRole('status')).toBeNull();
+      };
+      neither();
+      rerender({ ...ev('stopping'), can_force: true, message: 'raw', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } });
       expect(screen.getByRole('button', { name: force })).toBeTruthy();
       expect(screen.getByRole('status').textContent).toMatch(note);
-      // The session over, both go: nothing offers to force what is left.
-      rerender(undefined);
-      expect(screen.queryByRole('button', { name: force })).toBeNull();
-      expect(screen.queryByRole('status')).toBeNull();
+      // The game gone, both go, though its client keeps the session a while.
+      rerender(ev('stopping'));
+      neither();
     } finally {
-      vi.useRealTimers();
       await i18n.changeLanguage('en');
     }
-  });
-
-  it('the Force stop timer restarts for the next stop', () => {
-    vi.useFakeTimers();
-    const { rerender } = setup(ev('stopping'));
-    act(() => { vi.advanceTimersByTime(FORCE_STOP_AFTER_MS + 50); });
-    expect(screen.queryByRole('button', { name: /force stop/i })).not.toBeNull();
-    rerender(undefined);
-    rerender(ev('stopping'));
-    expect(screen.queryByRole('button', { name: /force stop/i })).toBeNull();
   });
 });

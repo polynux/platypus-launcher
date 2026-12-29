@@ -22,6 +22,7 @@ import (
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
 	"platypus/internal/stores"
+	"platypus/internal/testenv"
 	"platypus/internal/types"
 )
 
@@ -228,7 +229,7 @@ func TestStopClosesTheIsolatedGame(t *testing.T) {
 	e.a.enterRun = func(pid int) []string { return []string{"env", "RUN=" + strconv.Itoa(pid)} }
 	setupEchoClient(t, e)
 	mustWrite(t, clientExe(t, e), []byte("#!/bin/sh\n'"+game.InstallDir+"/Game.exe' -c 'echo $$ > "+path("pid")+
-		"; trap \"echo y > "+path("saved")+"; exit 0\" TERM; while :; do sleep 0.05; done' &\nwait $!\nprintf idle > "+path("status")+"\nexec sleep 300\n"), 0o755)
+		"; trap \"echo y > "+path("saved")+"; exit 0\" TERM; [ ! -e "+path("onclose")+" ] || . "+path("onclose")+"; while :; do sleep 0.05; done' &\nwait $!\nsleep 1\nprintf idle > "+path("status")+"\nexec sleep 300\n"), 0o755)
 
 	if _, err := e.a.LaunchGame(game); err != nil {
 		t.Fatalf("LaunchGame: %v", err)
@@ -240,10 +241,13 @@ func TestStopClosesTheIsolatedGame(t *testing.T) {
 	if err := e.a.StopGame(game.ID); err != nil {
 		t.Fatalf("StopGame: %v", err)
 	}
-	if ev := waitSessionState(t, e, game.ID, "stopping"); ev.Code != "session.clientFinishing" {
-		t.Errorf("stopping = %+v, want it to say the client finishes", ev)
+	if ev := waitSessionState(t, e, game.ID, "stopping"); ev.CanForce || ev.Code != "" {
+		t.Errorf("stopping = %+v, want no word of forcing a stop that has only begun", ev)
 	}
-	waitSessionState(t, e, game.ID, "stopped")
+	// The game closes at once when asked: forcing is never offered (#229).
+	if ev := <-e.events; ev.State != "stopped" {
+		t.Errorf("after stopping = %+v, want stopped", ev)
+	}
 	if _, err := os.Stat(path("saved")); err != nil {
 		t.Errorf("the game was killed before it saved: %v", err)
 	}
@@ -255,6 +259,52 @@ func TestStopClosesTheIsolatedGame(t *testing.T) {
 		t.Fatal("Stop ended the client with its game")
 	}
 	_ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
+
+	// A game that ignores the request, or takes its time: forcing is offered,
+	// with what it does, from half the grace period (6 s) until the game is
+	// gone (#229).
+	for _, tc := range []struct {
+		name, onClose string
+		gone          time.Duration // at the earliest, and 1.5 s later at the latest
+	}{
+		{"a game that stays", `trap "" TERM`, 6 * time.Second},
+		{"a game slow to close", `trap "sleep 4; echo y > ` + path("saved") + `; exit 0" TERM`, 4 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testenv.RequireSlow(t)
+			_ = os.Remove(path("saved"))
+			mustWrite(t, path("onclose"), []byte(tc.onClose), 0o644)
+			defer os.Remove(path("onclose"))
+			setStatus("updating")
+			if _, err := e.a.LaunchGame(game); err != nil {
+				t.Fatalf("LaunchGame: %v", err)
+			}
+			run := <-runs
+			setStatus("running")
+			waitSessionState(t, e, game.ID, "running")
+			began := time.Now()
+			if err := e.a.StopGame(game.ID); err != nil {
+				t.Fatalf("StopGame: %v", err)
+			}
+			for i, from := range []time.Duration{0, 3 * time.Second, tc.gone} {
+				ev, offered := waitSessionState(t, e, game.ID, "stopping"), i == 1
+				if ev.CanForce != offered || (ev.Code == "session.clientFinishing") != offered {
+					t.Errorf("stopping = %+v, want the offer and its note: %v", ev, offered)
+				}
+				if took := time.Since(began); took < from || took > from+1500*time.Millisecond {
+					t.Errorf("stopping %d came %v after the stop, want %v", i, took, from)
+				}
+			}
+			waitSessionState(t, e, game.ID, "stopped")
+			if _, err := os.Stat(path("saved")); (err == nil) != (tc.gone < 6*time.Second) {
+				t.Errorf("saved: %v, want only a game slow to close to save", err)
+			}
+			if syscall.Kill(run.Process.Pid, 0) != nil {
+				t.Error("Stop ended the client with its game")
+			}
+			_ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
+		})
+	}
 
 	// With its plugin gone, nobody would report the game's end: the run ends
 	// once the game closed.

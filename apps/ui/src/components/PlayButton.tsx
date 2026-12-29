@@ -1,5 +1,4 @@
 // i18n: converted
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Play, Square } from 'lucide-react';
 import type { SessionEvent } from '../types';
@@ -7,27 +6,12 @@ import { Button } from '@/components/ds/button';
 import { codedText } from '../lib/coreError';
 import { cx } from './ui';
 
-/** A graceful stop that takes longer than this offers a forced one. */
-export const FORCE_STOP_AFTER_MS = 3000;
-
-/** True once a stop has hung long enough to offer a forced one. */
-export function useCanForceStop(stopping: boolean): boolean {
-  const [canForce, setCanForce] = useState(false);
-  useEffect(() => {
-    setCanForce(false);
-    if (!stopping) return;
-    const id = setTimeout(() => setCanForce(true), FORCE_STOP_AFTER_MS);
-    return () => clearTimeout(id);
-  }, [stopping]);
-  return canForce;
-}
-
 /** What the user should know about a live game (protocol 1.26): the plugin that
- *  followed it is gone, so only Stop ends it; or its store client goes on once
- *  the game it stops is closed. */
+ *  followed it is gone, so only Stop ends it; or a forced stop, while the core
+ *  offers one, closes its store client too. */
 export function sessionNote(session?: SessionEvent | null): string | undefined {
   const told = (session?.state === 'running' && session.code === 'session.unfollowed')
-    || (session?.state === 'stopping' && session.code === 'session.clientFinishing');
+    || (session?.state === 'stopping' && session.can_force && session.code === 'session.clientFinishing');
   return told ? codedText(session.message ?? '', session.code, session.params) : undefined;
 }
 
@@ -61,7 +45,6 @@ export function PlayButton(p: PlayButtonProps) {
   const waitingLabel = signinWaiting ? signinWaiting : clientAction ? `${clientName}: ${clientAction}` : undefined;
   const clientProgress = clientStatus?.progress == null ? '' : ` ${Math.round(clientStatus.progress * 100)}%`;
   const message = p.session?.message && codedText(p.session.message, p.session.code, p.session.params);
-  const canForce = useCanForceStop(stopping);
   const note = sessionNote(p.session);
 
   if (state === 'running' || state === 'starting') {
@@ -98,7 +81,7 @@ export function PlayButton(p: PlayButtonProps) {
             <Loader2 className="h-4 w-4 animate-spin" />
             {t('game:play.stopping')}
           </Button>
-          {canForce && (
+          {p.session?.can_force && (
             <Button variant="danger" size="none" onClick={p.onForceStop} className={cx(stopBtn, 'bg-red-400/20 text-red-100 ring-1 ring-red-300/40 hover:bg-red-400/30')}>
               {t('game:play.forceStop')}
             </Button>

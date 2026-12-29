@@ -875,6 +875,7 @@ export namespace types {
     client_status?: types.ClientStatus | null;
     code?: string;
     params?: Record<string, string>;
+    can_force?: boolean;
   }
 
   export interface SettingField {

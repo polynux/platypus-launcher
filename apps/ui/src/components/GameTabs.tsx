@@ -43,7 +43,6 @@ import {
   TabsNoteLink,
 } from './game/blocks';
 import { AboutSection, NewsLinks } from './game/sections';
-import { useCanForceStop } from './PlayButton';
 import type { useAchievementProgress } from './ProgressAchievements';
 import type { InstallSize } from '../lib/installSize';
 
@@ -293,7 +292,6 @@ export function AtlasMainAction({ job, session, sessionStartedAt, launching, onJ
   const running = session?.state === 'running' || session?.state === 'starting';
   const starting = launching || session?.state === 'starting';
   const stopping = session?.state === 'stopping';
-  const canForce = useCanForceStop(stopping);
   const now = useNow(!!running && sessionStartedAt != null);
   if (active && job) return <StripJob job={job} onJobAction={onJobAction} />;
   if (running && session) {
@@ -321,7 +319,7 @@ export function AtlasMainAction({ job, session, sessionStartedAt, launching, onJ
           <Loader2 className="h-[15px] w-[15px] animate-spin" aria-hidden />
           <span>{t('game:play.stopping')}</span>
         </Button>
-        {canForce && (
+        {session?.can_force && (
           <Button variant="danger" size="none" onClick={onForceStop} data-nav-primary className="inline-flex h-[42px] items-center rounded-[9px] px-5 text-[15px] font-extrabold">
             {t('game:play.forceStop')}
           </Button>

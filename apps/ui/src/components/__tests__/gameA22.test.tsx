@@ -169,20 +169,20 @@ describe('/22 game strip states (issue #137)', () => {
     expect(screen.getByText(/\d+:\d\d(:\d\d)?/)).toBeInTheDocument();
   });
 
-  it('stopping session: no Play, and a forced stop when the game hangs', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const onForceStop = vi.fn();
-      page(game(), { session: { game_id: 'x', state: 'stopping' }, onForceStop });
-      expect(await screen.findByRole('button', { name: /Stopping/ })).toBeDisabled();
-      expect(screen.queryByRole('button', { name: /^Play/ })).toBeNull();
-      expect(screen.queryByRole('button', { name: /Force stop/ })).toBeNull();
-      await vi.advanceTimersByTimeAsync(3100);
-      fireEvent.click(await screen.findByRole('button', { name: /Force stop/ }));
-      expect(onForceStop).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
+  it('stopping session: no Play, and no forced stop while the polite one is at it', async () => {
+    page(game(), { session: { game_id: 'x', state: 'stopping' } });
+    expect(await screen.findByRole('button', { name: /Stopping/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Play/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Force stop/ })).toBeNull();
+    expect(screen.queryByText(/Forcing the stop now/)).toBeNull();
+  });
+
+  it('stopping session: a forced stop, with its note, when the core offers it', async () => {
+    const onForceStop = vi.fn();
+    page(game(), { session: { game_id: 'x', state: 'stopping', can_force: true, message: 'raw', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } }, onForceStop });
+    fireEvent.click(await screen.findByRole('button', { name: /Force stop/ }));
+    expect(onForceStop).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Forcing the stop now closes Ubisoft Connect too/)).toBeInTheDocument();
   });
 
   it('paused job: Paused strip button with resume, cancel one click away, no second Install (R4-11)', async () => {

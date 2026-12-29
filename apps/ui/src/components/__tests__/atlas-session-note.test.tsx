@@ -26,12 +26,12 @@ describe('the Atlas session note', () => {
 
   it('says in French that the client goes on after the game it stops', async () => {
     await i18n.changeLanguage('fr');
-    render(<SessionNote session={{ game_id: 'g', state: 'stopping', message: 'The game is closing', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } }} />);
+    render(<SessionNote session={{ game_id: 'g', state: 'stopping', can_force: true, message: 'The game is closing', code: 'session.clientFinishing', params: { client: 'Ubisoft Connect' } }} />);
     expect(screen.getByRole('status').textContent).toMatch(/puis Ubisoft Connect termine en arrière-plan.*quelques minutes/);
   });
 
   it('stays away from a game that is followed, starting, stopping or over', () => {
-    for (const s of [undefined, { ...note, message: undefined, code: undefined }, { ...note, state: 'starting' }, { ...note, state: 'stopping' }, { ...note, state: 'stopped' }]) {
+    for (const s of [undefined, { ...note, message: undefined, code: undefined }, { ...note, state: 'starting' }, { ...note, state: 'stopping' }, { ...note, state: 'stopping', code: 'session.clientFinishing' }, { ...note, state: 'stopped' }]) {
       const { container, unmount } = render(<SessionNote session={s as SessionEvent | undefined} />);
       expect(container.textContent).toBe('');
       unmount();

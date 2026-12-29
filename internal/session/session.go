@@ -72,6 +72,7 @@ type Tracker struct {
 // store-client launches); state/pid/message mirror the last emitted event
 // so late subscribers can hydrate via Snapshot (CORE-1).
 type entry struct {
+	gameID         string
 	cmd            *exec.Cmd
 	state          string
 	pid            int
@@ -92,6 +93,14 @@ type entry struct {
 	onEnd    func(ran bool)
 	stopping bool // the user asked to stop it
 	forceReq bool // ... and asked for SIGKILL before a pid was known
+	canForce bool // ... and may force it now (see offerForce)
+	// stopAsked is closed once stopping is set.
+	stopAsked chan struct{}
+	// events orders a session's events with the state they tell, so that no
+	// "starting" or "running" follows "stopping", and nothing the last event:
+	// ended is set before it. Taken before the tracker's mu.
+	events sync.Mutex
+	ended  bool
 	// sessLog is an output log the launch writes to besides its own
 	// process (a wine-client launch's client command, protocol 1.20);
 	// closed when the launch is no longer tracked.
@@ -165,6 +174,7 @@ func (t *Tracker) Snapshot() []types.SessionEvent {
 			Code:         e.message.Code,
 			Params:       e.message.Params,
 			ClientStatus: status,
+			CanForce:     e.canForce,
 		})
 	}
 	return out
@@ -182,7 +192,7 @@ func (t *Tracker) tryClaim(gameID string, cmd *exec.Cmd) *entry {
 	if _, ok := t.active[gameID]; ok {
 		return nil
 	}
-	e := &entry{cmd: cmd, state: "starting", done: make(chan struct{}), clientNotices: true}
+	e := &entry{gameID: gameID, cmd: cmd, state: "starting", done: make(chan struct{}), stopAsked: make(chan struct{}), clientNotices: true}
 	if cmd != nil && cmd.Process != nil {
 		e.state = "running"
 		e.pid = cmd.Process.Pid
@@ -194,8 +204,11 @@ func (t *Tracker) tryClaim(gameID string, cmd *exec.Cmd) *entry {
 // clearEntry removes gameID only if it still holds this launch's entry, so
 // one run's exit can't drop another run's tracking (CORE-3).
 func (t *Tracker) clearEntry(gameID string, e *entry) {
+	e.events.Lock()
+	defer e.events.Unlock()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	e.ended = true
 	if cur, ok := t.active[gameID]; ok && cur == e {
 		delete(t.active, gameID)
 	}
@@ -208,19 +221,19 @@ func (t *Tracker) clearEntry(gameID string, e *entry) {
 
 // setRunning records the pid of an already-claimed game once a store client
 // has handed it over. It reports whether the user asked to stop the game in
-// the meantime; the state then stays "stopping".
-func (t *Tracker) setRunning(gameID string, pid int) (stopping bool) {
+// the meantime, and may force it already; the state then stays "stopping".
+func (t *Tracker) setRunning(gameID string, pid int) (stopping, canForce bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if e, ok := t.active[gameID]; ok {
 		e.pid = pid
 		if e.stopping {
-			return true
+			return true, e.canForce
 		}
 		e.state = "running"
 		e.message = e.note
 	}
-	return false
+	return false, false
 }
 
 // setMessage updates the stored message for a tracked game.
@@ -291,8 +304,8 @@ func (t *Tracker) StopAll() {
 	if waitEnded(direct, t.grace) {
 		return
 	}
-	// Stop's own SIGKILL waits for the stop hook first; the caller is about to
-	// exit, so don't count on it.
+	// Stop's own SIGKILL is due about now; the caller is about to exit, so don't
+	// count on it.
 	for gameID, e := range direct {
 		select {
 		case <-e.done:
@@ -339,8 +352,12 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 	t.mu.Unlock()
 	about := map[string]string{"client": client}
 	waiting := types.NewNotice("session.clientWaiting", "Waiting for "+client+" to start the game", about)
-	t.setMessage(gameID, waiting)
-	t.emit(noticeEvent(gameID, "starting", 0, waiting))
+	e.events.Lock()
+	if !t.userStopped(e) {
+		t.setMessage(gameID, waiting)
+		t.emit(noticeEvent(gameID, "starting", 0, waiting))
+	}
+	e.events.Unlock()
 	go func() {
 		defer t.clearEntry(gameID, e)
 		deadline := time.Now().Add(startTimeout)
@@ -349,6 +366,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 		var started time.Time
 		worked := false
 		var idleSince time.Time
+		looked := time.Now()
 		// giveUp ends a launch whose game never appeared. A client run tied
 		// to it ends too (nothing else would stop it), and its last status
 		// says why better than message. A stop already ended the run.
@@ -379,25 +397,36 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 				return
 			default:
 			}
+			wait, stopAsked := t.pollEvery, e.stopAsked
+			if t.userStopped(e) {
+				wait, stopAsked = min(wait, stopPoll), nil
+			}
 			if e.clientStatusFn != nil {
-				if status, err := e.clientStatusFn(asked); err == nil && status != nil {
+				status, err := e.clientStatusFn(asked)
+				// A busy client moves the deadlines by the time it was busy, however
+				// often it is looked at.
+				since := time.Since(looked)
+				looked = looked.Add(since)
+				if err == nil && status != nil {
+					e.events.Lock()
 					t.mu.Lock()
 					changed := clientStatusChanged(e.clientStatus, status)
 					if changed {
 						e.clientStatus = status
 					}
-					notices := e.clientNotices
+					told := e.clientNotices && !e.stopping
 					t.mu.Unlock()
-					if changed && notices {
+					if changed && told {
 						ev := noticeEvent(gameID, "starting", 0, clientStatusNotice(client, status.State))
 						ev.ClientStatus = status
 						t.emit(ev)
 					}
+					e.events.Unlock()
 					switch status.State {
 					case "updating", "shaders", "downloading", "validating":
 						worked = true
 						idleSince = time.Time{}
-						next := deadline.Add(t.pollEvery)
+						next := deadline.Add(since)
 						if capDeadline.Before(next) {
 							next = capDeadline
 						}
@@ -408,7 +437,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 						// but never past the signin ceiling from launch.
 						worked = true
 						idleSince = time.Time{}
-						next := deadline.Add(t.pollEvery)
+						next := deadline.Add(since)
 						if capDeadline.Before(next) {
 							next = capDeadline
 						}
@@ -434,23 +463,35 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 				giveUp(types.NewNotice("session.clientNeverStarted", client+" never started the game. Check the "+client+" window for an update, a prompt or an error.", about))
 				return
 			}
-			time.Sleep(t.pollEvery)
+			select {
+			case <-e.runExited:
+			case <-stopAsked:
+			case <-time.After(wait):
+			}
 		}
 		started = time.Now()
-		if t.setRunning(gameID, pid) {
+		e.events.Lock()
+		stopping, canForce := t.setRunning(gameID, pid)
+		if stopping {
 			// Stop was requested while the client was still starting the game.
-			t.emit(types.SessionEvent{GameID: gameID, State: "stopping", PID: pid})
-			t.deliverPending(e)
+			t.emit(types.SessionEvent{GameID: gameID, State: "stopping", PID: pid, CanForce: canForce})
 		} else {
 			t.emit(types.SessionEvent{GameID: gameID, State: "running", PID: pid})
 		}
+		e.events.Unlock()
+		if stopping {
+			t.deliverPending(e)
+		}
 		for find() != 0 {
+			e.events.Lock()
 			if note := t.takeNote(e); note.Message != "" {
 				t.emit(noticeEvent(gameID, "running", pid, note))
 			}
-			// The stop of a client run's game gives up soon after: its end,
-			// once reported, must not wait for the usual look.
-			if e.clientGame != nil && t.userStopped(e) {
+			e.events.Unlock()
+			// The end of a game being stopped must not wait for the usual look:
+			// the user is told of it, and the stop of a client run's game gives
+			// up soon after.
+			if t.userStopped(e) {
 				time.Sleep(stopPoll)
 			} else {
 				time.Sleep(pollEvery)
@@ -578,6 +619,7 @@ func (t *Tracker) StartDirect(gameID string, cmd *exec.Cmd, shown string, redact
 	}
 	pid := cmd.Process.Pid
 	assignGameJob(pid)
+	e.events.Lock()
 	t.mu.Lock()
 	e.cmd = cmd
 	e.pid = pid
@@ -589,9 +631,12 @@ func (t *Tracker) StartDirect(gameID string, cmd *exec.Cmd, shown string, redact
 	if stopping {
 		// Stop arrived between the claim and the process start.
 		t.emit(types.SessionEvent{GameID: gameID, State: "stopping", PID: pid})
-		t.deliverPending(e)
 	} else {
 		t.emit(types.SessionEvent{GameID: gameID, State: "running", PID: pid})
+	}
+	e.events.Unlock()
+	if stopping {
+		t.deliverPending(e)
 	}
 	started := time.Now()
 	go func() {

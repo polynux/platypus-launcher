@@ -740,7 +740,7 @@ type Tweak struct {
 // changes state.
 type SessionEvent struct {
 	GameID       string        `json:"game_id"`
-	State        string        `json:"state"` // "starting" | "running" | "stopped" | "failed"
+	State        string        `json:"state"` // "starting" | "running" | "stopping" | "stopped" | "failed"
 	PID          int           `json:"pid,omitempty"`
 	Message      string        `json:"message,omitempty"`
 	ClientStatus *ClientStatus `json:"client_status,omitempty"`
@@ -748,6 +748,9 @@ type SessionEvent struct {
 	// empty for a plugin's or client's own words.
 	Code   string            `json:"code,omitempty"`
 	Params map[string]string `json:"params,omitempty"`
+	// CanForce, while "stopping", offers a forced stop: the polite one takes
+	// its time and the game is still there. The game gone, it is withdrawn.
+	CanForce bool `json:"can_force,omitempty"`
 }
 
 // Notice is a sentence the core tells the user that isn't an error, in a
