@@ -359,7 +359,7 @@ const upcExe = `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe`
 
 var stage1Args = []string{"-uplay_silent", "-upc_enable_dev_ui_tools"}
 
-// The hidden client starts through the helper that keeps its window unmapped.
+// The hidden client starts through the helper that keeps its windows unmapped.
 const hideExe = `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\platypus-hide.exe`
 
 var hiddenArgs = append([]string{upcExe}, stage1Args...)

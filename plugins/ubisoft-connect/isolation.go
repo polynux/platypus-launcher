@@ -30,7 +30,7 @@ var stage1Args = []string{"-uplay_silent", "-upc_enable_dev_ui_tools"}
 var upcExeWindows = clientDirWindows + `\upc.exe`
 
 // hideExeName is the helper every hidden run starts the client through
-// (cmd/platypus-hide, issue #236): it keeps the client's main window from ever
+// (cmd/platypus-hide, issue #236): it keeps the client's windows from
 // showing. The plugin ships it next to its own binary.
 const hideExeName = "platypus-hide.exe"
 
@@ -299,7 +299,7 @@ const hookWineserverGrace = "PLATYPUS_UBISOFT_WINESERVER_GRACE"
 
 // prepareStage1 readies the prefix for one stage-1 start, while the client
 // isn't running: the per-exe registry settings and the helper that hides the
-// client's window (both required), and the realigned libcef (best effort:
+// client's windows (both required), and the realigned libcef (best effort:
 // without it the client only uses more memory). It returns why stage 1 can't
 // run this time, or "", and the user's message when that is a client still
 // running, or its wineserver, whose end takes a moment.
@@ -329,7 +329,7 @@ func prepareStage1(prefix string) (why string, busy error) {
 		logf("info", "stage 1: client Wine settings written to user.reg")
 	}
 	if err := installHide(prefix); err != nil {
-		return "can't install the helper that hides the client's window: " + err.Error(), nil
+		return "can't install the helper that hides the client's windows: " + err.Error(), nil
 	}
 	if missing := dxvkMissing(wine); len(missing) > 0 {
 		logf("warning", "stage 1: DXVK isn't in the prefix ("+strings.Join(missing, ", ")+"): games run on Wine's own d3d")

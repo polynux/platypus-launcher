@@ -30,7 +30,7 @@ stage 1: `isolation.go` (when it runs, the isolation request, the prefix
 preparation), `stage1.go` (the bridge driver), `realign.go` (libcef),
 `regedit.go` and `wineserver_linux.go` (user.reg), `bridge/` (the observer
 and the bridge page), `cmd/platypus-hide` (the Windows helper that keeps the
-hidden client's window from showing; `plugins/install.sh` builds it into
+hidden client's windows from showing; `plugins/install.sh` builds it into
 `bin/platypus-hide.exe`).
 
 ## Stage 1: the hidden, isolated, short-lived client (protocol 1.26, #217)
@@ -165,11 +165,13 @@ the library too, with nobody to tell.
 Every hidden run starts as `platypus-hide.exe <upc.exe> <its arguments>`
 (`stage1Command`, #236). `-uplay_silent` alone isn't enough: the client still
 opens its main window for about 4 s while it signs in, and for a moment after a
-game ends, and takes the focus. The helper keeps that one window from ever
-being mapped, and Wine's own tray window from showing; it touches no other
-window, ends with the client's exit code, and takes the client down with it
-when the core stops the run. How it works, what it matches and its risks:
-`docs/research/ubisoft-light-client.md` §5, "Keeping the main window unmapped".
+game ends, and takes the focus, and it shows a window of its own while it
+installs a game. The helper keeps every top-level window of `upc.exe` from being
+mapped (nobody needs one in a hidden run: the plugin drives the client over the
+bridge, licences included), and Wine's own tray window from showing. It touches
+no other program's window, a game's least of all, ends with the client's exit
+code, and takes the client down with it when the core stops the run. How it works, what it matches and its risks:
+`docs/research/ubisoft-light-client.md` §5, "Keeping the client's windows unmapped".
 The visible client (the card's "Open Ubisoft Connect", the `uplay://` commands,
 the launch preview) never goes through it.
 
@@ -278,15 +280,23 @@ Pending a real prefix and a Ubisoft account (untouched by this plugin):
   encrypted `.vdat` cache (needs the prefix's DPAPI user secrets, so the
   entitlement endpoint is the fallback).
 
-### Live checklist for the hidden window (#236)
+### Live checklist for the hidden windows (#236)
 
-The helper kept the window unmapped in 15 of 15 real refreshes and launches
-(xfwm4 and gamescope, GE-Proton11-3). To check on a real desktop:
+The helper kept the main window unmapped in 15 of 15 real refreshes and launches
+(xfwm4 and gamescope, GE-Proton11-3), when it matched that window alone. It now
+matches every top-level window of `upc.exe`, tried on a stand-in client only
+(Wine 9.0, xfwm4). To check with the real one, recording every window mapped:
 
-- a refresh, a launch (its end included), an install and an uninstall: the
-  client's main window is never mapped and never takes the focus, and the log has
-  "platypus-hide: the client's main window … stays unmapped" with no "(it was
-  already shown)";
+- a refresh, a launch (its end included), an install and an uninstall: no window
+  of `upc.exe` is mapped or takes the focus. That includes the main window
+  (`Chrome_WidgetWin_1`), the "Installing …" one (714x454) and the start window
+  (`uplay_start`, where the client asks about required patches);
+- the log has "platypus-hide: the client's window … (class) stays unmapped" for
+  each. "(it was already shown)" means one showed for a moment, and "has a
+  layered style of its own: it may show" one the helper can't be sure of:
+  compare both with the recording;
+- the install, licence included, and the uninstall still finish: the client
+  waits for no answer in a window nobody sees;
 - the game's windows show and take the focus as usual;
 - the visible client ("Open Ubisoft Connect") shows its window and, after a
   hidden run, still has its tray icon;

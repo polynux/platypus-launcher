@@ -1,16 +1,19 @@
 // platypus-hide starts Ubisoft Connect's upc.exe in a hidden run and keeps its
-// main window from ever being mapped:
+// windows from being mapped:
 //
 //	platypus-hide.exe <C:\path\upc.exe> [client args...]
 //
-// The client opens that window for a few seconds while it signs in, and again
-// for a moment after a game ends, whatever -uplay_silent says. The helper asks
-// Wine for every window creation in the prefix (an out-of-context WinEvent
-// hook: nothing is loaded into the client or a game). When upc.exe creates its
-// main window, still hidden, it adds WS_EX_LAYERED and never sets the layered
+// The client opens its main window for a few seconds while it signs in, and
+// again for a moment after a game ends, whatever -uplay_silent says, and a
+// window of its own while it installs a game. Nobody needs any of them: the
+// plugin drives a hidden client over its page bridge. The helper asks Wine for
+// every window creation in the prefix (an out-of-context WinEvent hook: nothing
+// is loaded into the client or a game). When upc.exe creates a top-level
+// window, still hidden, it adds WS_EX_LAYERED and never sets the layered
 // attributes. Wine's X11 and Wayland drivers don't map such a window (Windows
 // doesn't draw one either), however often the client shows it, while the
-// client goes on as if it were on screen. No other window is touched.
+// client goes on as if it were on screen. Other programs' windows, games' among
+// them, are not touched.
 //
 // It exits with the client's code, as if the client had been started directly.
 package main
@@ -38,7 +41,6 @@ var (
 	getLayeredWindowAttributes = user32.NewProc("GetLayeredWindowAttributes")
 	getAncestor                = user32.NewProc("GetAncestor")
 	getDesktopWindow           = user32.NewProc("GetDesktopWindow")
-	getWindow                  = user32.NewProc("GetWindow")
 	isWindowVisible            = user32.NewProc("IsWindowVisible")
 	showWindow                 = user32.NewProc("ShowWindow")
 	findWindow                 = user32.NewProc("FindWindowW")
@@ -60,20 +62,12 @@ const (
 	wsExLayered       = 0x00080000
 	gwlExStyle        = ^uintptr(19) // -20
 	gaParent          = 1
-	gwOwner           = 4
 	swHide            = 0
 	swShowNA          = 8
 	qsAllInput        = 0x04FF
 	pmRemove          = 1
 
 	processQueryLimitedInformation = 0x1000
-
-	// mainWindowClass, in upc.exe, names the one window: the client's own
-	// CEF Views window, the only unowned top-level one of that class there.
-	// Its title is still empty when it is created. The client's dialogs have
-	// classes of their own (ModalViewClassName, uplay_start,
-	// NotificationsViewClassName) and are left alone.
-	mainWindowClass = "Chrome_WidgetWin_1"
 
 	// watchArg runs the hook alone, for a client that exited and left a
 	// program of its own (its updater, itself again).
@@ -101,18 +95,19 @@ func imagePath(pid uint32) string {
 	return syscall.UTF16ToString(buf[:n])
 }
 
-// isMainWindow says whether hwnd is the client's main window.
-func isMainWindow(hwnd uintptr) bool {
+// className tells the client's windows apart in the log: their titles are still
+// empty when they are created.
+func className(hwnd uintptr) string {
 	var buf [64]uint16
 	n, _, _ := getClassName.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	if syscall.UTF16ToString(buf[:n]) != mainWindowClass {
-		return false
-	}
+	return syscall.UTF16ToString(buf[:n])
+}
+
+// isClientWindow says whether hwnd is a top-level window of the client's, owned
+// or not: its main window, its dialogs, its notifications.
+func isClientWindow(hwnd uintptr) bool {
 	desktop, _, _ := getDesktopWindow.Call()
 	if parent, _, _ := getAncestor.Call(hwnd, gaParent); parent != desktop {
-		return false
-	}
-	if owner, _, _ := getWindow.Call(hwnd, gwOwner); owner != 0 {
 		return false
 	}
 	var pid uint32
@@ -128,7 +123,11 @@ var handling uintptr
 // by the window's own thread (Wine sends it there), so it is in place when
 // this returns. A window that is already shown, or that got attributes, is
 // hidden and shown again, which is when the driver looks at the style.
-func keepUnmapped(hwnd uintptr) {
+//
+// A window the client made layered itself (created says it is new) is mapped
+// once the client gives it attributes or draws it: no event tells when, so only
+// one that has attributes when it is shown is caught. The log names it.
+func keepUnmapped(hwnd uintptr, created bool) {
 	if hwnd == handling {
 		return
 	}
@@ -138,24 +137,30 @@ func keepUnmapped(hwnd uintptr) {
 	if ex&wsExLayered != 0 {
 		var key, alpha, flags uint32
 		if set, _, _ := getLayeredWindowAttributes.Call(hwnd, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&alpha)), uintptr(unsafe.Pointer(&flags))); set == 0 {
+			if created {
+				logf("the client's window %x (%s) has a layered style of its own: it may show", hwnd, className(hwnd))
+			}
 			return // already done
 		}
 		setWindowLong.Call(hwnd, gwlExStyle, ex&^wsExLayered) // drops the attributes
 	}
 	setWindowLong.Call(hwnd, gwlExStyle, ex|wsExLayered)
+	if ex, _, _ := getWindowLong.Call(hwnd, gwlExStyle); ex&wsExLayered == 0 {
+		return // closed before its thread answered
+	}
 	late := ""
 	if visible, _, _ := isWindowVisible.Call(hwnd); visible != 0 {
 		showWindow.Call(hwnd, swHide)
 		showWindow.Call(hwnd, swShowNA)
 		late = " (it was already shown)"
 	}
-	logf("the client's main window %x stays unmapped%s", hwnd, late)
+	logf("the client's window %x (%s) stays unmapped%s", hwnd, className(hwnd), late)
 }
 
 // onWinEvent runs on this thread's message loop.
 func onWinEvent(_, event, hwnd, object, _, _, _ uintptr) uintptr {
-	if hwnd != 0 && int32(object) == 0 && (event == eventObjectCreate || event == eventObjectShow) && isMainWindow(hwnd) {
-		keepUnmapped(hwnd)
+	if hwnd != 0 && int32(object) == 0 && (event == eventObjectCreate || event == eventObjectShow) && isClientWindow(hwnd) {
+		keepUnmapped(hwnd, event == eventObjectCreate)
 	}
 	return 0
 }
@@ -292,7 +297,7 @@ func main() {
 		tray.set() // before any window call: the first one starts explorer
 	}
 	if hook, _, err := setWinEventHook.Call(eventObjectCreate, eventObjectShow, 0, syscall.NewCallback(onWinEvent), 0, 0, 0); hook == 0 {
-		logf("no window hook, the client's window will show: %v", err)
+		logf("no window hook, the client's windows will show: %v", err)
 	}
 	if watch {
 		pump(0, func() bool { return !clientLeft() })
@@ -327,7 +332,7 @@ func main() {
 	if clientLeft() {
 		if self, err := os.Executable(); err == nil {
 			if _, _, err = syscall.StartProcess(self, []string{self, watchArg}, &syscall.ProcAttr{Env: os.Environ(), Files: files}); err != nil {
-				logf("the client exited (%d) and left a program running, whose window may show: %v", code, err)
+				logf("the client exited (%d) and left a program running, whose windows may show: %v", code, err)
 			} else {
 				logf("the client exited (%d) and left a program running; watching it", code)
 			}

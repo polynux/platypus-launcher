@@ -1,4 +1,4 @@
-// The helper that keeps the hidden client's window unmapped (issue #236):
+// The helper that keeps the hidden client's windows unmapped (issue #236):
 // installed next to upc.exe, and the way every hidden run starts. A file
 // stands in for it: nothing here runs Wine.
 package main_test
@@ -94,7 +94,7 @@ func noHelperLeftovers(t *testing.T, prefix string) {
 	}
 }
 
-// Without the helper the client's window would show: stage 1 is off, with the
+// Without the helper the client's windows would show: stage 1 is off, with the
 // reason in the log, and a refresh, which has no visible way, is refused.
 func TestStage1OffWithoutTheHelper(t *testing.T) {
 	for name, spoil := range map[string]func(t *testing.T, sess *plugtest.Session, prefix string){

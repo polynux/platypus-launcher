@@ -10,12 +10,15 @@ func TestIsClient(t *testing.T) {
 		clientDir + "UPC.EXE":                true,
 		"C:/Ubisoft/upc.exe":                 true,
 		"upc.exe":                            true,
-		clientDir + "UplayWebCore.exe":       false, // same window class
+		clientDir + "UplayWebCore.exe":       false,
 		clientDir + `games\Game\Game.exe`:    false,
 		clientDir + `games\upc.exe\Game.exe`: false,
 		clientDir + "notupc.exe":             false,
 		`C:\windows\system32\explorer.exe`:   false,
 		"":                                   false, // a process that can't be read
+		// Games keep their windows, wherever they are installed.
+		clientDir + `games\upc\Launcher.exe`: false,
+		`D:\Games\Prince of Persia\POP.EXE`:  false,
 	} {
 		if got := isClient(path); got != want {
 			t.Errorf("isClient(%q) = %v, want %v", path, got, want)
