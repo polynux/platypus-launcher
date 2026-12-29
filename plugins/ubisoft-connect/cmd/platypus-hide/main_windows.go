@@ -192,8 +192,25 @@ func keepUnmapped(hwnd uintptr, created bool) {
 func onWinEvent(_, event, hwnd, object, _, _, _ uintptr) uintptr {
 	if hwnd != 0 && int32(object) == 0 && (event == eventObjectCreate || event == eventObjectShow) && isClientWindow(hwnd) {
 		keepUnmapped(hwnd, event == eventObjectCreate)
+		noteShown(hwnd, event == eventObjectShow)
 	}
 	return 0
+}
+
+// asked holds the windows the client asked to show, logged once each: a
+// question it asks in one (uplay_start, a dialog) goes unseen, and the log is
+// then the only trace that it was shown at all.
+var asked = map[uintptr]bool{}
+
+func noteShown(hwnd uintptr, shown bool) {
+	if !shown {
+		delete(asked, hwnd) // a new window with an old handle
+		return
+	}
+	if !asked[hwnd] {
+		asked[hwnd] = true
+		logf("the client asked to show its window %x (%s)", hwnd, className(hwnd))
+	}
 }
 
 // trayPolicy keeps the client's tray icon away: Wine's explorer reads the

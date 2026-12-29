@@ -294,7 +294,9 @@ on a new Wine or client, recording every window mapped:
 - the log has "platypus-hide: the client's window … (class) stays unmapped" for
   each, with "its own layered style sealed" for those the client draws per pixel
   (`uplay_download`, `uplay_start`, its dialogs and notifications). "(it was
-  already shown)" means one showed for a moment: compare with the recording;
+  already shown)" means one showed for a moment: compare with the recording.
+  "the client asked to show its window … (class)" is logged once per window:
+  for anything but the main window, it may mean a question nobody could see;
 - the install, licence included, and the uninstall still finish: the client
   waits for no answer in a window nobody sees;
 - the game's windows show and take the focus as usual;
