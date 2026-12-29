@@ -105,6 +105,14 @@ type App struct {
 	enterRun func(pid int) []string
 	// pluginEndWait overrides the pluginEndWait constant (tests).
 	pluginEndWait time.Duration
+	// clientQuits are the canceled jobs' clients still on their way out
+	// (cancelClientRun): the shutdown waits for them.
+	clientQuits sync.WaitGroup
+	quitsOver   bool // that wait began (under clientRunMu)
+	// running is done once the app closes (stop); nil in most tests.
+	running context.Context
+	// clientQuitWait overrides the clientQuitWait constant (tests).
+	clientQuitWait time.Duration
 	// wineMu guards wineNotes: the wine clients running now, so SetupClient
 	// refuses while one does (issue #191).
 	wineMu    sync.Mutex
@@ -425,7 +433,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
-	a.jobs.SetOnEnded(a.autoEnded)
+	a.jobs.SetOnEnded(a.jobEnded)
 	a.jobs.SetWaits(a.jobWaits)
 
 	// The session log opens after the data folder move above, so a crash
@@ -501,7 +509,7 @@ func (a *App) startup(ctx context.Context) {
 	a.syncChatUnread()
 
 	runCtx, stop := context.WithCancel(ctx)
-	a.stop = stop
+	a.running, a.stop = runCtx, stop
 	go a.jobs.Run(runCtx)
 	go a.playHeartbeatLoop(runCtx)
 	go a.autoUpdateLoop(runCtx)
@@ -546,6 +554,7 @@ func (a *App) shutdown(ctx context.Context) {
 	// processes, like direct launches: stop them before the plugins (and
 	// the runner they need for the wineserver stop) go away.
 	a.clientOpens.stopAll(ctx)
+	a.waitClientQuits()
 	a.stopRefreshes(ctx, func(string) bool { return true })
 	if a.plugins != nil {
 		a.plugins.Shutdown()

@@ -53,6 +53,8 @@
     "runPluginStopped": "{{client}} stopped during {{action}}; try again.",
     "runFailed": "{{client}}'s client didn't start or stopped with an error: {{error}}",
     "jobPending": "{{client}} has an operation in Downloads; try again once it finishes.",
+    "quitFirst": "{{client}} is still open; quit it (from its tray icon too) to continue.",
+    "finishing": "Waiting for {{client}} to finish its last operation",
     "refreshing": "Reading the {{client}} library…",
     "readingLibrary": "Platypus is reading the {{client}} library; try again in a moment.",
     "signIn": "{{client}} needs you to sign in again. Open it from its card in Plugins, sign in and quit it, then refresh its library.",

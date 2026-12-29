@@ -140,7 +140,7 @@ export function AtlasDownloads({ jobs, games, onAction, onPauseAll, onResumeAll,
                   const paused = j.state === 'paused';
                   const name = byId.get(j.game_id)?.title ?? j.title;
                   // An update Platypus started by itself says so (issue #209).
-                  const verb = t(j.auto && j.kind === 'update' ? 'downloads:action.autoUpdate' : VERB_KEY[j.kind]);
+                  const verb = t(j.auto && j.kind === 'update' ? 'downloads:action.autoUpdate' : j.repair ? 'downloads:action.repair' : VERB_KEY[j.kind]);
                   const running = j.state === 'running';
                   const eta = running && j.total > 0 && j.speed > 0 && j.total > j.bytes
                     ? t('downloads:job.etaMins', { count: Math.max(1, Math.round((j.total - j.bytes) / j.speed / 60)) })
@@ -217,7 +217,7 @@ export function AtlasDownloads({ jobs, games, onAction, onPauseAll, onResumeAll,
                   if (plain !== raw) return t('downloads:atlas.failed');
                   return t('downloads:atlas.failedPrefix', { error: plain });
                 })();
-                const finishedLabel = t(j.auto && j.kind === 'update' ? 'downloads:atlas.finished.autoUpdate' : FINISHED_KEY[j.kind]);
+                const finishedLabel = t(j.auto && j.kind === 'update' ? 'downloads:atlas.finished.autoUpdate' : j.repair ? 'downloads:atlas.finished.repair' : FINISHED_KEY[j.kind]);
                 const skipped = j.state === 'done' ? saveSkippedNote(j.leftover, t) : null;
                 return (
                 <li key={j.id} className="col-span-full grid grid-cols-subgrid items-center gap-3 py-1.5">

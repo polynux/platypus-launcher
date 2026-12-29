@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -66,6 +67,19 @@ func fixturesAppWith(t *testing.T, env map[string]string, manifest string, runne
 		OnExit:   func(id string, _ error) { a.failClientRuns(id) },
 	})
 	t.Cleanup(a.plugins.Shutdown)
+	// Once the queue stopped (below), end what client commands are left: one
+	// still writes into the test's folders while they are deleted.
+	t.Cleanup(func() {
+		a.waitClientQuits()
+		a.clientRunMu.Lock()
+		ids := slices.Collect(maps.Keys(a.clientRunSource))
+		a.clientRunMu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		for _, id := range ids {
+			a.clientRuns.stop(ctx, id)
+		}
+	})
 	installEchoApp(t, pluginsDir)
 	mustWrite(t, filepath.Join(pluginsDir, "echo", "plugin.json"), []byte(manifest), 0o644)
 	approved := []string{"echo"}
@@ -87,11 +101,13 @@ func fixturesAppWith(t *testing.T, env map[string]string, manifest string, runne
 	}
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
+	a.jobs.SetOnEnded(a.jobEnded)
 	a.jobs.SetWaits(a.jobWaits)
 	runCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); a.jobs.Run(runCtx) }()
 	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() { a.autoChecks.Wait() }) // a background update check can still queue a job
 	a.sessions = session.NewTracker(func(e types.SessionEvent) {
 		events <- e
 		a.playSession(e)

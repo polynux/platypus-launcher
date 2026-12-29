@@ -276,6 +276,136 @@ Where the payload comes from (cached shell bundles `overlay/default/assets/index
 - Uninstall also re-verified under D3D off (~4 s): `MessageConfirmUninstallGame`, then
   `MessageUninstallGameConfirmed {myUplayId, myGameId}`, then `MessageGameStateUpdated {myState: 1}` and `MessageGameUninstalled`.
 
+### Updates (client 13459, 2026-12-28)
+
+In this section and the three after it, **[live]** was seen in a real session on the test game (111), and **[code]** was only
+read in the shell's bundles, never sent or received.
+
+**Auto-patching is on by default, and the client starts a pending update by itself at sign-in, before the page swap** [live].
+Any hidden run (refresh, launch, install) can therefore start one.
+
+How an update shows:
+
+- `QueryGetConnectGameStateInfo {}` → `myGamesMap[id].myHasPendingPatch`, `myIsDownloadNeeded`, `myIsAutoPatchEnabled` [live].
+- `QueryGetGamesWithPendingPatches {}` → `{myProductIds: [int]}` [live].
+- The flag only means something for an installed game: dozens of games that aren't installed also report
+  `myHasPendingPatch: true` [live]. The shell requires `hasPendingPatch && isUninstallable` [code].
+- `myState` stays 3 on an outdated game. `MessageGameStateUpdated.myIsDownloadNeeded` is true while the update runs, then
+  false [live].
+- `myHasPendingPatch` stayed true after a completed update in a forced test (faked version id) [live]: not proof of success or
+  failure on its own.
+- `MessageGamePatchInformationUpdated {myGameId, myIsGamePatchAvailable}` exists [code].
+
+Starting one:
+
+- The shell's Update button [code]: `MessageDownloadGame {myGameId: <number>, myDownloadTriggerInfo: {myBrandedInstallerInfo: {myId: <initiator>}, myInitiator: 5}, myPriorityOrder}`.
+  The older local UI sends `{myGameId, mySetActive: true}`, like an install. Neither was sent for an update: the live ones
+  started by themselves.
+- Auto-patch setting: read with `QueryGetGameAutoPatchSettings {myProductId}` → `{myEnabled, myProductId}` [live], written with
+  `MessageEnableGameAutoPatching {myProductId, myEnabled}` [code].
+
+Sequence [live, a zero-byte update]:
+
+1. `MessageGameDownloadAdded {myDownload: {myId: "111", myGameId: 111, myType: "DownloadType_Edison", myState: 0, myIsActive}}`
+2. `MessageGameDownloadActiveChanged {myId}`
+3. `MessageGameStateUpdated {myState: 3, myIsDownloadNeeded: true}`
+4. `MessageDownloadStateUpdated {myId, myProductId, myState: 2}`
+5. `MessageDownloadProgress {myId, myProgress: {myBytesDownloaded, myBytesToDownload, myRequiredBytesDownloaded, myRequiredBytesToDownload, mySessionBytesPerSecond, myBytesPerSecond, myMaxBytesPerSecond, myEtaInSeconds, myRequiredEtaInSeconds}}`
+6. `MessageDownloadMandatoryFilesCompleted {myGameId, myWasDownloaded}`
+7. `MessageInstallCompleted {myGameId}`: not the end, only the required files are there
+8. `MessageGameStateUpdated {myState: 3, myIsDownloadNeeded: false}`
+9. `MessageDownloadStateUpdated {myState: 7}`
+10. `MessageDownloadCompleted {myGameId}`: the end
+
+- Failure [live]: `MessageDownloadFailed {myId, myError}`, then download state 5.
+- Queue: `QueryGetDownloadQueue` → `{myIsPaused, myDownloads: [{myId, myGameId, myType, myState, myIsActive}]}`; push
+  `MessageDownloadQueueUpdated {myUpdateType, myDownloads}` (0 added, 1 removed, 2 priority changed).
+
+Prompts. None came up live. Possible [code]:
+
+- During the setup: the `MessageDownloadSetup…Required` family (Language, InstallDir, LicensesAcceptance, GameComponents,
+  Activation, WithdrawalAcceptance, SwitchToOnline); `MessageDownloadSetupFailed {myGameId, myError, myPrivateError}`
+  (0 generic, 1 privileges, 2 inaccessible, 3 connectivity, 4 path too long); `MessageNewerVersionPartiallyDownloaded {myGameId}`,
+  answered by `MessageNewerVersionContinueDownload` or `MessageNewerVersionContinueInstall {myGameId}`.
+- At launch, with a pending patch: `MessageGamePatchInit {myGameId, myIsLaunchOfflineSupported}`, then
+  `MessageGamePatchInfo {myIsForced, myIsRequired, myIsNewPatch, myItems}`. Answers, without a payload:
+  `MessageGamePatchAccepted`, `MessageGamePatchDeclined`, `MessageLaunchGame`, `MessageCancelPlay`,
+  `MessageCancelPlaySwitchToOffline`. A licence can come here (`MessageGamePatchAcceptLicenseRequired {myLicenses, myLanguageCountryCode}`,
+  answered by `MessageGamePatchLicensesAccepted`). `MessageGamePatchFailed` is a failure.
+
+Seen when Platypus drove it (2026-12-29, the same zero-byte update) [live]:
+
+- The Update button's message (`myInitiator: 5`, `myId: "SHELL"`, no `myPriorityOrder`) starts it, with the sequence above.
+- `MessageEnableGameAutoPatching {myEnabled: false}` takes, and stays off at the next starts.
+- `myHasPendingPatch` was true again at the next refresh after the update completed. The faked update never rewrote the
+  installed version id, so a real one may clear it. None of the messages gives a version to compare.
+- A launch with a pending patch: `MessagePlayGame` → `MessagePlayStart`, then nothing on ConnectView, ever, and no
+  `MessageGamePatch…`. The client asks in its own hidden start window, `uplay://localhost/ui/view/start/main.html`: "Update
+  required… required to launch the game" (Cancel / Download update), with `myIsForced: true, myIsRequired: false,
+  myIsNewPatch: true`. `MessageCancelPlay` from the bridge page does nothing there.
+- A download paused in the queue is listed at the next sign-in (`MessageGameDownloadAdded`, state 3), and the client resumes
+  it by itself (state 2).
+
+### File check and repair (client 13459, 2026-12-28)
+
+Check [live, 14.6–19.8 s for 1.7 GB]:
+
+1. `MessageVerifyGame {myGameId}` (optional `myInstallDir` [code])
+2. `MessageVerifyingGame {myGameId, myName}`
+3. `MessageVerifyGameProgress {myGameId, myFilename, myFileProgress, myTotalProgress}` (both 0 to 1, no byte counts)
+4. `MessageVerifyGameCompleted {myGameId, myCorruptedMandatoryFilesCount, myCorruptedOptionalFilesCount}`
+
+Repair [live], in the run whose check found the damage:
+
+1. `MessageVerifyGameRepair {myGameId}`
+2. `MessageGameStateUpdated {myState: 1, myIsDownloadNeeded: true}`: a game under repair reads as "not installed"
+3. `MessageVerifyGameResolveCompleted {myGameId}` 6–16 ms later: not the end, the download starts after it
+4. The download sequence above (with state 8 and `MessageDownloadAllocatingDiskSpaceProgress {myId, myProgress}`), to
+   `MessageDownloadCompleted`
+
+| Result | Signal |
+|---|---|
+| Files fine | Completed, both counts 0 [live] |
+| Damage | Completed, sum of the counts > 0 (files) [live] |
+| Repaired | `MessageDownloadCompleted`, `myState` 3, `myIsDownloadNeeded` false [live] |
+| Check failed | `MessageVerifyGameFailed` (seen live for a repair) |
+| Repair failed | `MessageDownloadFailed {myId, myError}` (seen live for an update, not a repair) |
+
+- The client gives no total of files checked, and no separate count of missing files.
+- The shell offers no check offline, on an expired or running game, on a legacy download, or while `myIsDownloadNeeded` is
+  true [code]; one sent while it was true still worked [live].
+- Damage found and not repaired: the next run reports state 1 with `myIsDownloadNeeded: true` [live].
+- **A repair over a queued download fails** [live, 2 of 2]: with the download of an earlier repair paused in the queue,
+  `MessageVerifyGameRepair` wipes `uplay_download/<id>` with that download's `.state` file, then come
+  `MessageVerifyGameFailed`, `MessageDownloadFailed {myError: 1}` and state 5. Resume the queued download instead.
+- A check, even a clean one, clears the "already ran" marks of the game's install scripts: the next launch probably runs them
+  again (untested).
+
+### Controlling downloads and checks
+
+Pause, resume of one game and cancel of a check were sent live on 2026-12-29; the others are [code].
+
+| Action | Message | Reply |
+|---|---|---|
+| Pause (the whole queue) | `MessagePauseDownload`, no payload | `MessageDownloadPaused`, then state 3 [live] |
+| Resume | `MessageResumeDownload`, no payload | `MessageDownloadResumed` |
+| Resume one game | `MessageSetActiveDownload {myId}`, then `MessageResumeDownload` | the same |
+| Cancel an update or repair | `MessageCancelDownload {myId}` | `MessageDownloadCancelled`, probably state 6 |
+| Cancel a check, decline a repair | `MessageCancelVerifyGame {myGameId}` | `MessageVerifyGameCancelled` [code]; no answer ever came live |
+| Priority | `MessageSetDownloadPriorityOrder {myGameId, myPriorityOrder}` | queue update type 2 |
+
+- `myId` is the game id as a string; `myGameId` is a number.
+- `MessageDownloadPaused` and `MessageDownloadResumed` also come around game sessions and finished downloads.
+- Quitting in the middle of a repair works as a pause [live]: `MessageShutdown` is accepted, and the download goes on by itself
+  at the next sign-in.
+
+### State values (`index-3ba1785a.js` [code])
+
+- Game `myState`: 0 None, 1 Downloadable, 2 Installable, 3 Playable. None means "update" or "damaged".
+- Download `myState`: 0 Init, 1 ResumeFiles, 2 InProgress, 3 Paused, 4 NetworkError, 5 Failure, 6 Cancelled, 7 Completed,
+  8 AllocatingDiskSpace.
+- `MessageDownloadFailed.myError`: 0 Generic, 1 Disk, 2 DiskFull, 3 DiskAccess.
+
 ### Library and state queries used
 
 | Query / push | Answer | Notes |

@@ -8,6 +8,7 @@ import React from 'react';
 import type { Game, StorePlugin, Tweak } from '../types';
 import { atlasGroups, atlasSummary } from './AtlasSettings';
 import { compatTabCount } from './GameTabs';
+import i18n from '../lib/i18n';
 
 expect.extend(matchers);
 afterEach(() => { cleanup(); });
@@ -63,6 +64,9 @@ describe('atlas drawer mapping', () => {
     expect(atlasSummary(t, 'saves', base)).toBe('Synced by Platypus');
     expect(atlasSummary(t, 'layers', base)).toBe('Bundled');
     expect(atlasSummary(t, 'fixes', base)).toBe('None applied');
+    const tweaks = ['a', 'b'].map((id) => ({ id, name: id, kind: 'recommended', env: { [id]: '1' } })) as unknown as Tweak[];
+    expect(atlasSummary(i18n.getFixedT('en') as never, 'fixes', { ...base, tweaks })).toBe('None applied, 2 suggested');
+    expect(atlasSummary(i18n.getFixedT('fr') as never, 'fixes', { ...base, tweaks })).toBe('Aucun appliqué, 2 suggérés');
     expect(atlasSummary(t, 'env', base)).toBe('None');
     expect(atlasSummary(t, 'launch', base)).toBe('No arguments');
     const gamemode = { ...base, game: { ...testGame(), settings: { ...testGame().settings, use_gamemode: true } } as Game };

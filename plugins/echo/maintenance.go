@@ -101,8 +101,21 @@ func startVerify(p params) (any, error) {
 	if !fresh {
 		return map[string]any{}, nil
 	}
+	// The client's own check (protocol 1.29): echo only says what it found.
+	var answer any
+	if os.Getenv("ECHO_CLIENT_RUN") != "" {
+		out, err := clientRunAnswer(p)
+		if err != nil {
+			jobEnd(p.JobID)
+			return nil, err
+		}
+		answer = out
+	}
 	go func() {
 		defer jobEnd(p.JobID)
+		if answer != nil && !pause(stop, clientRunDuration()) {
+			return
+		}
 		for done := 0; done < echoFiles; done += 4 {
 			if !pause(stop, stepDuration()) {
 				return
@@ -120,7 +133,7 @@ func startVerify(p params) (any, error) {
 		stMu.Unlock()
 		notify("job.done", map[string]any{"jobId": p.JobID, "verify": report})
 	}()
-	return nil, nil
+	return answer, nil
 }
 
 func startMove(p params) (any, error) {

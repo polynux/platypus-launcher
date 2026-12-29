@@ -64,6 +64,13 @@ func (e refreshEnv) readAgo(t *testing.T, ago time.Duration) {
 	}
 }
 
+func (e refreshEnv) autoUpdates(t *testing.T, on bool) {
+	t.Helper()
+	if err := e.a.settings.SetAutoUpdate(on); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // endWith picks how the next refresh ends (plugins/echo/refresh.go).
 func (e refreshEnv) endWith(t *testing.T, how string) {
 	t.Helper()
@@ -191,6 +198,7 @@ func TestRefreshWithNoLibrary(t *testing.T) {
 func TestRefreshOfAnOldLibrary(t *testing.T) {
 	t.Parallel()
 	e := newRefreshEnv(t, wineClientRefreshManifest, nil)
+	e.autoUpdates(t, false)
 	e.readAgo(t, refreshMaxAge-time.Hour)
 	if lib := e.list(t); len(lib.Games) == 0 {
 		t.Fatalf("library = %+v, want the kept games", lib.Warnings)
@@ -200,6 +208,26 @@ func TestRefreshOfAnOldLibrary(t *testing.T) {
 	if lib := e.list(t); len(lib.Games) == 0 {
 		t.Fatalf("library = %+v, want the kept games", lib.Warnings)
 	}
+	e.ran(t, 1)
+	e.list(t)
+	e.quiet(t, 1, "a library just read")
+}
+
+// With automatic updates on, a day is enough: updates show only once the client
+// read the library.
+func TestRefreshDailyForAutomaticUpdates(t *testing.T) {
+	t.Parallel()
+	e := newRefreshEnv(t, wineClientRefreshManifest, nil)
+	e.autoUpdates(t, false)
+	e.readAgo(t, 25*time.Hour)
+	e.list(t)
+	e.quiet(t, 0, "a day-old library without automatic updates")
+	e.autoUpdates(t, true)
+	e.readAgo(t, 23*time.Hour)
+	e.list(t)
+	e.quiet(t, 0, "a library read less than a day ago")
+	e.readAgo(t, 25*time.Hour)
+	e.list(t)
 	e.ran(t, 1)
 	e.list(t)
 	e.quiet(t, 1, "a library just read")

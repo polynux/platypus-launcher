@@ -143,6 +143,36 @@ func TestDiscardRefusesVerifyAndMove(t *testing.T) {
 	}
 }
 
+// heldBackend holds its first start.
+type heldBackend struct{ *fakeBackend }
+
+func (h heldBackend) Start(ctx context.Context, j types.Job) error {
+	if err := h.fakeBackend.Start(ctx, j); err != nil {
+		return err
+	}
+	if h.starts() == 1 {
+		return ErrHeld
+	}
+	return nil
+}
+
+// A start the backend holds goes back to the queue, without counting as an
+// attempt, and gets its turn at the next wake.
+func TestHeldStartIsRetried(t *testing.T) {
+	b := heldBackend{&fakeBackend{}}
+	q, _ := newQueue(t, b)
+	j, err := q.AddVerify("echo", "g", "tiny", "Tiny", filepath.Join(t.TempDir(), "Games", "echo"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarts(1, time.Second)
+	waitState(t, q, j.ID, StateQueued)
+	q.Wake()
+	if got := waitState(t, q, j.ID, StateRunning); got.Attempts != 1 || got.Error != "" {
+		t.Fatalf("job after a held start = %+v, want its first attempt running", got)
+	}
+}
+
 // coreBackend says whether a move runs in core (its goroutine), or in the
 // plugin.
 type coreBackend struct {

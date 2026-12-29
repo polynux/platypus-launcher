@@ -65,11 +65,21 @@ type fakeCore struct {
 	stuck  bool            // a stop doesn't end the run
 	frozen bool            // the page answers nothing at all
 	runs   map[string]bool // runs closed by a stop
+	// library answers QueryGetConnectGameStateInfo by itself, unless nil: the
+	// test then sends the answer (manual).
+	library map[string]any
+}
+
+// manual leaves the library's answer to the test.
+func (fc *fakeCore) manual() {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	fc.library = nil
 }
 
 func newFakeCore(t *testing.T) *fakeCore {
 	return &fakeCore{t: t, out: make(chan outNote, 256), taken: map[string]int{},
-		silent: map[string]bool{}, runs: map[string]bool{}}
+		silent: map[string]bool{}, runs: map[string]bool{}, library: map[string]any{"myGamesMap": map[string]any{}}}
 }
 
 func (fc *fakeCore) start(sess *plugtest.Session) {
@@ -140,6 +150,9 @@ func (fc *fakeCore) onNotify(method string, params json.RawMessage) {
 			}
 		}
 		fc.send("client.bridgeResult", map[string]any{"callId": req.CallID, "value": nil})
+		if n := len(fc.sends); req.Function == "__pbSend" && fc.library != nil && fc.sends[n-1].Name == "QueryGetConnectGameStateInfo" {
+			fc.event(req.Run, "QueryResultGetConnectGameStateInfo", fc.library)
+		}
 	case "client.bridgeSwap":
 		fc.swaps++
 		fc.send("client.bridgeResult", map[string]any{"callId": req.CallID})
@@ -787,12 +800,12 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		sess, fc := start(t)
 		fc.waitSend("MessageShutdown")
 		// Why is known before the run ends: the core reads it then.
-		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 			t.Errorf("status = %s %q, want idle with what never came", state, label)
 		}
 		fc.state("r1", "closed", "")
 		time.Sleep(200 * time.Millisecond)
-		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 			t.Errorf("status after the run = %s %q, want idle with what never came", state, label)
 		}
 		if _, stops := fc.counts(); stops != 0 {
@@ -827,7 +840,7 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		fc.mu.Unlock()
 		waitFor(t, "the core's stop", 5*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
 		time.Sleep(time.Second) // past the wait for the run to close
-		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 			t.Errorf("status = %s %q, want idle with what never came: no game runs", state, label)
 		}
 		waitFor(t, "the stuck run", 5*time.Second, func() bool {
@@ -991,7 +1004,7 @@ func TestStage1HiddenRunHoldsStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
-	const game, job, finishing = "Un jeu est en cours via Ubisoft Connect", "installe ou désinstalle un jeu", "termine encore sa session précédente"
+	const game, job, finishing = "Un jeu est en cours via Ubisoft Connect", "travaille sur un jeu", "termine encore sa session précédente"
 
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, nil)
 	fc.login("r1", "")
@@ -1026,7 +1039,10 @@ func TestStage1HiddenRunHoldsStarts(t *testing.T) {
 	fc.waitSend("MessageUninstallGame")
 	startsRefused(t, sess, job)
 	visibleRefused(t, sess, prefix, job)
-	// Canceled: the core still stops the run.
+	// Canceled: the plugin has the run stopped, which takes a moment.
+	fc.mu.Lock()
+	fc.stuck = true
+	fc.mu.Unlock()
 	call(t, sess, "job.cancel", map[string]any{"jobId": "hold-1"}, nil)
 	waitFor(t, "the canceled job to let go", 5*time.Second, func() bool {
 		err := sess.Call("game.launchSpec", map[string]any{"id": "635"}, nil)
@@ -1345,16 +1361,6 @@ func TestStage1Fallback(t *testing.T) {
 		legacyInstall(t, sess, "fb-3")
 		wantLog(t, fc, "no user.reg")
 	})
-	t.Run("update", func(t *testing.T) {
-		sess, _, prefix := stage1Start(t, nil)
-		plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
-		var raw json.RawMessage
-		call(t, sess, "game.update", map[string]any{"id": "635", "jobId": "fb-4"}, &raw)
-		if strings.Contains(string(raw), "isolation") || !strings.Contains(string(raw), "uplay://install/635") {
-			t.Fatalf("game.update = %s, want the visible uplay:// command", raw)
-		}
-		call(t, sess, "job.cancel", map[string]any{"jobId": "fb-4"}, nil)
-	})
 }
 
 // encryptCaches swaps the prefix's plaintext caches for the 2026 .vdat
@@ -1399,6 +1405,7 @@ func listGames(t *testing.T, sess *plugtest.Session) string {
 // from it while the client's own caches are encrypted.
 func TestStage1RefreshRunKeepsTheLibrary(t *testing.T) {
 	sess, fc, prefix := stage1Start(t, nil)
+	fc.manual()
 	encryptCaches(t, sess, prefix)
 	fc.login("r1", "")
 	fc.waitSend("QueryGetConnectGameStateInfo")
@@ -1492,6 +1499,7 @@ func TestStage1RefreshRunNeedsLogin(t *testing.T) {
 // and the launch picks the first executable the client lists.
 func TestStage1KeptLibraryFollowsTheClient(t *testing.T) {
 	sess, fc, prefix := stage1Start(t, nil)
+	fc.manual()
 	encryptCaches(t, sess, prefix)
 	fc.login("r1", "")
 	fc.waitSend("QueryGetConnectGameStateInfo")

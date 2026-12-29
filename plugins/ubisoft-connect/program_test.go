@@ -56,9 +56,12 @@ type programRun struct {
 
 // startPlay launches an entry of the game: "" is the default, "1" its settings
 // tool.
-func startPlay(t *testing.T, choice string, extra map[string]string) programRun {
+func startPlay(t *testing.T, choice string, extra map[string]string, setUp ...func(*fakeCore)) programRun {
 	t.Helper()
 	sess, fc, prefix := stage1Start(t, extra)
+	for _, f := range setUp {
+		f(fc)
+	}
 	plantInstalls(t, prefix, map[string]string{"635": `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Game`})
 	plantKept(t, sess, prefix, `{"id":"635","title":"Game","state":3,"exes":[{"index":0,"name":"Game"},{"index":1,"name":"Settings"}]}`)
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "choice": choice}, nil)
@@ -120,6 +123,47 @@ func (p programRun) quits() {
 	if _, stops := p.fc.counts(); stops != 0 {
 		p.t.Error("a client that quit was stopped")
 	}
+}
+
+// The game's programs are looked at right before the client is asked to quit: one
+// that shows while the run still waits for the client's library keeps it.
+func TestStage1ProgramShowsWhileTheRunSettles(t *testing.T) {
+	p := startPlay(t, "", map[string]string{"PLATYPUS_UBISOFT_T_GAME": "0.6", "PLATYPUS_UBISOFT_T_STEP": "8"}, (*fakeCore).manual)
+	waitFor(t, "the launch to give up on a session", 5*time.Second, func() bool {
+		return strings.Contains(strings.Join(p.fc.logs(), "\n"), "no MessagePlaySessionStarted; asking the client to quit")
+	})
+	p.program("Game.exe")
+	time.Sleep(200 * time.Millisecond)
+	p.fc.event("r1", "QueryResultGetConnectGameStateInfo", map[string]any{"myGamesMap": map[string]any{}})
+	p.waitStatus("running")
+	p.fc.never("MessageShutdown")
+}
+
+// A launch the client accepts and then leaves there (it asks something in a
+// window nobody sees) ends well before the wait for a session: launches took 16
+// to 47 s live. One whose dependencies install, or whose program showed and
+// went, still gets the long wait.
+func TestStage1LaunchThatNeverStarts(t *testing.T) {
+	short := map[string]string{"PLATYPUS_UBISOFT_T_START": "0.6", "PLATYPUS_UBISOFT_T_GAME": "30"}
+	p := startPlay(t, "", short)
+	p.fc.waitSend("MessageShutdown")
+	if state, label := launchStatus(t, p.sess); state != "idle" || !strings.Contains(label, "didn't start the game") || strings.Contains(label, "stalled") {
+		t.Errorf("status = %s %q, want why nothing started", state, label)
+	}
+	p.fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 635})
+	p.quits()
+	if _, label := launchStatus(t, p.sess); !strings.Contains(label, "didn't start the game") {
+		t.Errorf("the reason is gone: %q", label)
+	}
+
+	p = startPlay(t, "", short)
+	p.event("MessageInstallingDependency")
+	p.stays("launching", 1500*time.Millisecond)
+	p.event("MessagePlayLaunchingGame")
+	end := p.program("Game.exe")
+	p.waitStatus("running")
+	end()
+	p.stays("running", 1500*time.Millisecond)
 }
 
 // The tool runs while one of its programs does, past the wait for a session.
@@ -242,7 +286,7 @@ func TestStage1OtherProgramsAreNoGame(t *testing.T) {
 	startProgram(t, t.TempDir(), filepath.Join(p.games, "Game.exe"))
 	p.stays("launching", 3*time.Second) // the last scan can be 2 s old
 	p.fc.waitSend("MessageShutdown")
-	if state, label := launchStatus(t, p.sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+	if state, label := launchStatus(t, p.sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 		t.Errorf("status = %s %q, want idle with what never came", state, label)
 	}
 	p.fc.state("r1", "closed", "")

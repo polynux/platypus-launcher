@@ -20,7 +20,21 @@ if (!window.__platypusUbi) {
     QueryResultDownloadProgress: ['myGameId', 'myIsPaused', 'myProgress'],
     MessageInstallCompleted: ['myGameId'],
     MessageDownloadCompleted: ['myGameId'],
-    MessageGameStateUpdated: ['myGameId', 'myState', 'myInstallDir'],
+    MessageGameStateUpdated: ['myGameId', 'myState', 'myInstallDir', 'myIsDownloadNeeded'],
+    MessageGameDownloadAdded: ['myDownload'],
+    MessageGameDownloadActiveChanged: ['myId'],
+    MessageDownloadStateUpdated: ['myId', 'myState'],
+    QueryResultGetDownloadQueue: ['myIsPaused', 'myDownloads'],
+    MessageDownloadFailed: ['myId', 'myError'],
+    MessageDownloadSetupFailed: ['myGameId', 'myError'],
+    MessageNewerVersionPartiallyDownloaded: ['myGameId'],
+    QueryResultGetGameAutoPatchSettings: ['myProductId', 'myEnabled'],
+    MessageVerifyingGame: ['myGameId'],
+    MessageVerifyGameProgress: ['myGameId', 'myTotalProgress'],
+    MessageVerifyGameCompleted: ['myGameId', 'myCorruptedMandatoryFilesCount', 'myCorruptedOptionalFilesCount'],
+    MessageVerifyGameFailed: ['myGameId'],
+    MessageVerifyGameCancelled: ['myGameId'],
+    MessageGamePatchInfo: ['myGameId', 'myIsForced', 'myIsRequired'],
     MessageConfirmUninstallGame: ['myGameId', 'myUplayId'],
     MessageGameUninstalled: ['myGameId', 'myUplayId'],
     MessagePlayStart: ['myGameId'],
@@ -29,16 +43,21 @@ if (!window.__platypusUbi) {
     MessagePlayEnd: ['myGameId', 'myGameIsNotInPlayableState'],
     QueryResultGetConnectGameStateInfo: ['myGamesMap']
   };
-  // Fields holding a map of entries: only these fields of each entry
-  // leave the page (the library's public catalogue data and install
-  // state).
+  // Fields holding a map or a list of entries, or a single one: only these
+  // fields of each entry leave the page (the library's public catalogue data
+  // and install state, the downloads' state).
+  var download = ['myId', 'myGameId', 'myState', 'myIsActive'];
   var entries = {
-    myGamesMap: ['myName', 'myState', 'myInstallationFolder', 'myExecutableList']
+    myGamesMap: ['myName', 'myState', 'myInstallationFolder', 'myExecutableList', 'myHasPendingPatch', 'myIsDownloadNeeded', 'myIsAutoPatchEnabled'],
+    myDownloads: download,
+    myDownload: download
   };
   var pickEntries = function (key, v) {
     var f = entries[key];
-    if (!f || !v || typeof v !== 'object') return v;
-    var out = {};
+    if (!f) return v;
+    if (!v || typeof v !== 'object') return null;
+    if (key === 'myDownload') return pickEntries('myDownloads', [v])[0];
+    var out = Array.isArray(v) ? [] : {};
     for (var k in v) {
       if (!Object.prototype.hasOwnProperty.call(v, k) || !v[k] || typeof v[k] !== 'object') continue;
       var e = {};

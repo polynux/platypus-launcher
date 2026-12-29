@@ -23,6 +23,7 @@ import (
 type clientRunTarget struct {
 	source string
 	kind   string
+	ended  bool // its job is done or failed, and the command still runs
 }
 
 // clientRuns tracks the core-run client commands (protocol 1.23): one run
@@ -61,6 +62,109 @@ func (a *App) clientRunEnd(id string, run *coreRun) {
 	delete(a.clientRunSource, id)
 	a.clientRunMu.Unlock()
 	a.clientRuns.end(id, run)
+}
+
+// clientQuitWait is how long a canceled job's client gets to quit once its
+// plugin was told (protocol 1.29) before the core stops it. Ubisoft Connect
+// took about 8 s live, after the pause of its download.
+const clientQuitWait = 20 * time.Second
+
+func (a *App) quitWait() time.Duration {
+	if a.clientQuitWait != 0 {
+		return a.clientQuitWait
+	}
+	return clientQuitWait
+}
+
+// quitBegins notes a cancel's work (clientQuits), before its plugin is asked
+// anything. False means the app closes and waits for no more of it.
+func (a *App) quitBegins() bool {
+	a.clientRunMu.Lock()
+	defer a.clientRunMu.Unlock()
+	if a.quitsOver {
+		return false
+	}
+	a.clientQuits.Add(1)
+	return true
+}
+
+// waitClientQuits waits for the cancels under way; none begins after it.
+func (a *App) waitClientQuits() {
+	a.clientRunMu.Lock()
+	a.quitsOver = true
+	a.clientRunMu.Unlock()
+	a.clientQuits.Wait()
+}
+
+// jobEnded takes a job that reached its final state.
+func (a *App) jobEnded(j types.Job) {
+	a.autoEnded(j)
+	if j.State == jobs.StateCanceled {
+		return // its client command is being ended
+	}
+	a.clientRunMu.Lock()
+	t, up := a.clientRunSource[j.ID]
+	if up {
+		t.ended = true
+		a.clientRunSource[j.ID] = t
+	}
+	a.clientRunMu.Unlock()
+	if up {
+		a.jobs.Wake() // what waits behind it reads why again (finishingNotice)
+	}
+}
+
+// finishingNotice says what a job behind a client command of source waits for.
+// A command with no bridge whose job ended is a visible client left open: only
+// the user can quit it.
+func (a *App) finishingNotice(source string) *types.Notice {
+	a.clientRunMu.Lock()
+	leftOpen := false
+	for id, t := range a.clientRunSource {
+		leftOpen = leftOpen || t.source == source && t.ended && !a.bridges.has(id)
+	}
+	a.clientRunMu.Unlock()
+	name := a.clientName(source)
+	n := types.NewNotice("client.finishing", fmt.Sprintf("Waiting for %s to finish its last operation", name), map[string]string{"client": name})
+	if leftOpen {
+		n = types.NewNotice("client.quitFirst", fmt.Sprintf("%s is still open; quit it (from its tray icon too) to continue", name), map[string]string{"client": name})
+	}
+	return &n
+}
+
+// cancelClientRun cancels (or pauses) a job whose client command, run, the
+// core runs. A plugin on 1.29 hears of it first: it can pause the client's work
+// and quit it over the page bridge, and only a client still up after quitWait
+// is stopped. A command without a bridge is stopped at once: the plugin has
+// nothing to quit it with. That goes on behind the cancel, which other stores'
+// jobs wait for; the plugin's own wait until the run is over (jobWaits). An
+// older plugin's command is stopped before it hears of the cancel, and so is
+// any once the app closes.
+func (a *App) cancelClientRun(ctx context.Context, j types.Job, run *coreRun) error {
+	tell := func() error {
+		return a.plugins.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
+	}
+	if !a.plugins.Runtime(j.Source).Speaks(plugins.CancelFirstVersion) || !a.quitBegins() {
+		run.stop(ctx)
+		return tell()
+	}
+	err := tell()
+	go func() {
+		defer a.clientQuits.Done()
+		if err == nil && a.bridges.has(j.ID) {
+			running := a.running // closing the app cuts the wait short
+			if running == nil {
+				running = a.ctxOrBackground()
+			}
+			quitCtx, cancel := context.WithTimeout(running, a.quitWait())
+			run.wait(quitCtx)
+			cancel()
+		}
+		stopCtx, cancel := context.WithTimeout(context.Background(), clientStopWait)
+		defer cancel()
+		run.stop(stopCtx)
+	}()
+	return err
 }
 
 // clientRunHolding reports whether a core-run client command for source is
@@ -185,7 +289,7 @@ func (a *App) stopClientRuns(source string) {
 }
 
 // startClientRun runs the plugin's clientRun answer as part of its
-// install/update/uninstall job (protocol 1.23, issue #212). The answer was
+// install/update/uninstall/verify job (protocol 1.23, issue #212). The answer was
 // already validated and the job already sized: this only checks the holds,
 // wraps the command for the pinned client prefix, and runs it. The plugin
 // still owns the job and ends it with job.done / job.failed from its own
@@ -222,6 +326,7 @@ func (a *App) startClientRun(j types.Job, answer plugins.InstallAnswer, run *sto
 			defer cancel()
 			return a.runClientRun(runCtx, j, answer, run)
 		}()
+		a.jobs.Wake() // what waited for its end (jobWaits)
 		if stopped {
 			a.awaitPluginEnd(j)
 		}
@@ -293,6 +398,8 @@ func clientRunVerb(kind string) (en, fr string) {
 		return "updating", "mise à jour"
 	case jobs.KindUninstall:
 		return "uninstalling", "désinstallation"
+	case jobs.KindVerify:
+		return "checking files", "vérification"
 	default:
 		return "installing", "installation"
 	}
@@ -305,6 +412,8 @@ func clientRunNoun(kind string) (en, fr string) {
 		return "the update", "la mise à jour"
 	case jobs.KindUninstall:
 		return "the uninstall", "la désinstallation"
+	case jobs.KindVerify:
+		return "the file check", "la vérification"
 	case kindRefresh:
 		return "the refresh", "l'actualisation"
 	default:
@@ -399,8 +508,11 @@ func (a *App) runClientRun(ctx context.Context, j types.Job, answer plugins.Inst
 		return
 	}
 	phase := "installing"
-	if j.Kind == jobs.KindUninstall {
+	switch j.Kind {
+	case jobs.KindUninstall:
 		phase = "uninstalling"
+	case jobs.KindVerify:
+		phase = "checking"
 	}
 	a.jobs.Notify(j.Source, "job.progress", plugins.JobUpdate{JobID: j.ID, Phase: phase})
 	stopped, err = a.runClientCommand(ctx, j, run, wrapped)

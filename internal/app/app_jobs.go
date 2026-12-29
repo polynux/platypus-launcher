@@ -99,7 +99,7 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 	case jobs.KindVerify:
 		params := verifyParams(j)
 		b.a.attachDownloadLimit(j, params) // a repair downloads the damaged files
-		return b.a.plugins.Call(ctx, j.Source, "game.verify", params, nil)
+		return b.a.startInstallLike(ctx, j, params)
 	case jobs.KindMove:
 		if !b.a.plugins.Has(j.Source, "move") {
 			return b.a.startCoreMove(ctx, j) // runs on its own; reports through the queue
@@ -144,24 +144,33 @@ func (b jobBackend) Start(ctx context.Context, j types.Job) error {
 }
 
 // jobWaits keeps a queued job waiting: an automatic update while its game
-// runs (issue #209), and any job of a plugin while its client reads the
-// library (protocol 1.27). That refresh is never cut short for it: a client
+// runs (issue #209) or its store's client is up for another one, where it
+// would only fail, and any job of a plugin while its client reads the library
+// (protocol 1.27). That refresh is never cut short for it: a client
 // killed while it signs in can lose the session the user saved. The notice
-// tells the user about the refresh, from the moment it holds the client.
+// tells the user about the refresh, from the moment it holds the client. So
+// does any job of a plugin while a client command of an earlier one still runs,
+// after a cancel or a pause say, and until the plugin heard that it closed: the
+// same job resumed would take that run for its own, and the plugin refuses
+// another.
 func (a *App) jobWaits(j types.Job) (bool, *types.Notice) {
 	if a.clientRunKind(j.Source) == kindRefresh {
 		return true, a.readingNotice(j.Source)
 	}
-	return j.Auto && a.isRunning(j.GameID), nil
+	if a.clientRunHolding(j.Source) || a.bridges.open(j.Source, true) {
+		return true, a.finishingNotice(j.Source)
+	}
+	return j.Auto && (a.isRunning(j.GameID) || a.wineClientRunning(j.Source) || a.bridges.open(j.Source, false)), nil
 }
 
-// startInstallLike calls game.install/game.update/game.uninstall and either
-// leaves the job to the plugin (a {} answer) or runs the answered clientRun
-// command in the pinned client prefix as part of the same job (protocol
-// 1.23, issue #212). A repeated jobId starts no second copy.
+// startInstallLike calls game.install/game.update/game.uninstall/game.verify
+// and either leaves the job to the plugin (a {} answer) or runs the answered
+// clientRun command in the pinned client prefix as part of the same job
+// (protocol 1.23, issue #212; 1.29 for game.verify). A job whose last command
+// is still there is held: it never passes for this start's.
 func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[string]any) error {
 	if a.clientRuns.active(j.ID) {
-		return nil
+		return jobs.ErrHeld
 	}
 	var answer plugins.InstallAnswer
 	if err := a.plugins.Call(ctx, j.Source, "game."+j.Kind, params, &answer); err != nil {
@@ -170,8 +179,12 @@ func (a *App) startInstallLike(ctx context.Context, j types.Job, params map[stri
 	if answer.ClientRun == nil {
 		return nil // the plugin does the work; it ends the job itself
 	}
-	if !a.plugins.Runtime(j.Source).Speaks(plugins.ClientRunVersion) {
-		return fmt.Errorf("%s speaks an older protocol and can't answer clientRun (needs 1.23)", j.Source)
+	since := plugins.ClientRunVersion
+	if j.Kind == jobs.KindVerify {
+		since = plugins.ClientVerifyVersion
+	}
+	if !a.plugins.Runtime(j.Source).Speaks(since) {
+		return fmt.Errorf("%s speaks an older protocol and can't answer clientRun (needs %s)", j.Source, since)
 	}
 	if answer.Size < 0 {
 		return fmt.Errorf("%s: clientRun size %d must not be negative", j.Source, answer.Size)
@@ -260,10 +273,8 @@ func (b jobBackend) Cancel(ctx context.Context, j types.Job) error {
 		b.a.clientSetups.stop(ctx, j.ID)
 		return nil
 	}
-	if b.a.clientRuns.active(j.ID) {
-		// Core runs the client command itself: stop it and its wineserver,
-		// then forward the cancel so the plugin ends the job too.
-		b.a.clientRuns.stop(ctx, j.ID)
+	if run := b.a.clientRuns.of(j.ID); run != nil {
+		return b.a.cancelClientRun(ctx, j, run)
 	}
 	return b.a.plugins.Call(ctx, j.Source, "job.cancel", map[string]any{"jobId": j.ID}, nil)
 }
@@ -328,9 +339,10 @@ func (a *App) heldByJob(game types.Game) error {
 // the new one.
 func (a *App) jobFinished(j types.Job) {
 	a.recordJobActivity(j)
-	// A verify only reports: it changes no bytes and lists nothing new, so
+	// A check only reports: it changes no bytes and lists nothing new, so
 	// the library and disk caches stay (issue #145 records it, nothing more).
-	if j.Kind == jobs.KindVerify {
+	// A repair writes the game's files, and can leave no update to do.
+	if j.Kind == jobs.KindVerify && !j.Repair {
 		return
 	}
 	// A Workshop sync writes mod content beside the game, not the game or its
@@ -340,7 +352,7 @@ func (a *App) jobFinished(j types.Job) {
 		return
 	}
 	a.invalidateLibrary(j.Source)
-	a.invalidateDiskGame(j.GameID) // the job moved its game's bytes: installs, updates, uninstalls, moves, removals
+	a.invalidateDiskGame(j.GameID) // the job moved its game's bytes: installs, updates, uninstalls, moves, removals, repairs
 	if j.Kind != jobs.KindInstall && j.Kind != jobs.KindUninstall {
 		return
 	}

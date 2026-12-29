@@ -170,6 +170,31 @@ func stage1Start(prefix, what string) (bool, error) {
 	return true, nil
 }
 
+// hiddenStart is stage1Start for what only the hidden client does: what keeps
+// it from running is the user's answer, never the visible client. The caller
+// already made sure no hidden run is up (s1Refuse).
+func hiddenStart(prefix string) (bool, error) {
+	why := ""
+	switch {
+	case !negotiatedSince("1.26"):
+		why = tr("old_core")
+	case upcPath(prefix) == "" || winePrefixDir(prefix) == "":
+		return false, errorf(-32000, tr("status_not_set_up"))
+	default:
+		why = isolationBlocked()
+	}
+	if why == "" {
+		var busy error
+		if why, busy = prepareStage1(prefix); busy != nil {
+			return false, busy
+		}
+	}
+	if why != "" {
+		return false, errorf(-32000, fmt.Sprintf(tr("no_hidden_run"), why))
+	}
+	return true, nil
+}
+
 // dxvkDLLs are the d3d DLLs DXVK replaces.
 var dxvkDLLs = []string{"d3d9", "d3d10core", "d3d11", "dxgi"}
 

@@ -313,11 +313,11 @@ func TestIsolatedGameStoppedWithItsRun(t *testing.T) {
 
 // directRuns starts e's isolated client runs with no namespace, each as its
 // own process group (script instead of the client's command when set), and
-// hands them over.
+// hands them over. Like a real one, a run closes a moment after its exit.
 func directRuns(t *testing.T, e *fixturesEnv, script string) <-chan *exec.Cmd {
 	t.Helper()
 	runs := make(chan *exec.Cmd, 4)
-	e.a.isolatedStart = func(cmd *exec.Cmd, _ clientns.Options) (*clientns.Box, error) {
+	e.a.isolatedStart = func(cmd *exec.Cmd, o clientns.Options) (*clientns.Box, error) {
 		if script != "" {
 			cmd = exec.Command("sh", "-c", script)
 		}
@@ -326,6 +326,14 @@ func directRuns(t *testing.T, e *fixturesEnv, script string) <-chan *exec.Cmd {
 			return nil, err
 		}
 		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+		if o.OnClosed != nil {
+			go func() {
+				for syscall.Kill(cmd.Process.Pid, 0) == nil {
+					time.Sleep(10 * time.Millisecond)
+				}
+				o.OnClosed()
+			}()
+		}
 		runs <- cmd
 		return &clientns.Box{Cmd: cmd}, nil
 	}

@@ -50,6 +50,16 @@ func TestQuitFitsTheCoreStop(t *testing.T) {
 	}
 }
 
+// A canceled job's client quits by itself only if the pause, the library with
+// its settings (settle) and the quit fit the core's wait (clientQuitWait in
+// internal/app, copied here).
+func TestCancelFitsTheCoreWait(t *testing.T) {
+	const clientQuitWait, clientQuit, margin = 20, 8, 5
+	if took := 3*s1Defaults["REPLY"] + clientQuit; took > clientQuitWait-margin {
+		t.Errorf("a canceled job's client is gone after %v s, want %v at most", took, clientQuitWait-margin)
+	}
+}
+
 // The core takes any status but "running" for the game's end and never follows
 // it again: what the client says before the real end leaves "running" alone.
 func TestRunningIsNotTakenBack(t *testing.T) {
@@ -86,6 +96,27 @@ func TestRunningIsNotTakenBack(t *testing.T) {
 		}
 		if st, _ := s1LaunchStatus("635", 0); st.State != "running" {
 			t.Errorf("%s: status %q, want running", tc.name, st.State)
+		}
+	}
+}
+
+// The client's messages spell one folder in several ways. A drive the prefix
+// doesn't map tells nothing apart by itself: the paths do.
+func TestSameFolder(t *testing.T) {
+	prefix := t.TempDir()
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{`C:\Games\PoP`, `c:/games/pop/`, true},
+		{`C:\Games\PoP`, `C:\Games\AC3`, false},
+		{`Q:\Games\PoP`, `q:/games/pop/`, true},
+		{`Q:\Games\PoP`, `Q:\Games\AC3`, false},
+		{`Q:\Games\PoP`, `C:\Games\PoP`, false},
+		{`Q:\Games\PoP`, "", false},
+	} {
+		if got := sameFolder(prefix, tc.a, tc.b); got != tc.same {
+			t.Errorf("sameFolder(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.same)
 		}
 	}
 }
