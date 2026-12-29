@@ -65,7 +65,7 @@ import (
 
 const (
 	api           = 1
-	pluginVersion = "0.8.1"
+	pluginVersion = "0.8.2"
 )
 
 // protocols are the versions spoken: 1.20 (setup + launch), 1.23 (plus

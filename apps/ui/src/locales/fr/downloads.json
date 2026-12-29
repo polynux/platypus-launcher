@@ -88,6 +88,7 @@
   "restored": "{{title}} restauré",
   "moved": "{{title}} déplacé",
   "verified": "{{title}} vérifié",
+  "repaired": "{{title}} réparé",
   "removed": "{{title}} retiré",
   "setUp": "{{title}} configuré",
   "synced": "Objets du Workshop de {{title}} synchronisés",

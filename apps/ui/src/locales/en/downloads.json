@@ -88,6 +88,7 @@
   "restored": "Restored {{title}}",
   "moved": "Moved {{title}}",
   "verified": "Verified {{title}}",
+  "repaired": "Repaired {{title}}",
   "removed": "Removed {{title}}",
   "setUp": "Set up {{title}}",
   "synced": "Synced the Workshop items of {{title}}",

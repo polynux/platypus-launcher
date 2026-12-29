@@ -103,7 +103,7 @@ export function toActivityRow(
       case 'install': return t('activity:log.jobVerbInstalled');
       case 'update': return t('activity:log.jobVerbUpdated');
       case 'uninstall': return t('activity:log.jobVerbUninstalled');
-      case 'verify': return t('activity:log.jobVerbVerified');
+      case 'verify': return t(e.args?.repair ? 'activity:log.jobVerbRepaired' : 'activity:log.jobVerbVerified');
       case 'move': return t('activity:log.jobVerbMoved');
       case 'workshop': return t('activity:log.jobVerbSynced');
       default: return k;
@@ -768,7 +768,7 @@ export function AppContent() {
           // round-trip (FE-4); the refresh reconciles afterwards.
           setGames((prev) => optimisticGamesAfterJob(prev, j));
           if (j.auto) autoFailToasted.current.delete(j.game_id);
-          const done = t(`downloads:${JOB_DONE_KEY[j.kind] ?? 'installed'}`, { title: j.title });
+          const done = t(`downloads:${j.repair ? 'repaired' : JOB_DONE_KEY[j.kind] ?? 'installed'}`, { title: j.title });
           notify(done);
           // Finished installs, updates, uninstalls, verifies, moves and Workshop
           // syncs also arrive on the persisted feed (issue #145): only the rest

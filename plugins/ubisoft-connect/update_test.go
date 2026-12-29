@@ -770,6 +770,65 @@ func TestUpdateAsksForTheLicence(t *testing.T) {
 	fc.waitJobNote("job.done", "update-1")
 }
 
+// The log says the run waits for the user only when it does (#241): the core
+// answers at once for a licence accepted before.
+func TestLicenceLog(t *testing.T) {
+	const waiting, accepted = "waiting for the user to accept the licence", "licence accepted"
+	for _, tc := range []struct {
+		name, atOnce string
+		late         bool
+	}{
+		{"accepted before", "5", false},
+		{"accepted by the user", "0.1", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, fc, _ := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_ATONCE": tc.atOnce})
+			line := func(text string) int {
+				return slices.IndexFunc(fc.logs(), func(l string) bool { return strings.Contains(l, text) })
+			}
+			begin(t, sess, fc, "game.update", "r1", "update-1", nil)
+			fc.waitSend("MessageDownloadGame")
+			fc.event("r1", "MessageDownloadSetupLicensesAcceptanceRequired", map[string]any{"myGameId": 111,
+				"myLicenses": []any{map[string]any{"myIdentifier": "eula", "myVersion": "4", "myLocales": []any{map[string]any{"myLanguage": "fr-FR", "myText": "Conditions."}}}}})
+			fc.waitJobNote("job.terms", "update-1")
+			if tc.late {
+				waitFor(t, "the waiting line", 5*time.Second, func() bool { return line(waiting) >= 0 })
+				if line(accepted) >= 0 {
+					t.Error("the log says accepted before the user agreed")
+				}
+			}
+			fc.send("job.termsAccepted", map[string]any{"jobId": "update-1"})
+			fc.waitSend("MessageDownloadSetupLicensesAccepted")
+			waitFor(t, "the accepted line", 5*time.Second, func() bool { return line(accepted) >= 0 })
+			if w := line(waiting); (w >= 0) != tc.late || w > line(accepted) {
+				t.Errorf("waiting line at %d, accepted at %d, want a wait first: %v", w, line(accepted), tc.late)
+			}
+		})
+	}
+}
+
+// A licence nobody answers fails the job at TERMS, after the waiting line,
+// whatever the first wait took of it, and is never accepted.
+func TestLicenceNeverAnswered(t *testing.T) {
+	sess, fc, _ := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_TERMS": "1", "PLATYPUS_UBISOFT_T_ATONCE": "0.1"})
+	begin(t, sess, fc, "game.update", "r1", "update-1", nil)
+	fc.waitSend("MessageDownloadGame")
+	fc.event("r1", "MessageDownloadSetupLicensesAcceptanceRequired", map[string]any{"myGameId": 111,
+		"myLicenses": []any{map[string]any{"myIdentifier": "eula", "myVersion": "4", "myLocales": []any{map[string]any{"myLanguage": "fr-FR", "myText": "Conditions."}}}}})
+	fc.waitJobNote("job.terms", "update-1")
+	time.Sleep(400 * time.Millisecond) // past ATONCE, before TERMS
+	if n := fc.sendCount("MessageShutdown"); n != 0 || len(fc.jobNotes("job.failed", "update-1")) != 0 {
+		t.Fatalf("the run gave up on the licence before TERMS (%d shutdowns)", n)
+	}
+	if msg := fc.jobError("update-1"); !strings.Contains(msg, "La licence n'a pas été acceptée à temps") {
+		t.Errorf("job error = %q, want the licence timeout", msg)
+	}
+	if !fc.logged("waiting for the user to accept the licence") || fc.logged("licence accepted") {
+		t.Errorf("log = %q, want the waiting line and no acceptance", fc.logs())
+	}
+	fc.never("MessageDownloadSetupLicensesAccepted")
+}
+
 // A pause is a cancel: the download is paused, never canceled, and the client
 // quits by itself. The same job again picks the download up.
 func TestUpdatePausedThenResumed(t *testing.T) {

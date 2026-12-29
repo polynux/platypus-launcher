@@ -48,6 +48,7 @@
   "jobFailed": "{{kind}} of {{title}} failed",
   "removed": "Removed {{title}} from library",
   "jobVerbVerified": "verified",
+  "jobVerbRepaired": "repaired",
   "jobVerbMoved": "moved",
   "added": "Added {{title}}",
   "cloudConflict": "Cloud conflict for {{title}}",
