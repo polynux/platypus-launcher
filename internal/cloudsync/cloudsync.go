@@ -28,6 +28,8 @@ type Game struct {
 	// LaunchPick is a launch's own launch entry pick (types.Game): its prompt
 	// hands it back, so the answer goes on with that launch and no other.
 	LaunchPick *types.LaunchPick
+	// Join is the invite that launch joins, handed back the same way.
+	Join *types.LaunchJoin
 }
 
 // Backend reaches the plugin that owns a game.

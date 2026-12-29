@@ -99,6 +99,8 @@ export type DiskUsage = gen.DiskUsage;
  *  which one, start the store's default, or start the picked one. */
 export type LaunchChoice = gen.LaunchChoice;
 export type LaunchPick = { kind: 'ask' } | { kind: 'default' } | { kind: 'entry'; id: string };
+/** An invite's raw join fragment, on the launch that joins it. */
+export type LaunchJoin = gen.LaunchJoin;
 export type LaunchChoices = Omit<gen.LaunchChoices, 'pick'> & { pick: LaunchPick };
 
 export type GameCopy = gen.GameCopy;
@@ -286,6 +288,8 @@ export interface CloudEvent {
   title?: string;
   /** What the launch behind a prompt went by, for the launch that answers it. */
   launch_pick?: LaunchPick;
+  /** The invite the launch behind a prompt joins, for the launch that answers it. */
+  join?: LaunchJoin;
 }
 
 // The install-options capability (protocol 1.5, docs/plugins/protocol.md,

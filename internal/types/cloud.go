@@ -182,6 +182,9 @@ type CloudEvent struct {
 	// LaunchPick is what the launch behind a prompt went by (Game.LaunchPick),
 	// for the launch that answers it. Nil when that launch brought none.
 	LaunchPick *LaunchPick `json:"launch_pick,omitempty"`
+	// Join is the invite the launch behind a prompt joins, for the launch that
+	// answers it. Nil when that launch joins none.
+	Join *LaunchJoin `json:"join,omitempty"`
 }
 
 // Normalize makes a plugin's status safe to act on: a state this Platypus

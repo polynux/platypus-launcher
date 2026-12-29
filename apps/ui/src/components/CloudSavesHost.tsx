@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
-import type { Notice, ActivityEvent, CloudPrompt, CloudStatus, Game, LaunchPick } from '../types';
+import type { Notice, ActivityEvent, CloudPrompt, CloudStatus, Game, LaunchJoin, LaunchPick } from '../types';
 import { Button } from './ds/button';
 import { Modal, ModalFoot, ModalHead } from './Modal';
 import { CloudConflictDialog } from './CloudSavesConflict';
@@ -20,6 +20,8 @@ interface Pending {
   client?: string;
   /** What the stopped launch went by: the answer goes on with that launch. */
   launchPick?: LaunchPick;
+  /** The invite it joins: every answer that launches still joins. */
+  join?: LaunchJoin;
 }
 
 /** Listens for cloud events app-wide: toasts and Activity lines for finished
@@ -60,7 +62,7 @@ export function CloudSavesHost({
         if (n?.activity && !loggedByCore) logRef.current({ type: 'cloud', game: e.game_id, ...n.activity });
         // Keyed by id: a prompt is never dropped because the library lacks its game.
         if (e.kind === 'prompt' && e.prompt) {
-          setPending({ gameId: e.game_id, title, kind: e.prompt, message: cloudText(e), status: e.status, client: e.client, launchPick: e.launch_pick });
+          setPending({ gameId: e.game_id, title, kind: e.prompt, message: cloudText(e), status: e.status, client: e.client, launchPick: e.launch_pick, join: e.join });
         }
       }),
     [],
@@ -70,7 +72,7 @@ export function CloudSavesHost({
   const close = () => setPending(null);
   const listed = games.find((g) => g.id === pending.gameId);
   const game = listed && pending.launchPick ? { ...listed, launch_pick: pending.launchPick } : listed;
-  const { title } = pending;
+  const { title, join } = pending;
   // Every action needs the game itself. One that left the library gets a
   // dialog that only says what is pending.
   if (!game) {
@@ -99,14 +101,14 @@ export function CloudSavesHost({
         game={game}
         status={pending.status}
         onClose={close}
-        onLaunchAnyway={() => run(LauncherApi.launchGameAnyway(game, 'conflict'))}
+        onLaunchAnyway={() => run(LauncherApi.launchGameAnyway(game, 'conflict', join))}
         onResolved={(info) => {
           if (info.status?.state === 'conflict') {
             setPending({ ...pending, status: info.status });
             return;
           }
           notifyRef.current(t('cloud:host.settled'), 'ok');
-          run(LauncherApi.launchGame(game));
+          run(join ? LauncherApi.launchWithArgs(game, join.kind, join.connect ?? '', join.lobbyId ?? '') : LauncherApi.launchGame(game));
         }}
       />
     );
@@ -121,8 +123,8 @@ export function CloudSavesHost({
           <p className="p-5 text-[12.5px] leading-relaxed text-text-muted">{pending.message}</p>
           <ModalFoot>
             <Button variant="ghost" onClick={close}>{t('common:cancel')}</Button>
-            <Button variant="neutral" onClick={() => run(LauncherApi.launchGameAnyway(game, 'client-running'))}>{t('cloud:host.launchWithoutSync')}</Button>
-            <Button variant="primary" onClick={() => run(LauncherApi.launchGameViaClient(game))}>{pending.client ? t('cloud:panel.launchVia', { name }) : t('cloud:host.launchViaClient')}</Button>
+            <Button variant="neutral" onClick={() => run(LauncherApi.launchGameAnyway(game, 'client-running', join))}>{t('cloud:host.launchWithoutSync')}</Button>
+            <Button variant="primary" onClick={() => run(LauncherApi.launchGameViaClient(game, join))}>{pending.client ? t('cloud:panel.launchVia', { name }) : t('cloud:host.launchViaClient')}</Button>
           </ModalFoot>
         </div>
       </Modal>
@@ -139,7 +141,7 @@ export function CloudSavesHost({
         </div>
         <ModalFoot>
           <Button variant="ghost" onClick={close}>{t('common:cancel')}</Button>
-          <Button variant="primary" onClick={() => run(LauncherApi.launchGameAnyway(game, 'offline'))}>{t('cloud:host.launchAnyway')}</Button>
+          <Button variant="primary" onClick={() => run(LauncherApi.launchGameAnyway(game, 'offline', join))}>{t('cloud:host.launchAnyway')}</Button>
         </ModalFoot>
       </div>
     </Modal>
