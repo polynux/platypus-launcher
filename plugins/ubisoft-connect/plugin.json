@@ -1,7 +1,7 @@
 {
   "id": "ubisoft-connect",
   "name": "Ubisoft Connect",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "author": "Platypus",
   "description": "Ubisoft games through the official Ubisoft Connect client in a Platypus-managed prefix: the library comes from the client's local caches and install registry; installs, updates, file checks and launches run through the client, hidden and isolated when the system allows it. Nothing else to install.",
   "manifestVersion": 1,

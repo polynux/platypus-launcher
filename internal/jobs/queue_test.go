@@ -89,12 +89,25 @@ func waitStarted(t *testing.T, q *Queue, id string) types.Job {
 
 func newQueue(t *testing.T, b Backend) (*Queue, string) {
 	t.Helper()
+	q, path, run := openQueue(t, b)
+	run()
+	return q, path
+}
+
+// openQueue is newQueue whose Run starts when the test calls run, so jobs can
+// be added before the queue's first pass.
+func openQueue(t *testing.T, b Backend) (*Queue, string, func()) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "jobs.json")
 	q, err := Open(path, b, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	q.freeSpace = func(string) (uint64, error) { return 10 << 30, nil }
+	return q, path, func() { runQueue(t, q) }
+}
+
+func runQueue(t *testing.T, q *Queue) {
 	ctx, cancel := context.WithCancel(context.Background())
 	// Join Run on cleanup: cancel alone leaves a next/prepare (MkdirAll of
 	// the install dir) in flight, whose syscall can land after the test
@@ -111,7 +124,6 @@ func newQueue(t *testing.T, b Backend) (*Queue, string) {
 		defer close(done)
 		q.Run(ctx)
 	}()
-	return q, path
 }
 
 func waitState(t *testing.T, q *Queue, id, state string) types.Job {

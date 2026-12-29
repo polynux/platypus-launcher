@@ -161,8 +161,9 @@ func startClientCommand(p params, action string) (any, error) {
 			action = "repair"
 		}
 		s1AddJob(string(jobID), p["jobId"], app, action, prefix)
+		exe, args := stage1Command()
 		return clientRunAnswer{
-			ClientRun:          clientRun{Exe: upcExeWindows, Args: stage1Args, Isolation: stage1Isolation()},
+			ClientRun:          clientRun{Exe: exe, Args: args, Isolation: stage1Isolation()},
 			ClientOwnsLocation: true,
 		}, nil
 	}

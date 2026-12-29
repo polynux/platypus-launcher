@@ -359,6 +359,7 @@ func stage1Start(t *testing.T, extra map[string]string) (*plugtest.Session, *fak
 	fc.start(sess)
 	prefix := filepath.Join(t.TempDir(), "client")
 	setupPrefix(t, sess, prefix)
+	plantHelper(t, sess, "the helper")
 	plantClient(t, prefix, "drive_c", "upc.exe")
 	if err := os.WriteFile(filepath.Join(prefix, "user.reg"), []byte(stage1UserReg), 0o644); err != nil {
 		t.Fatal(err)
@@ -371,12 +372,18 @@ const upcExe = `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe`
 
 var stage1Args = []string{"-uplay_silent", "-upc_enable_dev_ui_tools"}
 
-// wantStage1Run checks a clientRun answer is the isolated upc.exe.
+// The hidden client starts through the helper that keeps its windows unmapped.
+const hideExe = `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\platypus-hide.exe`
+
+var hiddenArgs = append([]string{upcExe}, stage1Args...)
+
+// wantStage1Run checks a clientRun answer is the isolated upc.exe, started
+// through the helper.
 func wantStage1Run(t *testing.T, ans plugins.InstallAnswer) {
 	t.Helper()
 	run := ans.ClientRun
-	if run == nil || run.Exe != upcExe || !slices.Equal(run.Args, stage1Args) || !ans.ClientOwnsLocation {
-		t.Fatalf("answer = %+v, want the isolated upc.exe with %v", ans, stage1Args)
+	if run == nil || run.Exe != hideExe || !slices.Equal(run.Args, hiddenArgs) || !ans.ClientOwnsLocation {
+		t.Fatalf("answer = %+v, want the isolated %s with %v", ans, hideExe, hiddenArgs)
 	}
 	iso := run.Isolation
 	if iso == nil || iso.Network != "private" || iso.Wine != "plain" || iso.Bridge == nil || iso.Bridge.Port != 9222 ||
@@ -707,7 +714,7 @@ func TestStage1LaunchAndShutdown(t *testing.T) {
 		Find json.RawMessage `json:"find"`
 	}
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635", "preview": false}, &spec)
-	if spec.Exe != upcExe || !slices.Equal(spec.Args, stage1Args) || spec.Isolation == nil ||
+	if spec.Exe != hideExe || !slices.Equal(spec.Args, hiddenArgs) || spec.Isolation == nil ||
 		spec.Isolation.Network != "private" || spec.Isolation.Wine != "plain" || spec.Find != nil {
 		t.Fatalf("launch spec = %+v, want the isolated upc.exe on plain Wine, with no find", spec)
 	}
@@ -1204,8 +1211,8 @@ func TestStage1ClientStillRuns(t *testing.T) {
 		Exe string `json:"exe"`
 	}
 	call(t, sess, "game.launchSpec", map[string]any{"id": "635"}, &spec)
-	if spec.Exe != upcExe {
-		t.Fatalf("launch spec = %+v, want the isolated upc.exe", spec)
+	if spec.Exe != hideExe {
+		t.Fatalf("launch spec = %+v, want the isolated client", spec)
 	}
 }
 

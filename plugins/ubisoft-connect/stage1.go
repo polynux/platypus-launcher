@@ -263,6 +263,24 @@ func s1AddLaunch(app, prefix, choice string) {
 	s1.status[app] = launchState{status{"updating", tr("status_starting")}, time.Now()}
 }
 
+// s1Pending says whether a hidden start was answered in the last ten minutes
+// and its run hasn't come yet: the core may be starting the client.
+func s1Pending() bool {
+	s1.Lock()
+	defer s1.Unlock()
+	for _, l := range s1.launches {
+		if time.Since(l.at) < 10*time.Minute {
+			return true
+		}
+	}
+	for _, j := range s1.jobs {
+		if j.run == nil && !j.canceled && time.Since(j.at) < 10*time.Minute {
+			return true
+		}
+	}
+	return false
+}
+
 // s1ForgetLaunch drops app's stage-1 launch status: its newest launch
 // runs the visible client, whose status comes from the prefix.
 func s1ForgetLaunch(app string) {

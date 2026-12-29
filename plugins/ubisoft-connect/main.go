@@ -33,6 +33,8 @@
 //   - isolation.go, stage1.go, update.go, realign.go, regedit.go: stage 1 over
 //     protocol 1.26 (issue #217): the hidden, isolated, short-lived client driven over
 //     the core's page bridge, and the prefix preparation before it starts.
+//   - cmd/platypus-hide: the Windows helper every hidden run starts the client
+//     through, so that its windows don't show (issue #236).
 //   - pytext.go: the few Python string semantics the reader keeps (this
 //     plugin was a Python script until 0.4.0, and its answers stay identical).
 //
@@ -63,7 +65,7 @@ import (
 
 const (
 	api           = 1
-	pluginVersion = "0.8.0"
+	pluginVersion = "0.8.1"
 )
 
 // protocols are the versions spoken: 1.20 (setup + launch), 1.23 (plus

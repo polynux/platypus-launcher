@@ -150,17 +150,21 @@ func TestConformanceUbisoft(t *testing.T) {
 	}
 
 	// Over 1.26, with isolation available and the prefix ready (upc.exe,
-	// user.reg), install and launch ask for the hidden isolated upc.exe
-	// and validate with their bridge; the open stays the visible client.
+	// user.reg), install asks for the hidden isolated upc.exe, through the
+	// helper that hides its window, and the launch preview for upc.exe
+	// itself; both validate with their bridge. The open stays the visible
+	// client.
 	call(t, sess, "initialize", map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26"}}, &init)
 	if init.Protocol != "1.26" {
 		t.Fatalf("protocol = %q, want 1.26", init.Protocol)
 	}
+	plantHelper(t, sess, "the helper")
 	plantClient(t, prefix, "drive_c", "upc.exe")
 	if err := os.WriteFile(filepath.Join(prefix, "user.reg"), []byte(stage1UserReg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	wantUpc := filepath.Join(filepath.Dir(wantExe), "upc.exe")
+	wantHide := filepath.Join(filepath.Dir(wantExe), "platypus-hide.exe")
 	var rawInstall json.RawMessage
 	call(t, sess, "game.install", map[string]any{"id": "636", "jobId": "install-iso"}, &rawInstall)
 	noBareDevTools(t, "game.install", rawInstall)
@@ -172,8 +176,8 @@ func TestConformanceUbisoft(t *testing.T) {
 	if err != nil {
 		t.Fatalf("isolated clientRun refused by the core: %v", err)
 	}
-	if isoRun.Exe != wantUpc || isoRun.Isolation == nil || isoRun.Isolation.Bridge == nil {
-		t.Errorf("isolated clientRun = %+v, want %s with its bridge", isoRun, wantUpc)
+	if isoRun.Exe != wantHide || isoRun.Isolation == nil || isoRun.Isolation.Bridge == nil {
+		t.Errorf("isolated clientRun = %+v, want %s with its bridge", isoRun, wantHide)
 	}
 	call(t, sess, "job.cancel", map[string]any{"jobId": "install-iso"}, nil)
 	var rawLaunch json.RawMessage

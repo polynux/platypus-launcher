@@ -117,8 +117,8 @@ else
   chmod 755 "$tmp"
 fi
 mv -f "$tmp" "$dest/$exec_rel"
-# Go helpers shipped next to a non-Go exec (e.g. cmd/platypus-steam-dl in a
-# Python plugin) are built into the plugin's bin/ alongside it.
+# Go helpers shipped next to the exec (e.g. cmd/platypus-steam-dl in a Python
+# plugin) are built into the plugin's bin/ alongside it.
 if [ -d "$src/cmd" ]; then
   if ! command -v go >/dev/null 2>&1; then
     hint=$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1]));
@@ -130,9 +130,16 @@ print(next((r.get("hint","") for r in m.get("requires",[]) if r.get("bin")=="go"
   for cmd in "$src"/cmd/*/; do
     [ -f "$cmd/main.go" ] || [ -n "$(ls "$cmd"*.go 2>/dev/null)" ] || continue
     helper=$(basename "$cmd")
+    pkg=./plugins/$name/cmd/$helper
+    # One with a main_windows.go runs in a Wine prefix: a 32-bit Windows
+    # program without a console, whatever the plugin itself is built for.
+    if [ -f "$cmd/main_windows.go" ]; then helper=$helper.exe; fi
     htmp="$dest/bin/$helper.new"
     mkdir -p "$dest/bin"
-    (cd "$here/.." && go build -o "$htmp" "./plugins/$name/cmd/$helper")
+    case "$helper" in
+      *.exe) (cd "$here/.." && CGO_ENABLED=0 GOOS=windows GOARCH=386 go build -trimpath -ldflags '-s -w -H windowsgui' -o "$htmp" "$pkg") ;;
+      *) (cd "$here/.." && go build -o "$htmp" "$pkg") ;;
+    esac
     chmod 755 "$htmp"
     mv -f "$htmp" "$dest/bin/$helper"
   done
@@ -164,7 +171,7 @@ if [ -d "$dest/$exec_dir" ]; then
       "$exec_base"|*.new) continue ;;
     esac
     # Helpers built from cmd/ land in bin/ without a source file there.
-    if [ "$exec_dir" = bin ] && [ -d "$src/cmd/$base" ]; then
+    if [ "$exec_dir" = bin ] && [ -d "$src/cmd/${base%.exe}" ]; then
       continue
     fi
     if [ ! -e "$src/$exec_dir/$base" ]; then
