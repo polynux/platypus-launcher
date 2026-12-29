@@ -107,6 +107,7 @@ func fixturesAppWith(t *testing.T, env map[string]string, manifest string, runne
 	done := make(chan struct{})
 	go func() { defer close(done); a.jobs.Run(runCtx) }()
 	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() { a.autoChecks.Wait() }) // a background update check can still queue a job
 	a.sessions = session.NewTracker(func(e types.SessionEvent) {
 		events <- e
 		a.playSession(e)
