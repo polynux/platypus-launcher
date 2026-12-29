@@ -43,6 +43,14 @@ func (p LaunchPick) Validate() error {
 		LaunchPickAsk, LaunchPickDefault, LaunchPickEntry, MaxLaunchChoiceID, p.Kind, len(p.ID))
 }
 
+// LaunchJoin is a game invite's raw join fragment (protocol 1.24): Kind
+// "connect" (a +connect/+invite command line) or "lobby" (a Steam lobby id).
+type LaunchJoin struct {
+	Kind    string `json:"kind"`
+	Connect string `json:"connect,omitempty"`
+	LobbyID string `json:"lobbyId,omitempty"`
+}
+
 // LaunchChoices are the launch entries the user can pick from. A game with
 // zero or one entry has none: nothing to ask.
 type LaunchChoices struct {

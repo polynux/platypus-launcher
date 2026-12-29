@@ -88,7 +88,7 @@ func TestLaunchWaitsForAHeldMoveOrCheck(t *testing.T) {
 	if _, err := e.a.LaunchGame(game); err == nil || !strings.Contains(err.Error(), "being checked") {
 		t.Fatalf("launch during a check: %v", err)
 	}
-	if _, err := e.a.LaunchGameViaClient(game); err == nil || !strings.Contains(err.Error(), "being checked") {
+	if _, err := e.a.LaunchGameViaClient(game, nil); err == nil || !strings.Contains(err.Error(), "being checked") {
 		t.Fatalf("launch through the client during a check: %v", err)
 	}
 }

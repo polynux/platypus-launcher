@@ -138,7 +138,7 @@ func (a *App) cloudGame(game types.Game) (cloudsync.Game, bool) {
 	if game.Features != nil && !slices.Contains(game.Features, "cloud-saves") {
 		return cloudsync.Game{}, false
 	}
-	return cloudsync.Game{ID: game.ID, PluginID: game.Source, StoreID: game.StoreAppID, Title: game.OriginalTitle(), LaunchPick: game.LaunchPick}, true
+	return cloudsync.Game{ID: game.ID, PluginID: game.Source, StoreID: game.StoreAppID, Title: game.OriginalTitle(), LaunchPick: game.LaunchPick, Join: game.Join}, true
 }
 
 // cloudContext is the context for a game with the prefix its runner plugin
@@ -335,17 +335,25 @@ func (a *App) CancelCloudSync(gameID string) bool {
 // LaunchGameAnyway launches a game its cloud step stopped: "Launch anyway"
 // after a conflict the user will settle later, an unreachable store, or the
 // store client running. prompt is the prompt being answered; confirming an
-// unreachable store lets `auto` mode stop asking.
-func (a *App) LaunchGameAnyway(game types.Game, prompt string) (types.Notice, error) {
+// unreachable store lets `auto` mode stop asking. join is the prompt's: the
+// invite the stopped launch joins, nil for none.
+func (a *App) LaunchGameAnyway(game types.Game, prompt string, join *types.LaunchJoin) (types.Notice, error) {
 	if g, ok := a.cloudGame(game); ok && prompt == types.CloudPromptOffline {
 		a.cloud.Confirm(g.ID)
 	}
+	game.Join = join
 	return a.launchGame(game, true)
 }
 
 // LaunchGameViaClient starts the game through the store's own client, which
-// then syncs its saves itself ("Launch through Steam").
-func (a *App) LaunchGameViaClient(game types.Game) (types.Notice, error) {
+// then syncs its saves itself ("Launch through Steam"). join is as for
+// LaunchGameAnyway.
+func (a *App) LaunchGameViaClient(game types.Game, join *types.LaunchJoin) (types.Notice, error) {
+	game.Join = join
+	extra, err := joinArgs(game)
+	if err != nil {
+		return types.Notice{}, err
+	}
 	unlock := a.lockGame(game.ID)
 	defer unlock()
 	if a.isRunning(game.ID) {
@@ -369,7 +377,7 @@ func (a *App) LaunchGameViaClient(game types.Game) (types.Notice, error) {
 	if len(launch.Command) == 0 {
 		return types.Notice{}, apperr.New("game.noCommand", fmt.Sprintf("%s returned no command", game.Title), map[string]string{"title": game.Title})
 	}
-	cmd := exec.Command(launch.Command[0], launch.Command[1:]...)
+	cmd := exec.Command(launch.Command[0], append(slices.Clone(launch.Command[1:]), extra...)...)
 	cmd.Env = os.Environ()
 	return a.startClient(game, cmd, launch)
 }

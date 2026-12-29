@@ -3,12 +3,15 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"platypus/internal/apperr"
 	"platypus/internal/cloudsync"
 	"platypus/internal/jobs"
 	"platypus/internal/plugins"
@@ -294,13 +297,104 @@ func TestCloudPromptCarriesItsOwnLaunchPick(t *testing.T) {
 		}
 	}
 	var picks []*types.LaunchPick
+	var joins []*types.LaunchJoin
 	for _, e := range ev.list {
 		if e.Kind == types.CloudEvPrompt {
 			picks = append(picks, e.LaunchPick)
+			joins = append(joins, e.Join)
 		}
 	}
 	if len(picks) != 2 || picks[0] == nil || *picks[0] != *once.LaunchPick || picks[1] != nil {
 		t.Fatalf("the prompts carry %+v, want the one-off pick, then none", picks)
+	}
+	if joins[0] != nil || joins[1] == nil || *joins[1] != (types.LaunchJoin{Kind: "connect", Connect: "+connect 192.0.2.1"}) {
+		t.Fatalf("the prompts carry %+v, want no join, then the invite's", joins)
+	}
+}
+
+// An invite's Join that stops on a cloud prompt still joins, whatever the
+// answer: the prompt hands the join back and the answer launches with it.
+func TestAnswersToACloudPromptKeepTheJoin(t *testing.T) {
+	// No t.Parallel: a fake sleep on PATH is the store's client, and writes its arguments.
+	bin := t.TempDir()
+	clientArgs := filepath.Join(bin, "args")
+	mustWrite(t, filepath.Join(bin, "sleep"), []byte("#!/bin/sh\nprintf '%s ' \"$@\" > '"+clientArgs+"'\n/bin/sleep 1\n"), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	type answer func(a *App, g types.Game, join *types.LaunchJoin) (types.Notice, error)
+	anyway := func(prompt string) answer {
+		return func(a *App, g types.Game, join *types.LaunchJoin) (types.Notice, error) {
+			return a.LaunchGameAnyway(g, prompt, join)
+		}
+	}
+	keep := func(side string) answer {
+		return func(a *App, g types.Game, join *types.LaunchJoin) (types.Notice, error) {
+			if _, err := a.ResolveCloudSaves(g, map[string]string{"Profile/save.dat": side}); err != nil {
+				return types.Notice{}, err
+			}
+			return a.LaunchWithArgs(g, join.Kind, join.Connect, join.LobbyID)
+		}
+	}
+	viaClient := func(a *App, g types.Game, join *types.LaunchJoin) (types.Notice, error) {
+		return a.LaunchGameViaClient(g, join)
+	}
+	conflict := map[string]string{"ECHO_CLOUD": "conflict"}
+	offline := map[string]string{"ECHO_CLOUD": "offline"}
+	client := map[string]string{"ECHO_CLOUD": "pending", "ECHO_CLOUD_CLIENT": "1"}
+	for name, tc := range map[string]struct {
+		env    map[string]string
+		prompt string
+		answer answer
+		client bool
+	}{
+		"conflict, keep this device":   {conflict, types.CloudPromptConflict, keep("local"), false},
+		"conflict, keep the cloud":     {conflict, types.CloudPromptConflict, keep("remote"), false},
+		"conflict, launch anyway":      {conflict, types.CloudPromptConflict, anyway(types.CloudPromptConflict), false},
+		"offline, launch anyway":       {offline, types.CloudPromptOffline, anyway(types.CloudPromptOffline), false},
+		"client running, without sync": {client, types.CloudPromptClient, anyway(types.CloudPromptClient), false},
+		"client running, through it":   {client, types.CloudPromptClient, viaClient, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, ev := cloudApp(t, nil, tc.env)
+			var err error
+			if a.jobs, err = jobs.Open(filepath.Join(t.TempDir(), "jobs.json"), jobBackend{a}, nil); err != nil {
+				t.Fatal(err)
+			}
+			g := echoGame(t, a)
+			args := filepath.Join(t.TempDir(), "args")
+			mustWrite(t, filepath.Join(g.InstallDir, "game.sh"), []byte("#!/bin/sh\nprintf '%s ' \"$@\" > '"+args+"'\n"), 0o755)
+			if tc.client {
+				args = clientArgs
+			}
+			if err := a.plugins.AllowFolder("echo", g.InstallDir); err != nil {
+				t.Fatal(err)
+			}
+			if note, err := a.LaunchWithArgs(g, "connect", "+connect 192.0.2.1:27015", ""); err != nil || note.Code != "launch.cloudChoice" {
+				t.Fatalf("%+v, %v, want the launch to wait for the user", note, err)
+			}
+			e := ev.find(types.CloudEvPrompt)
+			if e == nil || e.Prompt != tc.prompt || e.Join == nil {
+				t.Fatalf("prompt %+v, want %q with the join", e, tc.prompt)
+			}
+			// An unanswered (or canceled) prompt starts nothing.
+			if _, err := os.Stat(args); err == nil || a.isRunning(g.ID) {
+				t.Fatal("the game started before the answer")
+			}
+			// Nobody can swap the join for other arguments on the way back.
+			if _, err := a.LaunchGameAnyway(g, tc.prompt, &types.LaunchJoin{Kind: "connect", Connect: "+exec x"}); apperr.CodeOf(err) != "game.badJoinArg" {
+				t.Fatalf("a bad join: %v, want game.badJoinArg", err)
+			}
+			if _, err := tc.answer(a, g, e.Join); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(20 * time.Second)
+			for a.isRunning(g.ID) && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if got, err := os.ReadFile(args); err != nil || !strings.HasSuffix(string(got), "+connect 192.0.2.1:27015 ") {
+				t.Fatalf("launched with %q, %v, want the join at the end", got, err)
+			}
+		})
 	}
 }
 

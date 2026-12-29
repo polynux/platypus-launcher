@@ -618,6 +618,12 @@ export namespace types {
     pick: types.LaunchPick;
   }
 
+  export interface LaunchJoin {
+    kind: string;
+    connect?: string;
+    lobbyId?: string;
+  }
+
   export interface LaunchPick {
     kind: string;
     id?: string;

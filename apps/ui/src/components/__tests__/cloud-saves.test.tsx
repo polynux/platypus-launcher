@@ -72,6 +72,7 @@ beforeEach(() => {
     launchGameViaClient: ok({ message: 'Asked Steam' }),
     getLaunchChoices: ok({ choices: [], pick: { kind: 'ask' } }),
     launchGame: ok({ message: 'Started' }),
+    launchWithArgs: ok({ message: 'Started' }),
     getCloudSettings: ok({ plugins: {}, games: {} }),
     setCloudPluginMode: ok(undefined),
     setCloudGameMode: ok(undefined),
@@ -440,7 +441,7 @@ describe('CloudSavesHost', () => {
     setup([g]);
     emit({ kind: 'prompt', prompt: 'conflict', status: conflictStatus() });
     fireEvent.click(await screen.findByRole('button', { name: /launch without resolving/i }));
-    expect(h.api.launchGameAnyway).toHaveBeenCalledWith(g, 'conflict');
+    expect(h.api.launchGameAnyway).toHaveBeenCalledWith(g, 'conflict', undefined);
   });
 
   it('asks before launching with an unreachable store', async () => {
@@ -450,7 +451,7 @@ describe('CloudSavesHost', () => {
     const dialog = await screen.findByRole('dialog', { name: /cloud saves not synced/i });
     expect(dialog).toHaveTextContent('The store is not reachable');
     fireEvent.click(within(dialog).getByRole('button', { name: /launch anyway/i }));
-    expect(h.api.launchGameAnyway).toHaveBeenCalledWith(g, 'offline');
+    expect(h.api.launchGameAnyway).toHaveBeenCalledWith(g, 'offline', undefined);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
@@ -478,7 +479,7 @@ describe('CloudSavesHost', () => {
     const dialog = await screen.findByRole('dialog', { name: /store client running/i });
     expect(dialog).toHaveTextContent('Steam is running');
     fireEvent.click(within(dialog).getByRole('button', { name: /launch without cloud sync/i }));
-    expect(h.api.launchGameAnyway).toHaveBeenCalledWith(g, 'client-running');
+    expect(h.api.launchGameAnyway).toHaveBeenCalledWith(g, 'client-running', undefined);
   });
 
   it('launches through the client when asked', async () => {
@@ -486,7 +487,57 @@ describe('CloudSavesHost', () => {
     setup([g]);
     emit({ kind: 'prompt', prompt: 'client-running', message: 'Steam is running.', client: 'Steam' });
     fireEvent.click(await screen.findByRole('button', { name: /launch through steam/i }));
-    expect(h.api.launchGameViaClient).toHaveBeenCalledWith(g);
+    expect(h.api.launchGameViaClient).toHaveBeenCalledWith(g, undefined);
+  });
+
+  // The stopped launch was an invite's Join: every answer still joins (issue #231).
+  describe('for an invite\'s Join', () => {
+    const join = { kind: 'connect', connect: '+connect 192.0.2.1:27015' };
+    const launches = () => ['launchGame', 'launchWithArgs', 'launchGameAnyway', 'launchGameViaClient']
+      .flatMap((name) => h.api[name].mock.calls.map((args) => [name, ...args]));
+
+    it.each([/^keep cloud$/i, /^keep this device$/i])('joins once the conflict is settled with %s, also in two goes', async (side) => {
+      const g = game();
+      const left = conflictStatus();
+      left.conflicts = left.conflicts?.slice(1);
+      h.api.resolveCloudSaves = vi.fn()
+        .mockReturnValueOnce(Effect.succeed(info({ status: left })))
+        .mockReturnValueOnce(Effect.succeed(info({ status: status() })));
+      setup([g]);
+      emit({ kind: 'prompt', prompt: 'conflict', status: conflictStatus(), join });
+      const dialog = await screen.findByRole('dialog', { name: /cloud save conflict/i });
+      fireEvent.click(within(dialog).getAllByRole('radio', { name: side })[0]);
+      fireEvent.click(within(dialog).getByRole('button', { name: /apply 1 choice/i }));
+      await waitFor(() => expect(within(dialog).getAllByRole('radio', { name: side })).toHaveLength(1));
+      expect(launches()).toEqual([]);
+      fireEvent.click(within(dialog).getByRole('radio', { name: side }));
+      fireEvent.click(await within(dialog).findByRole('button', { name: /apply 1 choice/i }));
+      await waitFor(() => expect(launches()).toEqual([['launchWithArgs', g, 'connect', '+connect 192.0.2.1:27015', '']]));
+    });
+
+    it.each([
+      ['conflict', /launch without resolving/i, 'launchGameAnyway'],
+      ['offline', /launch anyway/i, 'launchGameAnyway'],
+      ['client-running', /launch without cloud sync/i, 'launchGameAnyway'],
+      ['client-running', /launch through steam/i, 'launchGameViaClient'],
+    ] as const)('joins from the %s prompt with %s', async (prompt, button, call) => {
+      const g = game();
+      setup([g]);
+      emit({ kind: 'prompt', prompt, client: 'Steam', status: conflictStatus(), join });
+      fireEvent.click(await screen.findByRole('button', { name: button }));
+      expect(launches()).toEqual([call === 'launchGameAnyway' ? [call, g, prompt, join] : [call, g, join]]);
+    });
+
+    it('launches nothing on cancel, and the next prompt has no join left', async () => {
+      const g = game();
+      setup([g]);
+      emit({ kind: 'prompt', prompt: 'offline', join });
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(launches()).toEqual([]);
+      emit({ kind: 'prompt', prompt: 'offline' });
+      fireEvent.click(await screen.findByRole('button', { name: /launch anyway/i }));
+      expect(launches()).toEqual([['launchGameAnyway', g, 'offline', undefined]]);
+    });
   });
 });
 

@@ -173,6 +173,9 @@ type Game struct {
 	// entries (protocol 1.28): Play sets it on the game it launches. Nil means
 	// the saved pick.
 	LaunchPick *LaunchPick `json:"launch_pick,omitempty"`
+	// Join is the invite this one launch joins. The core sets it from the
+	// launch call; it is another user's data, so no plugin is sent it.
+	Join *LaunchJoin `json:"-"`
 	// Pinned is the version the user holds the game at (the `versions`
 	// capability): its update prompt is off and updates install this.
 	Pinned *VersionPin `json:"pinned,omitempty"`

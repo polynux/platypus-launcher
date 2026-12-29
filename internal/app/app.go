@@ -1395,24 +1395,33 @@ func (a *App) LaunchGame(game types.Game) (types.Notice, error) {
 // Direct launches run the args as argv; store-client launches pass them
 // after the app id, which is what the client's own run URL does.
 func (a *App) LaunchWithArgs(game types.Game, kind, connect, lobbyID string) (types.Notice, error) {
-	args, ok := social.ParseJoinArgs(kind, connect, lobbyID)
+	game.Join = &types.LaunchJoin{Kind: kind, Connect: connect, LobbyID: lobbyID}
+	return a.launchGame(game, false)
+}
+
+// joinArgs is the argv a launch's join adds to its launch spec, nil for a
+// plain launch.
+func joinArgs(game types.Game) ([]string, error) {
+	if game.Join == nil {
+		return nil, nil
+	}
+	args, ok := social.ParseJoinArgs(game.Join.Kind, game.Join.Connect, game.Join.LobbyID)
 	if !ok {
-		return types.Notice{}, apperr.New("game.badJoinArg",
+		return nil, apperr.New("game.badJoinArg",
 			fmt.Sprintf("the invite for %s doesn't name a usable join", game.Title),
 			map[string]string{"title": game.Title})
 	}
-	return a.launchGameArgs(game, false, args)
+	return args, nil
 }
 
-// launchGame starts a game. anyway is the user's "launch anyway" for this one
-// launch: it skips the cloud step and nothing after it.
+// launchGame starts a game, with its join's arguments appended to its launch
+// spec. anyway is the user's "launch anyway" for this one launch: it skips the
+// cloud step and nothing after it.
 func (a *App) launchGame(game types.Game, anyway bool) (types.Notice, error) {
-	return a.launchGameArgs(game, anyway, nil)
-}
-
-// launchGameArgs starts a game with extra arguments appended to its launch
-// spec (nil for a plain launch).
-func (a *App) launchGameArgs(game types.Game, anyway bool, extra []string) (types.Notice, error) {
+	extra, err := joinArgs(game)
+	if err != nil {
+		return types.Notice{}, err
+	}
 	if _, ok := a.plugins.Plugin(game.Source); ok {
 		a.stats.noteSource(game.ID, game.Source)
 	}
