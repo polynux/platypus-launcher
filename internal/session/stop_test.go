@@ -682,9 +682,8 @@ func TestStopKeepsTheStartTimeout(t *testing.T) {
 	if err := tr.Stop("timeout", false); err != nil {
 		t.Fatal(err)
 	}
-	// The first look counts for a whole poll: the stop cut it short.
 	rec.waitState(t, "stopped", 30*time.Second)
-	if took := time.Since(began); took > 2*time.Second+tr.pollEvery+time.Second {
+	if took := time.Since(began); took > 2*time.Second+time.Second {
 		t.Errorf("the launch was given up %v after its start, want its 1s of time and the 1s the client was busy", took)
 	}
 }
