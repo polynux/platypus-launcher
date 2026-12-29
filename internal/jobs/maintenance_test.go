@@ -157,14 +157,17 @@ func (h heldBackend) Start(ctx context.Context, j types.Job) error {
 }
 
 // A start the backend holds goes back to the queue, without counting as an
-// attempt, and gets its turn at the next wake.
+// attempt, and gets its turn at the next wake. The job is in before the queue
+// runs: the add's wake and Run's first one are then a single pass, and none is
+// left pending to retry the held start before the test sees it queued.
 func TestHeldStartIsRetried(t *testing.T) {
 	b := heldBackend{&fakeBackend{}}
-	q, _ := newQueue(t, b)
+	q, _, run := openQueue(t, b)
 	j, err := q.AddVerify("echo", "g", "tiny", "Tiny", filepath.Join(t.TempDir(), "Games", "echo"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	run()
 	b.waitStarts(1, time.Second)
 	waitState(t, q, j.ID, StateQueued)
 	q.Wake()
