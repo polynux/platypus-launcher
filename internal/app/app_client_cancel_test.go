@@ -300,7 +300,7 @@ func TestShutdownWaitsForACancelUnderWay(t *testing.T) {
 	canceled, waited := make(chan error, 1), make(chan struct{})
 	go func() { canceled <- e.a.CancelJob(j.ID) }()
 	time.Sleep(200 * time.Millisecond) // job.cancel is on its way
-	go func() { e.a.clientQuits.Wait(); close(waited) }()
+	go func() { e.a.waitClientQuits(); close(waited) }() // as the shutdown does
 	select {
 	case <-waited:
 		t.Fatal("nothing waits for a cancel the plugin still has to answer")
