@@ -363,19 +363,20 @@ func TestStopClientGameLeavesTheClientAlone(t *testing.T) {
 }
 
 // A stop requested while the client is still starting the game is delivered as
-// soon as the game appears, on the stop's own schedule: forcing is offered half
-// the grace period after the stop, and the kill comes at its end. Before the
-// game appears, forcing is only offered where it can do something: to a launch
-// tied to a client run, which it ends.
+// soon as the game appears, which then gets its whole grace period: forcing is
+// offered half way through it, and the kill comes at its end. Before the game
+// appears, forcing is only offered where it can do something: to a launch tied
+// to a client run, which it ends. The game's appearance doesn't take it back.
 func TestStopWhileClientStillStarting(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		appears time.Duration
-		offers  []bool // can_force of each "stopping" event
+		offers  []bool        // can_force of each "stopping" event
+		offered time.Duration // when the first offer comes
 		opts    []StartOption
 	}{
-		{"a store client", 400 * time.Millisecond, []bool{false, false, true}, nil},
-		{"a client run", 1400 * time.Millisecond, []bool{false, true, true},
+		{"a store client", 400 * time.Millisecond, []bool{false, false, true}, 1400 * time.Millisecond, nil},
+		{"a client run", 1400 * time.Millisecond, []bool{false, true, true}, time.Second,
 			[]StartOption{WithClientRun(make(chan struct{}), func(bool) {}, func() {})}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,17 +418,76 @@ func TestStopWhileClientStillStarting(t *testing.T) {
 				if ev.CanForce != want {
 					t.Fatalf("stopping %d = %+v, want can_force %v", i, ev, want)
 				}
-				if took := time.Since(began); want && !offered && (took < tr.grace/2 || took >= tr.grace) {
-					t.Errorf("forcing was offered %v after the stop, want half the grace period (%v)", took, tr.grace)
+				if took := time.Since(began); want && !offered && (took < tc.offered || took >= tc.offered+time.Second) {
+					t.Errorf("forcing was offered %v after the stop, want %v", took, tc.offered)
 				}
 				offered = want
 			}
 			rec.waitState(t, "stopped", 10*time.Second)
-			if took := time.Since(began); took < tr.grace || took >= tr.grace+time.Second {
-				t.Errorf("the game was killed %v after the stop, want %v", took, tr.grace)
+			if took, want := time.Since(began), tc.appears+tr.grace; took < want || took >= want+time.Second {
+				t.Errorf("the game was killed %v after the stop, want %v", took, want)
 			}
 			waitDead(t, game.Process.Pid, 2*time.Second)
 		})
+	}
+}
+
+// A game that only appears once the grace period is over, its client having
+// updated say, is asked to close like any other, and has the time to save.
+func TestStopLetsALateGameSave(t *testing.T) {
+	rec := newRecorder()
+	tr := NewTracker(rec.emit)
+	tr.grace = time.Second
+	script, ready, saved := savingScript(t)
+	var gamePid atomic.Int32
+	find := func() int {
+		if pid := int(gamePid.Load()); alive(pid) {
+			return pid
+		}
+		return 0
+	}
+	if !tr.WatchClient("late", "Steam", find, time.Minute) {
+		t.Fatal("WatchClient refused")
+	}
+	if err := tr.Stop("late", false); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	game := exec.Command("/bin/sh", script)
+	game.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := game.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = game.Wait() }()
+	t.Cleanup(func() { _ = syscall.Kill(-game.Process.Pid, syscall.SIGKILL) })
+	readPid(t, ready)
+	gamePid.Store(int32(game.Process.Pid))
+	for ev := range rec.ch {
+		if ev.CanForce {
+			t.Errorf("%+v offers to force a game that was only just asked to close", ev)
+		}
+		if ev.State == "stopped" {
+			if ev.Message != stoppedByUserMsg {
+				t.Errorf("stopped = %+v, want stopped by the user", ev)
+			}
+			break
+		}
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Errorf("the game was killed before it saved: %v", err)
+	}
+}
+
+// The same for the game of a client run.
+func TestStopLetsALateClientGameSave(t *testing.T) {
+	r := startClientGameRun(t, "trap 'sleep 0.3; echo y > $SAVED; exit 0' TERM", 0)
+	r.quits, r.appears = true, 1500*time.Millisecond
+	stopping, asked, _ := stopClientGameRun(t, r, time.Second, 10*time.Second)
+	if len(asked) != 1 || len(stopping) != 2 || stopping[1].CanForce {
+		t.Errorf("stopping = %+v, asked %v to close; want the stop, the game's appearance, and one close", stopping, asked)
+	}
+	if _, err := os.Stat(r.saved); err != nil {
+		t.Errorf("the game was killed before it saved: %v", err)
 	}
 }
 
@@ -629,6 +689,76 @@ func TestStopKeepsTheStartTimeout(t *testing.T) {
 	}
 }
 
+// A client that is busy during a stop keeps its launch for as long as it is,
+// however long each look takes.
+func TestStopWaitsForABusyClient(t *testing.T) {
+	rec := newRecorder()
+	tr := NewTracker(rec.emit)
+	tr.pollEvery = stopPoll
+	began := time.Now()
+	status := func(time.Time) (*types.ClientStatus, error) {
+		time.Sleep(stopPoll)
+		if time.Since(began) < 3*time.Second {
+			return &types.ClientStatus{State: "downloading"}, nil
+		}
+		return &types.ClientStatus{State: "launching"}, nil
+	}
+	if !tr.WatchClient("update", "Steam", func() int { return 0 }, time.Second, WithClientStatus(status)) {
+		t.Fatal("WatchClient refused")
+	}
+	if err := tr.Stop("update", false); err != nil {
+		t.Fatal(err)
+	}
+	rec.waitState(t, "stopped", 30*time.Second)
+	if took := time.Since(began); took < 3500*time.Millisecond || took > 6*time.Second {
+		t.Errorf("the launch was given up %v after its start, want its 1s of time and the 3s the client was busy", took)
+	}
+}
+
+// A stop that lands while a launch says it starts comes after it.
+func TestStopFollowsTheFirstStarting(t *testing.T) {
+	starting, stopping := make(chan struct{}), make(chan struct{})
+	events := make(chan string, 8)
+	tr := NewTracker(func(e types.SessionEvent) {
+		switch e.State {
+		case "starting":
+			close(starting)
+			select {
+			case <-stopping: // overtaken
+			case <-time.After(200 * time.Millisecond):
+			}
+		case "stopping":
+			defer close(stopping)
+		}
+		events <- e.State
+	})
+	go func() {
+		<-starting
+		_ = tr.Stop("first", false)
+	}()
+	if !tr.WatchClient("first", "Steam", func() int { return 0 }, 100*time.Millisecond) {
+		t.Fatal("WatchClient refused")
+	}
+	for _, want := range []string{"starting", "stopping", "stopped"} {
+		if got := <-events; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// Once a launch is no longer tracked, its last event is all that comes: an
+// offer due at the same moment is dropped.
+func TestNoOfferOnceTheLaunchIsCleared(t *testing.T) {
+	rec := newRecorder()
+	tr := NewTracker(rec.emit)
+	e := tr.tryClaim("over", nil)
+	tr.clearEntry("over", e)
+	tr.offerForce(e, 0, true, types.Notice{})
+	if len(rec.ch) != 0 {
+		t.Errorf("%+v came after the end", <-rec.ch)
+	}
+}
+
 // clientGameRun starts a stand-in for an isolated client run: a root process
 // (the namespace's), a client, and the game, started by the root like Wine's
 // orphans are by the namespace's init. The programs are copies of the shell
@@ -647,6 +777,7 @@ type clientGameRun struct {
 	forced             bool          // a forced stop follows the plain one
 	quits              bool          // the game's other program quits with it
 	closing            time.Duration // how long asking the game to close takes
+	appears            time.Duration // how long after the stop the game is seen; 0 is before it
 }
 
 // never is a client that doesn't report its game's end.
@@ -769,7 +900,15 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 	tr.SetLogDir(t.TempDir())
 	tr.grace, tr.clientEnd = grace, clientEnd
 	closes := make(chan []string, 4)
-	if !tr.WatchClient("cg", "Ubisoft Connect", r.find, time.Minute, WithClientGame(ClientGame{Dir: r.games, ClientDir: r.dir, Client: "Ubisoft Connect", Close: func(programs []string) {
+	var seen atomic.Bool
+	seen.Store(r.appears == 0)
+	find := func() int {
+		if !seen.Load() {
+			return 0
+		}
+		return r.find()
+	}
+	if !tr.WatchClient("cg", "Ubisoft Connect", find, time.Minute, WithClientGame(ClientGame{Dir: r.games, ClientDir: r.dir, Client: "Ubisoft Connect", Close: func(programs []string) {
 		closes <- programs
 		_ = syscall.Kill(r.game, syscall.SIGTERM)
 		if r.quits {
@@ -779,8 +918,11 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 	}, Unfollowed: func() bool { return r.unfollowed != nil && r.unfollowed() }})) {
 		t.Fatal("WatchClient refused")
 	}
-	rec.waitState(t, "running", 5*time.Second)
+	if r.appears == 0 {
+		rec.waitState(t, "running", 5*time.Second)
+	}
 	time.Sleep(r.plays)
+	time.AfterFunc(r.appears, func() { seen.Store(true) })
 	began = time.Now()
 	if err := tr.Stop("cg", false); err != nil {
 		t.Fatal(err)

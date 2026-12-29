@@ -163,8 +163,7 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 	}
 	first := !e.stopping
 	if first {
-		e.stopping, e.stopAt = true, time.Now()
-		e.state, e.message = "stopping", types.Notice{}
+		e.stopping, e.state, e.message = true, "stopping", types.Notice{}
 		close(e.stopAsked)
 	}
 	if force {
@@ -245,11 +244,14 @@ func (t *Tracker) deliverPending(e *entry) {
 
 // deliver sends SIGTERM and schedules the SIGKILL fallback, unless closing
 // the game alone is enough (stopClientGame). The offer to force the stop and
-// the SIGKILL count from the stop, however long the polite request takes.
+// the SIGKILL count from here, however long the polite request takes: a game
+// that appears long after the stop has its whole grace period too.
 func (t *Tracker) deliver(e *entry) {
 	t.mu.Lock()
-	pid, offerAt, killAt := e.pid, e.stopAt.Add(t.grace/2), e.stopAt.Add(t.grace)
+	pid := e.pid
 	t.mu.Unlock()
+	asked := time.Now()
+	offerAt, killAt := asked.Add(t.grace/2), asked.Add(t.grace)
 	go func() {
 		found := false
 		if e.clientGame != nil {
@@ -281,8 +283,9 @@ func (t *Tracker) deliver(e *entry) {
 // the run has to end instead. found is whether a process was the game's.
 func (t *Tracker) stopClientGame(e *entry) (ended, found bool) {
 	t.mu.Lock()
-	run, game, kill := e.pid, e.clientGame, e.stopAt.Add(t.grace)
+	run, game := e.pid, e.clientGame
 	t.mu.Unlock()
+	var kill time.Time // set once the game is asked to close
 	// No process may only mean that the game just ended: its client reports
 	// that seconds later, and may be syncing the saves already.
 	giveUp := time.Now().Add(noGameWait)
@@ -299,7 +302,8 @@ func (t *Tracker) stopClientGame(e *entry) (ended, found bool) {
 			if len(programs) > 0 {
 				go game.Close(programs) // it may take seconds
 			}
-			giveUp = time.Now().Add(max(time.Until(kill), 0) + t.clientEnd)
+			kill = time.Now().Add(t.grace)
+			giveUp = kill.Add(t.clientEnd)
 		case time.Now().After(kill.Add(-t.grace / 2)):
 			var note types.Notice
 			if !game.Unfollowed() {

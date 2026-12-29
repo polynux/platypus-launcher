@@ -94,8 +94,7 @@ type entry struct {
 	stopping bool // the user asked to stop it
 	forceReq bool // ... and asked for SIGKILL before a pid was known
 	canForce bool // ... and may force it now (see offerForce)
-	// stopAt is when the user asked to stop it, which closed stopAsked.
-	stopAt    time.Time
+	// stopAsked is closed once stopping is set.
 	stopAsked chan struct{}
 	// events orders a session's events with the state they tell, so that no
 	// "starting" or "running" follows "stopping", and nothing the last event:
@@ -205,8 +204,11 @@ func (t *Tracker) tryClaim(gameID string, cmd *exec.Cmd) *entry {
 // clearEntry removes gameID only if it still holds this launch's entry, so
 // one run's exit can't drop another run's tracking (CORE-3).
 func (t *Tracker) clearEntry(gameID string, e *entry) {
+	e.events.Lock()
+	defer e.events.Unlock()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	e.ended = true
 	if cur, ok := t.active[gameID]; ok && cur == e {
 		delete(t.active, gameID)
 	}
@@ -350,8 +352,12 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 	t.mu.Unlock()
 	about := map[string]string{"client": client}
 	waiting := types.NewNotice("session.clientWaiting", "Waiting for "+client+" to start the game", about)
-	t.setMessage(gameID, waiting)
-	t.emit(noticeEvent(gameID, "starting", 0, waiting))
+	e.events.Lock()
+	if !t.userStopped(e) {
+		t.setMessage(gameID, waiting)
+		t.emit(noticeEvent(gameID, "starting", 0, waiting))
+	}
+	e.events.Unlock()
 	go func() {
 		defer t.clearEntry(gameID, e)
 		deadline := time.Now().Add(startTimeout)
@@ -360,6 +366,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 		var started time.Time
 		worked := false
 		var idleSince time.Time
+		looked := time.Now()
 		// giveUp ends a launch whose game never appeared. A client run tied
 		// to it ends too (nothing else would stop it), and its last status
 		// says why better than message. A stop already ended the run.
@@ -390,13 +397,17 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 				return
 			default:
 			}
-			// A stop looks often. The deadlines below move with the wait.
 			wait, stopAsked := t.pollEvery, e.stopAsked
 			if t.userStopped(e) {
 				wait, stopAsked = min(wait, stopPoll), nil
 			}
 			if e.clientStatusFn != nil {
-				if status, err := e.clientStatusFn(asked); err == nil && status != nil {
+				status, err := e.clientStatusFn(asked)
+				// A busy client moves the deadlines by the time it was busy, however
+				// often it is looked at.
+				since := time.Since(looked)
+				looked = looked.Add(since)
+				if err == nil && status != nil {
 					e.events.Lock()
 					t.mu.Lock()
 					changed := clientStatusChanged(e.clientStatus, status)
@@ -415,7 +426,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 					case "updating", "shaders", "downloading", "validating":
 						worked = true
 						idleSince = time.Time{}
-						next := deadline.Add(wait)
+						next := deadline.Add(since)
 						if capDeadline.Before(next) {
 							next = capDeadline
 						}
@@ -426,7 +437,7 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 						// but never past the signin ceiling from launch.
 						worked = true
 						idleSince = time.Time{}
-						next := deadline.Add(wait)
+						next := deadline.Add(since)
 						if capDeadline.Before(next) {
 							next = capDeadline
 						}
