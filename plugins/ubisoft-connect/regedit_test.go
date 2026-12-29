@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -334,10 +335,29 @@ func TestApplyRegSettings(t *testing.T) {
 	}
 }
 
+// holdWineLock holds the lock file as a running wineserver does, until the
+// test ends. The holder is this test binary run as a child: POSIX locks of the
+// same process never conflict with its own F_GETLK.
+func holdWineLock(t *testing.T, lock string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldWineLock$")
+	cmd.Env = append(os.Environ(), "PLATYPUS_TEST_HOLD_LOCK="+lock)
+	stdin, _ := cmd.StdinPipe()
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		stdin.Close()
+		cmd.Wait()
+	})
+	if line, _ := bufio.NewReader(stdout).ReadString('\n'); !strings.HasPrefix(line, "locked") {
+		t.Fatalf("lock holder said %q", line)
+	}
+}
+
 // While a wineserver holds its lock for the prefix, nothing is written; a
-// stale server folder (no lock held) doesn't block. The lock holder is this
-// test binary run as a child: POSIX locks of the same process never
-// conflict with its own F_GETLK.
+// stale server folder (no lock held) doesn't block.
 func TestApplyRegSettingsWaitsForWineserver(t *testing.T) {
 	prefix, serverDir := testWinePrefix(t)
 	if err := os.MkdirAll(serverDir, 0o700); err != nil {
@@ -350,20 +370,7 @@ func TestApplyRegSettingsWaitsForWineserver(t *testing.T) {
 		t.Fatalf("stale folder = %v, %v, want not running", running, err)
 	}
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldWineLock$")
-	cmd.Env = append(os.Environ(), "PLATYPUS_TEST_HOLD_LOCK="+lock)
-	stdin, _ := cmd.StdinPipe()
-	stdout, _ := cmd.StdoutPipe()
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		stdin.Close()
-		cmd.Wait()
-	}()
-	if line, _ := bufio.NewReader(stdout).ReadString('\n'); !strings.HasPrefix(line, "locked") {
-		t.Fatalf("lock holder said %q", line)
-	}
+	holdWineLock(t, lock)
 	if running, err := wineserverRunning(prefix); err != nil || !running {
 		t.Fatalf("held lock = %v, %v, want running", running, err)
 	}
@@ -372,6 +379,39 @@ func TestApplyRegSettingsWaitsForWineserver(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(prefix, "user.reg")); string(data) != sampleUserReg {
 		t.Fatal("user.reg changed while a wineserver ran")
+	}
+}
+
+// Opening the visible client leaves the tray policy alone while a wineserver
+// runs for the prefix, which would write its own copy of the registry over the
+// edit.
+func TestTrayPolicyWaitsForWineserver(t *testing.T) {
+	prefix, serverDir := testWinePrefix(t)
+	path := filepath.Join(prefix, "user.reg")
+	left := sampleUserReg + "\n[" + regEscape(trayPolicy.key) + "] 1734000000\n\"" + trayPolicy.name + "\"=dword:00000001\n"
+	if err := os.WriteFile(path, []byte(left), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(serverDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(serverDir, "lock")
+	os.WriteFile(lock, nil, 0o600)
+	holdWineLock(t, lock)
+	if _, err := openSpec(params{"prefix": []byte(strconv.Quote(prefix))}); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != left {
+		t.Fatalf("user.reg changed while a wineserver ran:\n%s", data)
+	}
+}
+
+// The helper the plugin looks for is the one plugins/install.sh builds: named
+// after its cmd/ folder, for Windows because of its main_windows.go.
+func TestHideExeNameIsTheBuiltHelper(t *testing.T) {
+	folder, ok := strings.CutSuffix(hideExeName, ".exe")
+	if _, err := os.Stat(filepath.Join("cmd", folder, "main_windows.go")); !ok || err != nil {
+		t.Fatalf("install.sh builds no %s: %v", hideExeName, err)
 	}
 }
 

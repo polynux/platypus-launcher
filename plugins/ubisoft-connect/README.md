@@ -210,7 +210,8 @@ it isn't there or differs; it has to be in that folder, which the core takes for
 the client's when "Arrêter" tells the game from its client. The helper hides the
 tray with a policy value it removes a moment later (`NoTrayItemsDisplay`); one
 that crashed in between would leave it, so the plugin drops that value here and
-before each start of the visible client.
+before each start of the visible client (never while a hidden start waits for
+its run, nor while a wineserver runs).
 
 Stage 1 is off, and the plugin answers today's visible `uplay://` commands
 with no DevTools flag and logs one line saying why, when: the core speaks

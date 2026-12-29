@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -450,15 +451,24 @@ func (f *regFile) get(key, name string) string {
 	return ""
 }
 
+// regMu is held over each edit of user.reg, its wineserver check included:
+// requests run side by side, and one must not write back what it read before
+// another's edit.
+var regMu sync.Mutex
+
+var errWineserver = errors.New("a wineserver runs for the prefix")
+
 // applyRegSettings makes user.reg hold every setting, and none of the values
 // to drop. It refuses while a wineserver runs for the prefix, writes nothing
 // when the file is already right, and otherwise replaces the file atomically.
 // The file as it was before the first edit stays as user.reg.platypus-bak, for
 // the user: nothing restores it. It reports whether the file changed.
 func applyRegSettings(winePrefix string, settings []regSetting, drop ...regName) (bool, error) {
+	regMu.Lock()
+	defer regMu.Unlock()
 	if running, err := wineserverRunning(winePrefix); err != nil || running {
 		if err == nil {
-			err = errors.New("a wineserver runs for the prefix")
+			err = errWineserver
 		}
 		return false, err
 	}

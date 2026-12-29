@@ -154,7 +154,6 @@ func launchSpec(p params) (any, error) {
 	}
 	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect", Prefix: "client", StartTimeout: startTimeout}
 	if p.truthy("preview") {
-		clearTrayPolicy(prefix)
 		if stage1Why(prefix) == "" {
 			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args[:1], stage1Isolation()
 			return ans, nil
@@ -196,7 +195,9 @@ func openSpec(p params) (any, error) {
 	if err := s1Refuse(codeUnavailable, "client's opening"); err != nil {
 		return nil, err
 	}
-	clearTrayPolicy(prefix)
+	if !s1Pending() {
+		clearTrayPolicy(prefix)
+	}
 	return map[string]string{"exe": upcExeWindows}, nil
 }
 

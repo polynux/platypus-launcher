@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -53,10 +55,7 @@ func installHide(prefix string) error {
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, hide) {
 		return nil
 	}
-	if err := os.WriteFile(path+".new", hide, 0o755); err != nil {
-		return err
-	}
-	return os.Rename(path+".new", path)
+	return writeAtomic(path, hide, 0o755)
 }
 
 // trayPolicy hides every tray icon of the prefix. The helper sets it while
@@ -64,19 +63,21 @@ func installHide(prefix string) error {
 // between, it would hide the visible client's icon.
 var trayPolicy = regName{`Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`, "NoTrayItemsDisplay"}
 
+var trayWarned sync.Once
+
 // clearTrayPolicy removes that policy before the visible client starts. A
 // client that already runs keeps the prefix's registry to itself: nothing to
-// do then.
+// do then. A failure is logged once: the core asks for the client's opening
+// each time the plugin card reads its state.
 func clearTrayPolicy(prefix string) {
 	wine := winePrefixDir(prefix)
 	if wine == "" {
 		return
 	}
-	if running, err := wineserverRunning(wine); err != nil || running {
-		return
-	}
-	if _, err := applyRegSettings(wine, nil, trayPolicy); err != nil {
-		logf("warning", "can't check the prefix for a leftover tray policy, which would hide the client's tray icon: "+err.Error())
+	if _, err := applyRegSettings(wine, nil, trayPolicy); err != nil && !errors.Is(err, errWineserver) {
+		trayWarned.Do(func() {
+			logf("warning", "can't check the prefix for a leftover tray policy, which would hide the client's tray icon: "+err.Error())
+		})
 	}
 }
 
