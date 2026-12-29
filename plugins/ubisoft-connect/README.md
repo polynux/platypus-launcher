@@ -453,7 +453,7 @@ noted in #195.
   install/uninstall watch.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
-  `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `REPLY`, `TERMS`, `IDLE`,
+  `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `REPLY`, `TERMS`, `ATONCE`, `IDLE`,
   `POLL`, `DISK`, `GAME`, `START`, `PROGRAM`, `GONE`, `INSTALL`; defaults in
   `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
