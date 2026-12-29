@@ -456,6 +456,34 @@ func TestWineClientThatNeverStartsItsGame(t *testing.T) {
 	waitClientFree(t, e)
 }
 
+// A join's arguments are another user's data: the client command's line in
+// the session log leaves them out.
+func TestWineClientLogLeavesTheJoinOut(t *testing.T) {
+	e := wineClientEnv(t, nil)
+	logs := t.TempDir()
+	e.a.sessions.SetLogDir(logs)
+	g := wineGame()
+	g.Join = &types.LaunchJoin{Kind: "connect", Connect: "+connect 192.0.2.1:27015"}
+	join, err := joinArgs(g)
+	if err != nil || len(join) == 0 {
+		t.Fatalf("joinArgs = %v, %v", join, err)
+	}
+	cmd := exec.Command("sh", append([]string{"-c", "exit 0", "the-client"}, join...)...)
+	if _, err := e.a.startClient(g, cmd, &stores.ClientLaunch{
+		Client: "Echo", Find: func() int { return 0 }, StartTimeout: 50 * time.Millisecond, Wine: &stores.WineClientLaunch{},
+	}); err != nil {
+		t.Fatalf("startClient: %v", err)
+	}
+	waitClientFree(t, e)
+	data, err := os.ReadFile(filepath.Join(logs, g.ID+".log"))
+	if err != nil || !strings.Contains(string(data), "the-client") {
+		t.Fatalf("session log = %q, %v, want the client command", data, err)
+	}
+	if strings.Contains(string(data), "192.0.2.1") {
+		t.Errorf("session log has the join: %q", data)
+	}
+}
+
 func waitClientFree(t *testing.T, e *fixturesEnv) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); e.a.wineClientRunning("echo"); time.Sleep(10 * time.Millisecond) {

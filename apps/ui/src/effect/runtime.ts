@@ -38,6 +38,7 @@ import type {
   InstallChoices,
   Job,
   LaunchChoices,
+  LaunchJoin,
   LaunchPick,
   Notice,
   LauncherSettings,
@@ -345,8 +346,10 @@ export const LauncherApi = {
   resolveCloudSaves: (game: Game, choices: Record<string, 'local' | 'remote'>) =>
     call<CloudInfo>('ResolveCloudSaves', () => App.ResolveCloudSaves(backend(game), choices)),
   cancelCloudSync: (gameId: string) => call<boolean>('CancelCloudSync', () => App.CancelCloudSync(gameId)),
-  launchGameAnyway: (game: Game, prompt: CloudPrompt) => call<Notice>('LaunchGameAnyway', () => App.LaunchGameAnyway(backend(game), prompt)),
-  launchGameViaClient: (game: Game) => call<Notice>('LaunchGameViaClient', () => App.LaunchGameViaClient(backend(game))),
+  launchGameAnyway: (game: Game, prompt: CloudPrompt, join?: LaunchJoin) =>
+    call<Notice>('LaunchGameAnyway', () => App.LaunchGameAnyway(backend(game), prompt, join ?? null)),
+  launchGameViaClient: (game: Game, join?: LaunchJoin) =>
+    call<Notice>('LaunchGameViaClient', () => App.LaunchGameViaClient(backend(game), join ?? null)),
   getCloudSettings: () => call<CloudSettings>('GetCloudSettings', async () => {
     const s = await App.GetCloudSettings();
     return { plugins: s.plugins ?? {}, games: s.games ?? {} };
