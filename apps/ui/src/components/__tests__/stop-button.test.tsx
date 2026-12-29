@@ -87,8 +87,8 @@ describe('PlayButton', () => {
     expect(onForceStop).toHaveBeenCalledTimes(1);
   });
 
-  // The core offers to force a stop from the end of the polite one until the
-  // game is gone: the note and the button come and go with it (#229).
+  // The core offers to force a stop while the polite one takes its time, until
+  // the game is gone: the note and the button come and go with it (#229).
   it.each([
     ['en', 'Force stop', /Ubisoft Connect finishes in the background.*Forcing the stop now closes Ubisoft Connect too, before it can do that/],
     ['fr', 'Forcer l\'arrêt', /Ubisoft Connect termine en arrière-plan.*Forcer l’arrêt maintenant ferme aussi Ubisoft Connect, avant qu’il ait pu le faire/],

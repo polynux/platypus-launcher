@@ -15,7 +15,7 @@ import (
 
 const (
 	// How long a game gets to exit after SIGTERM before the whole process
-	// tree is killed.
+	// tree is killed. Half way through, the user may force it (offerForce).
 	defaultGrace = 6 * time.Second
 
 	// How long StopAll waits for killed games to be reaped.
@@ -187,9 +187,10 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 }
 
 // offerForce offers a forced stop to the user, with note, or withdraws it. A
-// plain stop offers it when the game is still there after the grace period, and
-// withdraws it once the game is gone, however long the session goes on. pid is
-// the one the caller stops: a game that appeared since is another stop's.
+// plain stop offers it when the game is still there half way through the grace
+// period, and withdraws it once the game is gone, however long the session goes
+// on. pid is the one the caller stops: a game that appeared since is another
+// stop's.
 func (t *Tracker) offerForce(e *entry, pid int, on bool, note types.Notice) {
 	e.offers.Lock()
 	defer e.offers.Unlock()
@@ -206,12 +207,12 @@ func (t *Tracker) offerForce(e *entry, pid int, on bool, note types.Notice) {
 }
 
 // offerForceUnstarted offers a forced stop of a launch whose game still hasn't
-// appeared after the grace period.
+// appeared half way through the grace period.
 func (t *Tracker) offerForceUnstarted(e *entry) {
 	select {
 	case <-e.done:
 		return
-	case <-time.After(t.grace):
+	case <-time.After(t.grace / 2):
 	}
 	t.offerForce(e, 0, true, types.Notice{})
 }
@@ -244,10 +245,15 @@ func (t *Tracker) deliver(e *entry, force bool) {
 		}
 		select {
 		case <-e.done:
-		case <-time.After(t.grace):
-			if e.clientGame == nil { // else stopClientGame closed the game already
-				t.offerForce(e, pid, true, types.Notice{})
-			}
+			return
+		case <-time.After(t.grace / 2):
+		}
+		if e.clientGame == nil { // else stopClientGame closed the game already
+			t.offerForce(e, pid, true, types.Notice{})
+		}
+		select {
+		case <-e.done:
+		case <-time.After(t.grace - t.grace/2):
 			t.kill(e, true)
 		}
 	}()
@@ -281,7 +287,7 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 			}
 			kill = time.Now().Add(t.grace)
 			giveUp = kill.Add(t.clientEnd)
-		case time.Now().After(kill):
+		case time.Now().After(kill.Add(-t.grace / 2)):
 			var note types.Notice
 			if !game.Unfollowed() {
 				note = types.NewNotice("session.clientFinishing",
@@ -289,6 +295,9 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 					map[string]string{"client": game.Client})
 			}
 			t.offerForce(e, run, true, note)
+			if time.Now().Before(kill) {
+				break
+			}
 			for _, pid := range pids {
 				if p, err := os.FindProcess(pid); err == nil {
 					_ = p.Kill()

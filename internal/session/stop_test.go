@@ -116,9 +116,9 @@ func TestStopEscalatesToSIGKILLAndKillsTheGroup(t *testing.T) {
 	rec := newRecorder()
 	tr := NewTracker(rec.emit)
 	tr.SetLogDir(t.TempDir())
-	tr.grace = 300 * time.Millisecond
+	tr.grace = time.Second
 	script, pidFile := stubbornScript(t)
-	// Forcing is offered once the grace period is over, not with the request.
+	// Forcing is offered half way through the grace period, not with the request.
 	offered := func(want bool) {
 		t.Helper()
 		if ev := rec.waitState(t, "stopping", 5*time.Second); ev.CanForce != want {
@@ -148,8 +148,11 @@ func TestStopEscalatesToSIGKILLAndKillsTheGroup(t *testing.T) {
 	}
 	offered(false)
 	offered(true)
+	if took := time.Since(started); took < tr.grace/2 || took >= tr.grace {
+		t.Errorf("forcing was offered %v after the stop, want half the grace period (%v)", took, tr.grace)
+	}
 	rec.waitState(t, "stopped", 5*time.Second)
-	if time.Since(started) < 250*time.Millisecond {
+	if time.Since(started) < tr.grace {
 		t.Fatalf("SIGKILL fired before the grace period (%v)", time.Since(started))
 	}
 	waitDead(t, pid, 2*time.Second)
@@ -302,7 +305,7 @@ func TestStopWhileClientStillStarting(t *testing.T) {
 	rec := newRecorder()
 	tr := NewTracker(rec.emit)
 	tr.SetLogDir(t.TempDir())
-	tr.grace = 300 * time.Millisecond
+	tr.grace = time.Second
 
 	var gamePid atomic.Int32
 	find := func() int {
@@ -315,6 +318,7 @@ func TestStopWhileClientStillStarting(t *testing.T) {
 		t.Fatal("WatchClient refused")
 	}
 	rec.waitState(t, "starting", 5*time.Second)
+	began := time.Now()
 	if err := tr.Stop("g7", false); err != nil {
 		t.Fatal(err)
 	}
@@ -327,11 +331,14 @@ func TestStopWhileClientStillStarting(t *testing.T) {
 	go func() { _ = game.Wait() }()
 	gamePid.Store(int32(game.Process.Pid))
 
-	// Nothing to stop for longer than the grace period, then a game that gets
-	// one of its own before forcing is offered again.
+	// Nothing to stop for half the grace period, then a game that gets one of
+	// its own before forcing is offered again.
 	for _, want := range []bool{false, true, false} {
 		if ev := rec.waitState(t, "stopping", 5*time.Second); ev.CanForce != want {
 			t.Fatalf("stopping = %+v, want can_force %v", ev, want)
+		}
+		if took := time.Since(began); want && (took < tr.grace/2 || took >= tr.grace) {
+			t.Errorf("forcing was offered %v after the stop, want half the grace period (%v)", took, tr.grace)
 		}
 	}
 	rec.waitState(t, "stopped", 10*time.Second)
@@ -399,7 +406,7 @@ func TestStopClientRunBeforeTheGame(t *testing.T) {
 		t.Fatal("the second plain stop ended the run again")
 	case <-time.After(200 * time.Millisecond):
 	}
-	// The run outlives the grace period: forcing is offered, to a window
+	// The run doesn't end when asked: forcing is offered, to a window
 	// opened since too.
 	for !rec.waitState(t, "stopping", 5*time.Second).CanForce {
 	}
@@ -519,7 +526,7 @@ type told struct {
 }
 
 // wantOffer checks that a stop first said nothing but that it is at it, then
-// offered to force it once the grace period was over, with the note on the
+// offered to force it half way through the grace period, with the note on the
 // client, and withdrew both.
 func wantOffer(t *testing.T, stopping []told, grace time.Duration) {
 	t.Helper()
@@ -531,8 +538,8 @@ func wantOffer(t *testing.T, stopping []told, grace time.Duration) {
 			t.Errorf("stopping %d = %+v, want the offer and its note: %v", i, ev, offered)
 		}
 	}
-	if offer := stopping[1]; offer.after < grace || offer.Params["client"] != "Ubisoft Connect" {
-		t.Errorf("offer = %+v, want it to name the client, %v after the stop", offer, grace)
+	if offer := stopping[1]; offer.after < grace/2 || offer.after >= grace || offer.Params["client"] != "Ubisoft Connect" {
+		t.Errorf("offer = %+v, want it to name the client, half the grace period (%v) after the stop", offer, grace)
 	}
 }
 
@@ -599,7 +606,7 @@ func stopClientGameRun(t *testing.T, r clientGameRun, grace, clientEnd time.Dura
 // own in another folder doesn't keep the game from being asked.
 func TestStopClosesTheGameNotItsClientRun(t *testing.T) {
 	// The client reports the end long after the grace period: the game closed
-	// within it, so nothing is left to force (#229).
+	// at once, so nothing is left to force (#229).
 	r := startClientGameRun(t, "trap 'echo y > $SAVED; exit 0' TERM", 2*time.Second)
 	r.quits = true
 	stopping, asked, _ := stopClientGameRun(t, r, time.Second, 10*time.Second)
@@ -642,13 +649,28 @@ func TestClientOrWine(t *testing.T) {
 	}
 }
 
+// A game that takes its time to save may be forced meanwhile, until it is
+// gone: it isn't killed, and its client reports the end later.
+func TestStopOffersToForceAGameSlowToClose(t *testing.T) {
+	r := startClientGameRun(t, "trap 'sleep 1.4; echo y > $SAVED; exit 0' TERM", time.Second)
+	r.quits = true
+	stopping, _, took := stopClientGameRun(t, r, 2*time.Second, 10*time.Second)
+	wantOffer(t, stopping, 2*time.Second)
+	if gone := stopping[2].after; gone >= 2*time.Second || took-gone < 500*time.Millisecond {
+		t.Errorf("the offer ended %v after the stop, the session after %v: want it to end with the game", gone, took)
+	}
+	if _, err := os.Stat(r.saved); err != nil {
+		t.Errorf("the game was killed before it saved: %v", err)
+	}
+}
+
 // A game that ignores the request is killed after the grace period, alone.
 // Forcing the stop is on offer until it is gone, not until its client says so.
 func TestStopKillsOnlyTheGameThatStays(t *testing.T) {
 	r := startClientGameRun(t, "trap '' TERM", 2*time.Second)
-	stopping, _, took := stopClientGameRun(t, r, 300*time.Millisecond, 10*time.Second)
-	wantOffer(t, stopping, 300*time.Millisecond)
-	if gone := stopping[2].after; took-gone < time.Second {
+	stopping, _, took := stopClientGameRun(t, r, time.Second, 10*time.Second)
+	wantOffer(t, stopping, time.Second)
+	if gone := stopping[2].after; gone < time.Second || took-gone < time.Second {
 		t.Errorf("the offer ended %v after the stop, the session after %v: want it to end with the game", gone, took)
 	}
 	waitDead(t, r.game, 2*time.Second)
@@ -683,12 +705,12 @@ func TestStopWaitsForTheEndOfAGameAlreadyGone(t *testing.T) {
 func TestStopEndsTheRunOfADeafClient(t *testing.T) {
 	r := startClientGameRun(t, "trap '' TERM", never)
 	// Longer than the tracker takes to see the run gone.
-	stopping, asked, took := stopClientGameRun(t, r, 300*time.Millisecond, 3*time.Second)
+	stopping, asked, took := stopClientGameRun(t, r, time.Second, 3*time.Second)
 	if len(asked) != 1 || !slices.Equal(asked[0], []string{"Game.exe"}) {
 		t.Errorf("asked %v to close; want Game.exe, once", asked)
 	}
-	wantOffer(t, stopping, 300*time.Millisecond)
-	if took < 3300*time.Millisecond {
+	wantOffer(t, stopping, time.Second)
+	if took < 4*time.Second {
 		t.Errorf("the run was ended %v after the stop, before the client had its time to report", took)
 	}
 	waitDead(t, r.client, 2*time.Second)

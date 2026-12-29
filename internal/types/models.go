@@ -745,8 +745,8 @@ type SessionEvent struct {
 	// empty for a plugin's or client's own words.
 	Code   string            `json:"code,omitempty"`
 	Params map[string]string `json:"params,omitempty"`
-	// CanForce, while "stopping", offers a forced stop: the polite one had its
-	// time and the game is still there. The game gone, it is withdrawn.
+	// CanForce, while "stopping", offers a forced stop: the polite one takes
+	// its time and the game is still there. The game gone, it is withdrawn.
 	CanForce bool `json:"can_force,omitempty"`
 }
 
