@@ -1,5 +1,5 @@
 // i18n: converted
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import type { Game, Job } from '../types';
@@ -34,7 +34,11 @@ export function VerifyDialog({ game, jobs, onClose }: VerifyDialogProps) {
   };
 
   // Start the check when the dialog opens; the user asked for it by clicking.
+  // Once: an effect React runs again (strict mode) asks for no second one.
+  const started = useRef('');
   useEffect(() => {
+    if (started.current === game.id) return;
+    started.current = game.id;
     start(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.id]);
@@ -63,7 +67,8 @@ export function VerifyDialog({ game, jobs, onClose }: VerifyDialogProps) {
   } else if (job.state === 'canceled') {
     body = <p className="text-text-muted">{t('gameOps:verify.canceled')}</p>;
   } else if (job.state === 'done' && report) {
-    if (job.repair) {
+    // A repair can end a download an earlier one left, with nothing to count.
+    if (job.repair && report.repaired + wrong > 0) {
       body = (
         <p className="text-text-body">
           {t('gameOps:verify.repaired', { count: report.repaired })}

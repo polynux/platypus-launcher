@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { Game, Job, MoveCheck, SessionEvent, StorePlugin } from '../../types';
 
 const api = vi.hoisted(() => ({
@@ -436,7 +437,47 @@ describe('Save backups for every game', () => {
   });
 });
 
+// The settings follow the check they started: the job's own list, as the core
+// sends it, with the tab around the dialog changing meanwhile.
+describe('a check from the Maintenance tab', () => {
+  const page = (jobs: Job[], strict: boolean) => {
+    const active = jobs.find((j) => j.state === 'queued' || j.state === 'running');
+    const view = <GamePage {...base} game={game()} plugin={plugin(['install', 'verify'])} jobs={jobs} job={active ?? jobs[jobs.length - 1]} />;
+    return strict ? <StrictMode>{view}</StrictMode> : view;
+  };
+  it.each([false, true])('runs once and shows its damage with a repair (strict mode: %s)', async (strict) => {
+    api.verifyGame.mockResolvedValue(job({ id: 'check-1' }));
+    api.repairGame.mockResolvedValue(job({ id: 'repair-1', repair: true }));
+    const { rerender } = render(page([], strict));
+    openTab('Maintenance');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify files' }));
+    const step = async (jobs: Job[]) => { rerender(page(jobs, strict)); await act(async () => {}); };
+    await step([job({ id: 'check-1', state: 'queued' })]);
+    await step([job({ id: 'check-1', state: 'running', percent: 40 })]);
+    expect(screen.getByText('Checking the files · 40%')).toBeTruthy();
+    const damaged = job({ id: 'check-1', state: 'done', verify: { checked: 0, damaged: 2, missing: 0, repaired: 0 } });
+    await step([damaged]);
+    expect(await screen.findByText('2 files damaged — Repair?')).toBeTruthy();
+    expect(api.verifyGame).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Repair' }));
+    await act(async () => {});
+    await step([damaged, job({ id: 'repair-1', repair: true, state: 'running' })]);
+    await step([damaged, job({ id: 'repair-1', repair: true, state: 'done', verify: { checked: 0, damaged: 0, missing: 0, repaired: 2 } })]);
+    expect(await screen.findByText('Repaired 2 files.')).toBeTruthy();
+    expect(api.verifyGame).toHaveBeenCalledOnce();
+    expect(api.repairGame).toHaveBeenCalledOnce();
+  });
+});
+
 describe('VerifyDialog', () => {
+  it('says the files are fine after a repair that found nothing left to count', async () => {
+    api.verifyGame.mockResolvedValue(job({ id: 'repair-9' }));
+    render(<VerifyDialog game={game()} jobs={[job({ id: 'repair-9', repair: true, state: 'done', verify: { checked: 0, damaged: 0, missing: 0, repaired: 0 } })]} onClose={() => {}} />);
+    expect(await screen.findByText('All files check out.')).toBeTruthy();
+    expect(screen.queryByText(/Repaired 0/)).toBeNull();
+  });
+
   it('starts a check when it opens and offers a repair after damage is found', async () => {
     api.verifyGame.mockResolvedValue(job({ id: 'check-1' }));
     const { rerender } = render(<VerifyDialog game={game()} jobs={[job({ id: 'check-1' })]} onClose={() => {}} />);

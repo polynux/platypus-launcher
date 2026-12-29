@@ -25,12 +25,29 @@ export function parentFolder(dir?: string): string {
   return i > 0 ? dir.slice(0, i) : dir;
 }
 
-/** What is done to an installed game's files: check them, move them, remove them. */
-export function MaintenanceTab({ game, plugin, job, jobs, onJob, onJobAction, onNotify, onClose, onRemove, running }: {
+type MaintenanceTabProps = Omit<React.ComponentProps<typeof MaintenanceRows>, 'onVerify'> & { jobs: Job[] };
+
+/** What is done to an installed game's files: check them, move them, remove them.
+ *  The check's dialog sits beside the rows, which give way to the running job:
+ *  it stays open through its own check, and shows what that found. */
+export function MaintenanceTab({ jobs, ...rows }: MaintenanceTabProps) {
+  const { game } = rows;
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  useEffect(() => setVerifyOpen(false), [game.id]);
+  return (
+    <>
+      <MaintenanceRows {...rows} onVerify={() => setVerifyOpen(true)} />
+      {verifyOpen && <VerifyDialog game={game} jobs={jobs} onClose={() => setVerifyOpen(false)} />}
+    </>
+  );
+}
+
+function MaintenanceRows({ game, plugin, job, onVerify, onJob, onJobAction, onNotify, onClose, onRemove, running }: {
   game: Game;
   plugin?: StorePlugin;
   job?: Job;
-  jobs: Job[];
+  /** Opens the check of the game's files. */
+  onVerify: () => void;
   onJob: (kind: GameJobKind) => void;
   onJobAction: (action: 'cancel' | 'retry' | 'pause' | 'resume', id: string) => void;
   onNotify: (msg: string, kind?: 'ok' | 'err' | 'busy') => void;
@@ -44,7 +61,6 @@ export function MaintenanceTab({ game, plugin, job, jobs, onJob, onJobAction, on
   running?: boolean;
 }) {
   const { t } = useTranslation(['gameSettings', 'common']);
-  const [verifyOpen, setVerifyOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   // A sideloaded game's removal check is fetched with the tab, not on click.
@@ -58,7 +74,7 @@ export function MaintenanceTab({ game, plugin, job, jobs, onJob, onJobAction, on
   // confirm below awaits the same promises instead of refetching.
   const pre = useMaintenancePrefetch();
   const shared = pre != null && pre.gameId === game.id ? pre : null;
-  useEffect(() => { setConfirm(false); setVerifyOpen(false); setMoveOpen(false); }, [game.id]);
+  useEffect(() => { setConfirm(false); setMoveOpen(false); }, [game.id]);
   useEffect(() => { setSavePaths(null); setAutoState(undefined); setAllowNoBackup(false); }, [game.id, confirm]);
   // The uninstall confirm shows the backup line: what the gate will back up,
   // the cloud line when the store syncs saves, or the "delete without a save
@@ -173,7 +189,7 @@ export function MaintenanceTab({ game, plugin, job, jobs, onJob, onJobAction, on
       {installed && (
         <CapabilitySurface plugin={plugin} capability="verify" game={game}>
           <Row title={t('gameSettings:maintenance.verifyTitle')} text={t('gameSettings:maintenance.verifyText', { title: game.title, plugin: plugin.name })}>
-            <Button onClick={() => setVerifyOpen(true)}><ShieldCheck className="h-3.5 w-3.5" /> {t('gameSettings:maintenance.verifyTitle')}</Button>
+            <Button onClick={onVerify}><ShieldCheck className="h-3.5 w-3.5" /> {t('gameSettings:maintenance.verifyTitle')}</Button>
           </Row>
         </CapabilitySurface>
       )}
@@ -239,7 +255,6 @@ export function MaintenanceTab({ game, plugin, job, jobs, onJob, onJobAction, on
         <ErrorNotice message={job.error ?? ''} fallback={t('gameSettings:maintenance.jobFailed', { kind: job.kind })} onRetry={() => onJobAction('retry', job.id)} />
       )}
 
-      {verifyOpen && <VerifyDialog game={game} jobs={jobs} onClose={() => setVerifyOpen(false)} />}
       {moveOpen && (
         <MoveDialog
           game={game}
