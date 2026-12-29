@@ -139,6 +139,33 @@ func TestStage1ProgramShowsWhileTheRunSettles(t *testing.T) {
 	p.fc.never("MessageShutdown")
 }
 
+// A launch the client accepts and then leaves there (it asks something in a
+// window nobody sees) ends well before the wait for a session: launches took 16
+// to 47 s live. One whose dependencies install, or whose program showed and
+// went, still gets the long wait.
+func TestStage1LaunchThatNeverStarts(t *testing.T) {
+	short := map[string]string{"PLATYPUS_UBISOFT_T_START": "0.6", "PLATYPUS_UBISOFT_T_GAME": "30"}
+	p := startPlay(t, "", short)
+	p.fc.waitSend("MessageShutdown")
+	if state, label := launchStatus(t, p.sess); state != "idle" || !strings.Contains(label, "didn't start the game") || strings.Contains(label, "stalled") {
+		t.Errorf("status = %s %q, want why nothing started", state, label)
+	}
+	p.fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 635})
+	p.quits()
+	if _, label := launchStatus(t, p.sess); !strings.Contains(label, "didn't start the game") {
+		t.Errorf("the reason is gone: %q", label)
+	}
+
+	p = startPlay(t, "", short)
+	p.event("MessageInstallingDependency")
+	p.stays("launching", 1500*time.Millisecond)
+	p.event("MessagePlayLaunchingGame")
+	end := p.program("Game.exe")
+	p.waitStatus("running")
+	end()
+	p.stays("running", 1500*time.Millisecond)
+}
+
 // The tool runs while one of its programs does, past the wait for a session.
 // Once the last one ended, by itself or closed by "Arrêter" (which the core
 // does for a game that runs), the client is asked to quit, and the launch ends
@@ -259,7 +286,7 @@ func TestStage1OtherProgramsAreNoGame(t *testing.T) {
 	startProgram(t, t.TempDir(), filepath.Join(p.games, "Game.exe"))
 	p.stays("launching", 3*time.Second) // the last scan can be 2 s old
 	p.fc.waitSend("MessageShutdown")
-	if state, label := launchStatus(t, p.sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+	if state, label := launchStatus(t, p.sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 		t.Errorf("status = %s %q, want idle with what never came", state, label)
 	}
 	p.fc.state("r1", "closed", "")

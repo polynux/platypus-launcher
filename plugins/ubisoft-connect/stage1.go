@@ -61,12 +61,13 @@ var s1Defaults = map[string]float64{
 	"CALL":     15,   // one bridge call (the core's timeoutMs)
 	"GRACE":    10,   // past CALL before the plugin gives up on the core's answer
 	"SHUTDOWN": 30,   // MessageShutdown to the run closing
-	"REPLY":    2,    // the client's word on a pause, a canceled check or a setting, before the run goes on without it
+	"REPLY":    2,    // the client's word on a pause, its download queue or a setting, before the run goes on without it
 	"TERMS":    1800, // the user reading the licence
 	"IDLE":     1800, // an install, uninstall, update or check with no news from the client
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
 	"DISK":     15,   // the install registry catching up after the run closed
 	"GAME":     600,  // a launch with no game session (starting, or saves syncing after it) and no news
+	"START":    180,  // a launch the client accepted, with no session, no program of the game's and no installer (seen live: 47 s at most)
 	"PROGRAM":  1,    // between two looks at the game's processes while it has no session
 	"GONE":     10,   // none of them left for this long (a launcher starting its game from a cold disk): an entry other than the default ended
 	"INSTALL":  120,  // no install news for this long: the install is over, unsaid (seen live: 25 s from its first message to the game's launch)
@@ -152,6 +153,7 @@ type s1Run struct {
 	downloads map[string]int
 	active    string
 	paused    bool
+	queueRead bool // the client told its queue
 	own       string
 	fetching  bool
 	steers    int
@@ -183,7 +185,8 @@ type s1Run struct {
 	running bool
 	// installing is the client's last word on the game's install scripts and
 	// dependency installers, which can be in the game's folder and run before
-	// the game ("" when none run), and installSeen when it came.
+	// the game ("" when none run), and installSeen when it came (zero again
+	// once the client launches the game).
 	installing  string
 	installSeen time.Time
 	// followed: with no session, a program from dir, the launched game's
@@ -433,7 +436,7 @@ func s1Start(id, jobID string) {
 		key, _ := json.Marshal(jobID)
 		if j := s1.jobs[string(key)]; j != nil && j.run == nil {
 			j.run, r.job, r.prefix = r, j, j.prefix
-			if j.action == "install" || j.action == "update" {
+			if j.action == "install" || j.action == "update" || j.action == "repair" {
 				r.own = j.app
 			}
 			if j.canceled {
@@ -545,7 +548,7 @@ func (r *s1Run) observe(ev s1Event) {
 		r.program, r.programSeen = "", time.Time{} // that was an installer
 	case "MessagePlayLaunchingGame":
 		logf("info", "stage 1 run "+r.id+": the client launches the game ("+ev.Name+")")
-		r.installing = ""
+		r.installing, r.installSeen = "", time.Time{}
 	case "MessagePlaySessionStarted":
 		if g != "" {
 			r.playing[g] = true
@@ -1285,14 +1288,23 @@ func (r *s1Run) uninstall() error {
 // refuses because another game still runs. So does a game that never gets a
 // session, or a session's end with no MessagePlayEnd, after a while (GAME): no
 // idle client. The client refuses then too if a game runs after all.
-// An update the client offers meanwhile is declined, or ends the launch when
-// the game needs it (patchAnswer).
+// A game with an update to do, by the library the client answers in this run,
+// isn't started: the client would ask for it in a window of its own, which
+// nobody sees and this page can't answer. An update it offers here is declined,
+// or ends the launch when the game needs it (patchAnswer). A launch the client
+// accepts and leaves there ends after START (waitPlay).
 // myExeIndex is the launch entry the user chose (protocol 1.28), else the
 // first one the client lists for the game (kept with its library; 0 without
 // it).
 func (r *s1Run) play() error {
 	app := r.launch
+	if err := r.awaitLibrary(s1Timeout("CALL")); err != nil && errKind(err) != "timeout" {
+		return err
+	}
 	g := keptGameOf(r.prefix, app)
+	if r.listed && g.Update {
+		return s1Fail("user", tr("needs_update"))
+	}
 	index := exeIndex(g, r.choice, g.firstExe())
 	r.other, r.dir = index != g.firstExe(), gameFolder(r.prefix, app)
 	err := r.send("MessagePlayGame", map[string]any{"myGameId": gameNumber(app), "myExeIndex": index,
@@ -1321,13 +1333,23 @@ func (r *s1Run) play() error {
 		case "timeout":
 			logf("info", "stage 1 run "+r.id+": no "+what+"; asking the client to quit")
 			if !ran {
-				setLaunchStatus(app, "idle", noAnswer(what)) // before the run ends, see end
+				msg := noAnswer(what)
+				if r.started {
+					msg = tr("launch_stuck")
+					if keptGameOf(r.prefix, app).updateSettled() {
+						// The client still called an update pending: it meant it.
+						r.markUpdate(app, true)
+						msg = tr("needs_update")
+					}
+				}
+				setLaunchStatus(app, "idle", msg) // before the run ends, see end
+				r.told, err = true, s1Fail("user", msg)
 			}
 			end := r.shutdown()
 			quit = end == quitDone
 			if end == quitRefused && !ran {
 				// The game runs, though the client never said so.
-				ran = true
+				ran, r.told = true, false
 				r.statusRunning()
 			}
 		case "":
@@ -1359,11 +1381,16 @@ func (r *s1Run) play() error {
 // programs: bound counts from the last one seen, and an "ended" error says that
 // they are gone for good. That is only told of an entry other than the default,
 // or once the client said the play ended: the default is a game that talks to
-// the client, and its launcher can be gone long before the game shows.
-func (r *s1Run) waitPlay(bound time.Duration, what string) (s1Item, error) {
+// the client, and its launcher can be gone long before the game shows. As long
+// as nothing of the game showed and nothing installs, START is enough.
+func (r *s1Run) waitPlay(most time.Duration, what string) (s1Item, error) {
 	began := time.Now()
 	for {
 		look := r.started && !r.session
+		bound := most
+		if look && !r.followed && r.installSeen.IsZero() {
+			bound = min(most, s1Timeout("START"))
+		}
 		step := bound
 		if look {
 			step = min(s1Timeout("PROGRAM"), max(time.Millisecond, bound-time.Since(began)))

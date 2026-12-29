@@ -800,12 +800,12 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		sess, fc := start(t)
 		fc.waitSend("MessageShutdown")
 		// Why is known before the run ends: the core reads it then.
-		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 			t.Errorf("status = %s %q, want idle with what never came", state, label)
 		}
 		fc.state("r1", "closed", "")
 		time.Sleep(200 * time.Millisecond)
-		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 			t.Errorf("status after the run = %s %q, want idle with what never came", state, label)
 		}
 		if _, stops := fc.counts(); stops != 0 {
@@ -840,7 +840,7 @@ func TestStage1LaunchWithNoGameQuits(t *testing.T) {
 		fc.mu.Unlock()
 		waitFor(t, "the core's stop", 5*time.Second, func() bool { _, stops := fc.counts(); return stops == 1 })
 		time.Sleep(time.Second) // past the wait for the run to close
-		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "MessagePlaySessionStarted") {
+		if state, label := launchStatus(t, sess); state != "idle" || !strings.Contains(label, "didn't start the game") {
 			t.Errorf("status = %s %q, want idle with what never came: no game runs", state, label)
 		}
 		waitFor(t, "the stuck run", 5*time.Second, func() bool {

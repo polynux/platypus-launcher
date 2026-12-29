@@ -857,6 +857,9 @@ type keptGame struct {
 	State      int    `json:"state"`
 	InstallDir string `json:"installDir,omitempty"` // the client's Windows path
 	Update     bool   `json:"update,omitempty"`     // it is installed and has an update to do
+	// UpdatedAt is when an update of it finished (Unix seconds), while the
+	// client still says that one is pending (updateSettled).
+	UpdatedAt int64 `json:"updatedAt,omitempty"`
 	// Exes are the client's launch entries, in its order (myExecutableList).
 	Exes []keptExe `json:"exes,omitempty"`
 	// ExeIndexes is what a file from before 0.7.0 has instead: the indexes
@@ -960,6 +963,9 @@ func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []stri
 		}
 		if k.State == stateInstalled || installDir(prefix, id) != "" {
 			k.Update = g.Patch
+			if old := was[id]; g.Patch && !g.Needed && old.InstallDir == k.InstallDir && old.updateSettled() {
+				k.Update, k.UpdatedAt = false, old.UpdatedAt
+			}
 			if g.Auto {
 				autoPatch = append(autoPatch, id)
 			}
@@ -982,6 +988,15 @@ func keepGameStates(prefix string, raw json.RawMessage) (n int, autoPatch []stri
 	return len(kept.Games), autoPatch, writeKept(kept)
 }
 
+// updateSettled says whether the client's "pending patch" of a game is the one
+// that already ran: the flag stayed true after a finished update live, and the
+// client gives no version to compare. That holds until the client says
+// something else of the game (keepGameStates), or for a week.
+func (g keptGame) updateSettled() bool {
+	age := time.Since(time.Unix(g.UpdatedAt, 0))
+	return g.UpdatedAt != 0 && age > -time.Hour && age < 7*24*time.Hour
+}
+
 // stillThere says whether a game kept as installed still is, as far as the
 // disk tells: the client's registry has it, or its folder exists. One the user
 // uninstalled outside Platypus has neither.
@@ -991,7 +1006,8 @@ func stillThere(prefix string, g keptGame) bool {
 }
 
 // keepUpdates sets which games of prefix's kept library have an update to do,
-// for those named. A game that isn't installed has none.
+// for those named. A game that isn't installed has none; one that had one and
+// has it no more was just updated.
 func keepUpdates(prefix string, updates map[string]bool) error {
 	keptMu.Lock()
 	defer keptMu.Unlock()
@@ -1003,8 +1019,12 @@ func keepUpdates(prefix string, updates map[string]bool) error {
 	for i, g := range kept.Games {
 		due, known := updates[g.ID]
 		due = due && keptInstallDir(prefix, g.ID, kept) != ""
-		if known && g.Update != due {
-			kept.Games[i].Update, changed = due, true
+		if !known || g.Update == due && (!due || g.UpdatedAt == 0) {
+			continue
+		}
+		kept.Games[i].Update, kept.Games[i].UpdatedAt, changed = due, 0, true
+		if !due {
+			kept.Games[i].UpdatedAt = time.Now().Unix()
 		}
 	}
 	if !changed {
@@ -1039,14 +1059,15 @@ func keepGameState(prefix, app string, rawState, rawDir json.RawMessage, needed 
 			if needed && stillThere(prefix, g) {
 				return nil
 			}
-			dir, update = "", false
+			dir, update, g.UpdatedAt = "", false, 0
 		} else if dir == "" {
 			dir = g.InstallDir
 		}
 		if g.State == state && g.InstallDir == dir && g.Update == update {
 			return nil
 		}
-		kept.Games[i].State, kept.Games[i].InstallDir, kept.Games[i].Update = state, dir, update
+		g.State, g.InstallDir, g.Update = state, dir, update
+		kept.Games[i] = g
 		return writeKept(kept)
 	}
 	return nil

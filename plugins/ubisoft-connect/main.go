@@ -129,7 +129,11 @@ var locales = map[string]map[string]string{
 		"download_prompt": "Ubisoft Connect asks for something Platypus can't " +
 			"answer (%s): open it from its card in Plugins and finish there, then " +
 			"try again",
+		"launch_stuck": "Ubisoft Connect didn't start the game: it may be waiting " +
+			"for an answer in its own window. Open it from its card in Plugins, " +
+			"start the game there once, then try again",
 		"verify_failed":     "Ubisoft Connect couldn't check the game's files: try again",
+		"repair_failed":     "Ubisoft Connect couldn't repair the game's files: check them again",
 		"old_core":          "this version of Platypus is too old",
 		"error_unknown":     "unknown error",
 		"error_disk":        "the disk reported an error",
@@ -188,7 +192,11 @@ var locales = map[string]map[string]string{
 		"download_prompt": "Ubisoft Connect demande une étape que Platypus ne sait " +
 			"pas faire (%s) : ouvrez-le depuis sa carte dans Extensions pour la " +
 			"terminer, puis réessayez",
+		"launch_stuck": "Ubisoft Connect n'a pas lancé le jeu : il attend " +
+			"peut-être une réponse dans sa propre fenêtre. Ouvrez-le depuis sa " +
+			"carte dans Extensions, lancez-y le jeu une fois, puis réessayez",
 		"verify_failed":     "Ubisoft Connect n'a pas pu vérifier les fichiers du jeu : réessayez",
+		"repair_failed":     "Ubisoft Connect n'a pas pu réparer les fichiers du jeu : relancez une vérification",
 		"old_core":          "cette version de Platypus est trop ancienne",
 		"error_unknown":     "erreur inconnue",
 		"error_disk":        "le disque a signalé une erreur",

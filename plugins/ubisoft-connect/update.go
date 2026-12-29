@@ -67,6 +67,7 @@ func (r *s1Run) observeDownload(ev s1Event) {
 			note(d)
 		}
 		r.paused = r.paused || string(ev.field("myIsPaused")) == "true"
+		r.queueRead = true
 	case "MessageGameDownloadActiveChanged":
 		r.active = ev.game()
 	case "MessageDownloadStateUpdated":
@@ -183,10 +184,8 @@ func (r *s1Run) autoPatchOff(app string) bool {
 // (observe): a client that quits before it took them goes on updating games by
 // itself. Every run does before it asks the client to quit (shutdown).
 func (r *s1Run) settle(bound time.Duration) error {
-	if !r.listed {
-		if _, err := r.waitFor(bound, nil, "QueryResultGetConnectGameStateInfo"); err != nil {
-			return err
-		}
+	if err := r.awaitLibrary(bound); err != nil {
+		return err
 	}
 	if len(r.asked) == 0 {
 		return nil
@@ -200,19 +199,51 @@ func (r *s1Run) settle(bound time.Duration) error {
 	return err
 }
 
+// awaitLibrary waits for the client's library of this run, up to bound.
+func (r *s1Run) awaitLibrary(bound time.Duration) error {
+	if r.listed {
+		return nil
+	}
+	_, err := r.waitFor(bound, nil, "QueryResultGetConnectGameStateInfo")
+	return err
+}
+
+// queued says whether the client still has a download of the job's game in its
+// queue, paused or going on by itself since the sign-in. The job then goes on
+// with that one (follow, steer): asked anew, a repair wiped its files and
+// failed live.
+func (r *s1Run) queued() (bool, error) {
+	known := func() bool { _, ok := r.downloads[r.job.app]; return ok }
+	if !known() && !r.queueRead {
+		_, err := r.wait(s1Timeout("REPLY"), "QueryResultGetDownloadQueue", func(s1Item) bool { return known() || r.queueRead }, nil)
+		if err != nil && errKind(err) != "timeout" {
+			return false, err
+		}
+	}
+	return known(), nil
+}
+
 // update has the client bring the game up to date, from its own Update
-// button's message to MessageDownloadCompleted. The same message resumes a
-// paused update (steer lifts the pause). The client may already have finished
-// it by itself at sign-in.
+// button's message, or the download it still has queued, to
+// MessageDownloadCompleted. The client may already have finished it by itself
+// at sign-in.
 func (r *s1Run) update() error {
 	app := r.job.app
-	if due, known := r.updates[app]; !known || due {
-		err := r.send("MessageDownloadGame", map[string]any{"myGameId": gameNumber(app), "myDownloadTriggerInfo": map[string]any{
-			"myBrandedInstallerInfo": map[string]any{"myId": "SHELL"}, "myInitiator": 5}})
-		if err != nil {
-			return err
+	queued, err := r.queued()
+	if err != nil {
+		return err
+	}
+	if due, known := r.updates[app]; queued || !known || due {
+		asked := "MessageResumeDownload"
+		if !queued {
+			asked = "MessageDownloadGame"
+			err := r.send(asked, map[string]any{"myGameId": gameNumber(app), "myDownloadTriggerInfo": map[string]any{
+				"myBrandedInstallerInfo": map[string]any{"myId": "SHELL"}, "myInitiator": 5}})
+			if err != nil {
+				return err
+			}
 		}
-		err = r.follow("MessageDownloadCompleted", "MessageDownloadGame")
+		err = r.follow("MessageDownloadCompleted", asked)
 		var stopped *s1Error
 		switch {
 		case errors.As(err, &stopped) && stopped.kind == "timeout" && stopped.msg == "MessageDownloadGame" && r.listed && !keptGameOf(r.prefix, app).Update:
@@ -245,7 +276,7 @@ func (r *s1Run) follow(end, asked string) error {
 				return false
 			}
 			switch ev.Name {
-			case end, "MessageDownloadFailed", "MessageDownloadSetupFailed", "MessageNewerVersionPartiallyDownloaded":
+			case end, "MessageDownloadFailed", "MessageDownloadSetupFailed", "MessageNewerVersionPartiallyDownloaded", "MessageVerifyGameFailed":
 				return true
 			case "MessageDownloadStateUpdated":
 				state := string(ev.field("myState"))
@@ -302,6 +333,8 @@ func (r *s1Run) answer(ev s1Event) error {
 		return r.answerLicence(ev)
 	case "MessageNewerVersionPartiallyDownloaded":
 		return r.send("MessageNewerVersionContinueDownload", map[string]any{"myGameId": gameNumber(r.job.app)})
+	case "MessageVerifyGameFailed":
+		return s1Fail("user", tr("repair_failed"))
 	case "MessageDownloadFailed", "MessageDownloadStateUpdated":
 		return downloadError(ev, "error_unknown", "error_disk", "error_disk_full", "error_disk_access")
 	case "MessageDownloadSetupFailed":
@@ -333,8 +366,18 @@ type verifyReport struct {
 
 // verify has the client check the game's files, and repair them for a repair
 // job. The client only repairs in the run whose check found the damage, and
-// says nothing of the result: a second check does.
+// says nothing of the result: a second check does. A repair the client still
+// has queued is finished first, and may leave nothing else to do.
 func (r *s1Run) verify() error {
+	if r.job.action == "repair" {
+		queued, err := r.queued()
+		if err == nil && queued {
+			err = r.follow("MessageDownloadCompleted", "MessageResumeDownload")
+		}
+		if err != nil {
+			return err
+		}
+	}
 	damaged, err := r.check()
 	if err != nil {
 		return err
@@ -412,23 +455,21 @@ func (r *s1Run) cancel() {
 		r.stop()
 		return
 	}
-	ask, reply := "", ""
-	var payload map[string]any
-	switch {
-	case r.checking:
-		ask, reply, payload = "MessageCancelVerifyGame", "MessageVerifyGameCancelled", map[string]any{"myGameId": gameNumber(r.job.app)}
-	case r.fetching:
-		ask, reply = "MessagePauseDownload", "MessageDownloadPaused"
-	}
+	fetching := r.fetching
 	r.own, r.fetching, r.hurried = "", false, true
-	if ask != "" && r.sent(ask, payload) {
-		r.paused = r.paused || !r.checking
-		_, _ = r.waitFor(s1Timeout("REPLY"), nil, reply)
+	switch {
+	case r.checking: // the client never answers it (seen live)
+		r.sent("MessageCancelVerifyGame", map[string]any{"myGameId": gameNumber(r.job.app)})
+	case fetching && r.sent("MessagePauseDownload", nil):
+		r.paused = true
+		_, _ = r.waitFor(s1Timeout("REPLY"), nil, "MessageDownloadPaused")
 	}
 	r.shutdown()
 }
 
-// patchAnswer answers the update the client offers during a launch. One the
+// patchAnswer answers the update the client offers during a launch, on a client
+// that offers it here: the one tested live asks in a window of its own, so play
+// doesn't start a game with a pending one. One the
 // game can do without is declined. One it needs, or that comes with a licence,
 // ends the launch: updates are Platypus's jobs, and nothing is accepted here.
 func (r *s1Run) patchAnswer(ev s1Event) error {

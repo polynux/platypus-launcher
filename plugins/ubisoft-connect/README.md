@@ -82,7 +82,7 @@ registry selects.** Each run:
    `MessagePlaySessionEnded`, and the client is kept up until
    `MessagePlayEnd`, so its cloud-save sync finishes. Once `running` was said,
    only `idle` follows: the core takes any other status for the game's end.
-   With no session 10 minutes after the client's last play message or the last
+   With no session 10 minutes (3 when nothing of the game showed) after the client's last play message or the last
    program seen (below), or no `MessagePlayEnd` 10 minutes after the session
    ended, the client is asked to quit all the same: it refuses if a game runs).
    A program that never talks to the client (a settings tool among the launch
@@ -133,8 +133,10 @@ Platypus decides when a game updates, never the client:
   `MessageResumeDownload`).
 - **`updateAvailable`** in `library.list` is the client's `myHasPendingPatch`,
   for an installed game only (it says so of games that aren't installed too), or
-  such a paused download. A finished update clears it for the run, whatever the
-  client still says. The core runs the update when the user asks, or by itself
+  such a paused download. The client went on saying so after a finished update
+  live, and gives no version to compare: an update that finished stays finished
+  until the client says something else of the game (no pending patch, a download
+  needed, another folder), or for 7 days. The core runs the update when the user asks, or by itself
   with automatic updates on. An installed game that reads `myState` 1 with
   `myIsDownloadNeeded` (under repair, or damaged and left so) stays installed
   while the client's registry has it or its folder exists: one uninstalled
@@ -145,7 +147,9 @@ Platypus decides when a game updates, never the client:
 `MessageDownloadProgress`, answers what the client asks on the way like an
 install (a new licence goes through `job.terms`), and ends on
 `MessageDownloadCompleted`: `MessageInstallCompleted` comes earlier, once the
-required files are there. A prompt Platypus can't answer fails the job and names
+required files are there. A download of the game the client still has queued,
+paused or resumed by itself at sign-in, is followed (and resumed) instead of
+asked again. A prompt Platypus can't answer fails the job and names
 it. When nothing starts within a minute, the job is done if the client lists the
 game as up to date in that run, else it failed.
 
@@ -155,19 +159,29 @@ and `missing` stay 0, and Platypus names no count of files checked. A repair
 checks first, since the client only repairs in the run that found the damage,
 sends `MessageVerifyGameRepair`, follows the download to
 `MessageDownloadCompleted` and checks again: the report is what the second check
-says.
+says. A repair whose download is still queued finishes that one first, then
+checks: `MessageVerifyGameRepair` wipes the queued files, and both failed live.
+
+A check, even a clean one, clears the "already ran" marks of the game's install
+scripts: the client runs them again at the next launch, which takes longer once.
 
 `job.cancel`, which is also how Platypus pauses a job, comes before the core
 stops the client over 1.29: a download is paused, a check canceled
-(`MessageCancelVerifyGame`), and the client asked to quit. The same job sent
-again goes on from there: `MessageDownloadGame` again, with the queue resumed. A
+(`MessageCancelVerifyGame`, which the client never answers), and the client asked
+to quit. The same job sent again goes on with the queued download. A
 client whose page isn't up yet, and an uninstall, are stopped at once.
 
-A launch of a game with an update to do may bring the client's own offer
-(`MessageGamePatchInfo`). One the game can do without is declined
+A game with an update to do, by the library the client answers in that run, isn't
+launched: "Ce jeu doit être mis à jour avant de pouvoir se lancer…". The client
+asks for the update in a window of its own (`uplay://localhost/ui/view/start/`),
+which nobody sees and the bridge doesn't reach, and starts nothing meanwhile. An
+update the game could do without can't be told apart there, and is asked for too.
+A launch the client accepts and then leaves there, with no session, no program
+of the game's and no installer for 3 minutes, ends with what to do. A client
+that makes its offer over the bridge (`MessageGamePatchInfo`, never seen live)
+gets an answer: an update the game can do without is declined
 (`MessageGamePatchDeclined`); one that is required or forced, or comes with a
-licence, ends the launch (`MessageCancelPlay`) with "Ce jeu doit être mis à jour
-avant de pouvoir se lancer…", and the game shows its update.
+licence, ends the launch (`MessageCancelPlay`), and the game shows its update.
 
 Neither has a visible way: without stage 1, `game.update` and `game.verify` are
 refused with why.
@@ -306,33 +320,28 @@ The library reader is written only from the public formats in
 `docs/research/ubisoft-library-format.md` (issue #197 leaves the project
 licence open, so no code was ported from any project).
 
-What the live test of updates and checks must look at (#10; none of the messages
-marked [code] in `docs/research/ubisoft-light-client.md` §4 was ever sent):
+Updates and checks were tested live on 2026-12-29 (game 111, an update of 0
+bytes and damaged files): auto-patching turned off and staying off, an update, a
+clean check, damage counted, a canceled check, a repair, and a download paused
+and canceled. What the next live test must look at (#10):
 
-- Auto-patching: the setting reads back off, stays off at the next start, and a
-  pending update then no longer starts at sign-in. `myProductId` is taken to be
-  the game id.
-- An update that starts at sign-in anyway: the pause takes, what it fetched
-  stays, and the game shows an update.
-- `game.update`: `MessageDownloadGame` with `myInitiator: 5` starts it (the
-  value of `myBrandedInstallerInfo.myId` is a guess, and `myPriorityOrder` is
-  left out), real bytes move, and `myHasPendingPatch` is false afterwards (if it
-  stays true, automatic updates would run it once a day).
-- Pause, then resume, during a real download: the client quits within the core's
-  20 s, and the download goes on from where it was, without starting over. The
-  same for an install, and for a repair.
-- A cancel during a check: `MessageCancelVerifyGame` is answered, and the game
-  still launches.
-- A check with a file changed and one deleted: both are in `damaged`; the repair
-  brings the count to 0, and the game stays installed in Platypus throughout.
+- A repair paused, then resumed, and a new repair after a canceled one: the
+  queued download goes on (`MessageSetActiveDownload`, `MessageResumeDownload`
+  when the client didn't resume it by itself), with no `MessageVerifyGameRepair`
+  over it, and the check after it finds nothing.
+- An update paused, then resumed, during a real download: the same, without
+  starting over.
+- A game with an update to do doesn't launch, says so at once, and shows its
+  update.
+- A real update clears `myHasPendingPatch`. If it doesn't, the game shows no
+  update for a week, and whether it then launches is what to look at: the client
+  may still ask for the update in its own window (the launch ends after 3 minutes
+  and the update shows again).
+- A launch that installs dependencies for the first time isn't cut short.
 - The value of `myIsDownloadNeeded` for a game uninstalled in the visible client,
   and what is left of its folder and registry entry: it must read as not
   installed at the next refresh.
-- A launch with an update to do: which of `MessageGamePatchInfo` and
-  `MessagePlayStart` comes first, whether `MessageGamePatchDeclined` launches the
-  game, and what a required one sends.
-- A launch with no update to do gets no `MessageGamePatchInfo`, or one that
-  declining does no harm to.
+- An install paused during its download, then resumed.
 
 Pending a real prefix and a Ubisoft account (untouched by this plugin):
 
@@ -382,7 +391,7 @@ noted in #195.
 - `PLATYPUS_UBISOFT_SIGNIN_GRACE`: overrides the signin grace.
 - `PLATYPUS_UBISOFT_T_<NAME>` (seconds): stage-1 timeouts (`ATTACH`, `LOGIN`,
   `PASSAUTH`, `SWAP`, `STEP`, `CALL`, `GRACE`, `SHUTDOWN`, `REPLY`, `TERMS`, `IDLE`,
-  `POLL`, `DISK`, `GAME`, `PROGRAM`, `GONE`, `INSTALL`; defaults in
+  `POLL`, `DISK`, `GAME`, `START`, `PROGRAM`, `GONE`, `INSTALL`; defaults in
   `stage1.go`).
 - `PLATYPUS_UBISOFT_PROC_SYS`: the `/proc/sys` root of the user-namespace
   check; `PLATYPUS_UBISOFT_WINE_TMP`: the folder holding Wine's

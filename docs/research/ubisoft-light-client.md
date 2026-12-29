@@ -333,6 +333,19 @@ Prompts. None came up live. Possible [code]:
   `MessageCancelPlaySwitchToOffline`. A licence can come here (`MessageGamePatchAcceptLicenseRequired {myLicenses, myLanguageCountryCode}`,
   answered by `MessageGamePatchLicensesAccepted`). `MessageGamePatchFailed` is a failure.
 
+Seen when Platypus drove it (2026-12-29, the same zero-byte update) [live]:
+
+- The Update button's message (`myInitiator: 5`, `myId: "SHELL"`, no `myPriorityOrder`) starts it, with the sequence above.
+- `MessageEnableGameAutoPatching {myEnabled: false}` takes, and stays off at the next starts.
+- `myHasPendingPatch` was true again at the next refresh after the update completed. The faked update never rewrote the
+  installed version id, so a real one may clear it. None of the messages gives a version to compare.
+- A launch with a pending patch: `MessagePlayGame` → `MessagePlayStart`, then nothing on ConnectView, ever, and no
+  `MessageGamePatch…`. The client asks in its own hidden start window, `uplay://localhost/ui/view/start/main.html`: "Update
+  required… required to launch the game" (Cancel / Download update), with `myIsForced: true, myIsRequired: false,
+  myIsNewPatch: true`. `MessageCancelPlay` from the bridge page does nothing there.
+- A download paused in the queue is listed at the next sign-in (`MessageGameDownloadAdded`, state 3), and the client resumes
+  it by itself (state 2).
+
 ### File check and repair (client 13459, 2026-12-28)
 
 Check [live, 14.6–19.8 s for 1.7 GB]:
@@ -355,25 +368,30 @@ Repair [live], in the run whose check found the damage:
 | Files fine | Completed, both counts 0 [live] |
 | Damage | Completed, sum of the counts > 0 (files) [live] |
 | Repaired | `MessageDownloadCompleted`, `myState` 3, `myIsDownloadNeeded` false [live] |
-| Check failed | `MessageVerifyGameFailed` [code] |
+| Check failed | `MessageVerifyGameFailed` (seen live for a repair) |
 | Repair failed | `MessageDownloadFailed {myId, myError}` (seen live for an update, not a repair) |
 
 - The client gives no total of files checked, and no separate count of missing files.
 - The shell offers no check offline, on an expired or running game, on a legacy download, or while `myIsDownloadNeeded` is
   true [code]; one sent while it was true still worked [live].
 - Damage found and not repaired: the next run reports state 1 with `myIsDownloadNeeded: true` [live].
+- **A repair over a queued download fails** [live, 2 of 2]: with the download of an earlier repair paused in the queue,
+  `MessageVerifyGameRepair` wipes `uplay_download/<id>` with that download's `.state` file, then come
+  `MessageVerifyGameFailed`, `MessageDownloadFailed {myError: 1}` and state 5. Resume the queued download instead.
 - A check, even a clean one, clears the "already ran" marks of the game's install scripts: the next launch probably runs them
   again (untested).
 
-### Controlling downloads and checks ([code]: none was sent)
+### Controlling downloads and checks
+
+Pause, resume of one game and cancel of a check were sent live on 2026-12-29; the others are [code].
 
 | Action | Message | Reply |
 |---|---|---|
-| Pause (the whole queue) | `MessagePauseDownload`, no payload | `MessageDownloadPaused` |
+| Pause (the whole queue) | `MessagePauseDownload`, no payload | `MessageDownloadPaused`, then state 3 [live] |
 | Resume | `MessageResumeDownload`, no payload | `MessageDownloadResumed` |
 | Resume one game | `MessageSetActiveDownload {myId}`, then `MessageResumeDownload` | the same |
 | Cancel an update or repair | `MessageCancelDownload {myId}` | `MessageDownloadCancelled`, probably state 6 |
-| Cancel a check, decline a repair | `MessageCancelVerifyGame {myGameId}` | `MessageVerifyGameCancelled` |
+| Cancel a check, decline a repair | `MessageCancelVerifyGame {myGameId}` | `MessageVerifyGameCancelled` [code]; no answer ever came live |
 | Priority | `MessageSetDownloadPriorityOrder {myGameId, myPriorityOrder}` | queue update type 2 |
 
 - `myId` is the game id as a string; `myGameId` is a number.

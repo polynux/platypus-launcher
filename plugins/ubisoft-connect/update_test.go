@@ -6,9 +6,12 @@ package main_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -341,7 +344,7 @@ func TestEveryRunSettlesAutoPatchBeforeItQuits(t *testing.T) {
 		"launch": func(t *testing.T, sess *plugtest.Session, fc *fakeCore) {
 			call(t, sess, "game.launchSpec", map[string]any{"id": "111"}, nil)
 			fc.login("r1", "")
-			fc.waitSend("MessagePlayGame")
+			fc.waitSend("MessagePlayGame") // the library's answer is late
 			fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 111})
 			fc.event("r1", "MessagePlayEnd", map[string]any{"myGameId": 111})
 		},
@@ -524,7 +527,6 @@ func TestUpdatePausedThenResumed(t *testing.T) {
 	fc.waitSend("QueryGetDownloadQueue")
 	fc.event("r2", "QueryResultGetDownloadQueue", map[string]any{"myIsPaused": true, "myDownloads": []any{
 		map[string]any{"myId": "111", "myGameId": 111, "myState": 3, "myIsActive": true}}})
-	fc.waitSend("MessageDownloadGame")
 	if active := fc.waitSend("MessageSetActiveDownload"); active.Payload["myId"] != "111" {
 		t.Errorf("MessageSetActiveDownload = %+v, want the id as a string", active.Payload)
 	}
@@ -534,6 +536,215 @@ func TestUpdatePausedThenResumed(t *testing.T) {
 	fc.quits("r2", "update-1")
 	fc.waitJobNote("job.done", "update-1")
 	fc.never("MessageCancelDownload")
+	if n := fc.sendCount("MessageDownloadGame"); n != 1 {
+		t.Errorf("MessageDownloadGame sent %d times, want none over the queued download", n)
+	}
+}
+
+// A repair whose download was paused goes on with it, as the same job or as a
+// new repair after a cancel: another MessageVerifyGameRepair would wipe what
+// the client has queued, and fail. The check after it says what is left, and
+// only then may a repair start over.
+func TestRepairGoesOnWithAQueuedDownload(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		job  string
+		seen func(fc *fakeCore) // how the run learns of the download
+		sent bool               // the run has to resume it
+		left int                // damaged files after it
+	}{
+		{"resumed by the client at sign-in", "repair-1", func(fc *fakeCore) {
+			fc.event("r2", "MessageDownloadPaused", nil)
+			fc.event("r2", "MessageGameDownloadAdded", map[string]any{"myDownload": map[string]any{"myId": "111", "myGameId": 111, "myState": 3, "myIsActive": true}})
+			fc.event("r2", "MessageDownloadStateUpdated", map[string]any{"myId": "111", "myState": 2})
+		}, false, 0},
+		{"paused in the queue, a new repair", "repair-2", func(fc *fakeCore) {
+			fc.waitSend("QueryGetDownloadQueue")
+			fc.event("r2", "QueryResultGetDownloadQueue", map[string]any{"myIsPaused": true, "myDownloads": []any{
+				map[string]any{"myId": "111", "myGameId": 111, "myState": 3, "myIsActive": true}}})
+		}, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, fc, _ := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_REPLY": "2"})
+			begin(t, sess, fc, "game.verify", "r1", "repair-1", map[string]any{"repair": true})
+			fc.waitSend("MessageVerifyGame")
+			fc.checked("r1", 2, 0)
+			fc.waitSend("MessageVerifyGameRepair")
+			fc.download("r1")
+			time.Sleep(200 * time.Millisecond)
+			call(t, sess, "job.cancel", map[string]any{"jobId": "repair-1"}, nil)
+			fc.waitSend("MessagePauseDownload")
+			fc.quits("r1", "repair-1")
+
+			var ans plugins.InstallAnswer
+			call(t, sess, "game.verify", map[string]any{"id": "111", "jobId": tc.job, "repair": true}, &ans)
+			fc.state("r2", "started", tc.job)
+			fc.state("r2", "attached", tc.job)
+			if !tc.sent {
+				tc.seen(fc)
+			}
+			fc.event("r2", "QueryResultPassAuthenticate", map[string]any{"myIsSuccess": true})
+			if tc.sent {
+				tc.seen(fc)
+				fc.waitSend("MessageSetActiveDownload")
+				fc.waitSend("MessageResumeDownload")
+				fc.event("r2", "MessageDownloadStateUpdated", map[string]any{"myId": "111", "myState": 2})
+			}
+			time.Sleep(400 * time.Millisecond)
+			if checks, repairs, pauses := fc.sendCount("MessageVerifyGame"), fc.sendCount("MessageVerifyGameRepair"), fc.sendCount("MessagePauseDownload"); checks != 1 || repairs != 1 || pauses != 1 {
+				t.Fatalf("over the queued download: %d checks, %d repairs, %d pauses in all, want the first run's alone: %v", checks, repairs, pauses, fc.sendNames())
+			}
+			fc.event("r2", "MessageDownloadCompleted", map[string]any{"myGameId": 111})
+			fc.waitSend("MessageVerifyGame")
+			fc.checked("r2", tc.left, 0)
+			if tc.left > 0 {
+				fc.waitSend("MessageVerifyGameRepair")
+				fc.download("r2")
+				fc.event("r2", "MessageDownloadCompleted", map[string]any{"myGameId": 111})
+				fc.waitSend("MessageVerifyGame")
+				fc.checked("r2", 0, 0)
+			}
+			fc.quits("r2", tc.job)
+			if got, want := fc.report(tc.job), (types.VerifyReport{Repaired: tc.left}); got != want {
+				t.Errorf("report = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// The client can give up on a repair (seen live), before or while it downloads.
+func TestRepairThatFails(t *testing.T) {
+	sess, fc, _ := updateStart(t, nil)
+	begin(t, sess, fc, "game.verify", "r1", "repair-1", map[string]any{"repair": true})
+	fc.waitSend("MessageVerifyGame")
+	fc.checked("r1", 2, 0)
+	fc.waitSend("MessageVerifyGameRepair")
+	fc.download("r1")
+	fc.event("r1", "MessageVerifyGameFailed", map[string]any{"myGameId": 111})
+	fc.quits("r1", "repair-1")
+	if msg := fc.jobError("repair-1"); !strings.Contains(msg, "n'a pas pu réparer les fichiers du jeu") {
+		t.Errorf("job error = %q, want the repair that failed", msg)
+	}
+}
+
+// The client says that an update is pending even after it ran (seen live). A
+// finished one stays finished until the client says something else of the game,
+// or for a week.
+func TestFinishedUpdateStaysFinished(t *testing.T) {
+	refresh := func(t *testing.T, sess *plugtest.Session, fc *fakeCore, prefix, run string, state map[string]any) bool {
+		t.Helper()
+		state["myIsAutoPatchEnabled"] = false
+		fc.manual()
+		refreshSpec(t, sess, prefix, "refresh-"+run)
+		fc.login(run, "refresh-"+run)
+		fc.waitSend("QueryGetConnectGameStateInfo")
+		fc.event(run, "QueryResultGetConnectGameStateInfo", ownedStates(state))
+		fc.quits(run, "refresh-"+run)
+		fc.waitJobNote("job.done", "refresh-"+run)
+		return listed(t, sess, "111").UpdateAvailable
+	}
+	updated := func(t *testing.T) (*plugtest.Session, *fakeCore, string) {
+		t.Helper()
+		sess, fc, prefix := updateStart(t, nil)
+		begin(t, sess, fc, "game.update", "r1", "update-1", nil)
+		fc.waitSend("QueryGetConnectGameStateInfo")
+		fc.waitSend("MessageDownloadGame")
+		fc.download("r1")
+		fc.event("r1", "MessageDownloadCompleted", map[string]any{"myGameId": 111})
+		fc.quits("r1", "update-1")
+		fc.waitJobNote("job.done", "update-1")
+		if refresh(t, sess, fc, prefix, "r2", map[string]any{}) {
+			t.Fatal("the update that ran is to do again")
+		}
+		return sess, fc, prefix
+	}
+	t.Run("then another one", func(t *testing.T) {
+		sess, fc, prefix := updated(t)
+		if refresh(t, sess, fc, prefix, "r3", map[string]any{"myHasPendingPatch": false}) {
+			t.Error("an update is to do though the client has none")
+		}
+		if !refresh(t, sess, fc, prefix, "r4", map[string]any{}) {
+			t.Error("the client's next update doesn't show")
+		}
+	})
+	t.Run("then damaged", func(t *testing.T) {
+		sess, fc, prefix := updated(t)
+		if !refresh(t, sess, fc, prefix, "r3", map[string]any{"myState": 1, "myIsDownloadNeeded": true}) {
+			t.Error("the client needs a download, and no update shows")
+		}
+	})
+	t.Run("a week later", func(t *testing.T) {
+		sess, fc, prefix := updated(t)
+		data, err := os.ReadFile(keptFile(sess))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := regexp.MustCompile(`"updatedAt": \d+`)
+		if !at.Match(data) {
+			t.Fatalf("the kept library has no date for the update:\n%s", data)
+		}
+		old := at.ReplaceAll(data, []byte(fmt.Sprintf(`"updatedAt": %d`, time.Now().Add(-8*24*time.Hour).Unix())))
+		if err := os.WriteFile(keptFile(sess), old, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !refresh(t, sess, fc, prefix, "r3", map[string]any{}) {
+			t.Error("a week later, the update the client still asks for doesn't show")
+		}
+	})
+	// Launched meanwhile, the game is started. When the client then does
+	// nothing, it was right: it asks for an update in its own window.
+	t.Run("then launched", func(t *testing.T) {
+		sess, fc, prefix := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_START": "0.6"})
+		plantKept(t, sess, prefix, fmt.Sprintf(`{"id":"111","title":"PoP","state":3,"installDir":"C:\\Games\\PoP","updatedAt":%d}`, time.Now().Unix()))
+		call(t, sess, "game.launchSpec", map[string]any{"id": "111"}, nil)
+		fc.login("r1", "")
+		fc.waitSend("MessagePlayGame")
+		fc.event("r1", "MessagePlayStart", map[string]any{"myGameId": 111})
+		fc.quits("r1", "")
+		if state, label := playStatus(t, sess); state != "idle" || !strings.Contains(label, "doit être mis à jour") {
+			t.Errorf("status = %s %q, want the update it needs", state, label)
+		}
+		if !listed(t, sess, "111").UpdateAvailable {
+			t.Error("the update the client asks for isn't to do")
+		}
+	})
+}
+
+// playStatus asks the plugin for game 111's launch.
+func playStatus(t *testing.T, sess *plugtest.Session) (state, label string) {
+	t.Helper()
+	var st struct{ State, Label string }
+	call(t, sess, "game.clientStatus", map[string]any{"id": "111", "since": 0}, &st)
+	return st.State, st.Label
+}
+
+// The client asks for a pending update in a window of its own, which nobody
+// sees, and starts nothing meanwhile: the game isn't started at all. What
+// counts is what the client says in this run, not what was kept.
+func TestLaunchOfAGameWithAnUpdateToDo(t *testing.T) {
+	for _, pending := range []bool{true, false} {
+		sess, fc, prefix := updateStart(t, nil)
+		plantKept(t, sess, prefix, `{"id":"111","title":"PoP","state":3,"installDir":"C:\\Games\\PoP","update":`+strconv.FormatBool(!pending)+`}`)
+		fc.manual()
+		call(t, sess, "game.launchSpec", map[string]any{"id": "111"}, nil)
+		fc.login("r1", "")
+		fc.waitSend("QueryGetConnectGameStateInfo")
+		time.Sleep(200 * time.Millisecond)
+		fc.never("MessagePlayGame")
+		fc.event("r1", "QueryResultGetConnectGameStateInfo", ownedStates(map[string]any{"myHasPendingPatch": pending, "myIsAutoPatchEnabled": false}))
+		if !pending {
+			fc.waitSend("MessagePlayGame")
+			continue
+		}
+		fc.quits("r1", "")
+		fc.never("MessagePlayGame", "MessageCancelPlay")
+		if state, label := playStatus(t, sess); state != "idle" || !strings.Contains(label, "doit être mis à jour") {
+			t.Errorf("status = %s %q, want idle, the update needed first", state, label)
+		}
+		if g := listed(t, sess, "111"); !g.UpdateAvailable {
+			t.Error("the needed update isn't to do")
+		}
+	}
 }
 
 // A cancel before the client's page is up has nobody to ask: the run is
@@ -707,14 +918,15 @@ func TestRepair(t *testing.T) {
 // like an update's.
 func TestVerifyCanceled(t *testing.T) {
 	t.Run("check", func(t *testing.T) {
-		sess, fc, _ := updateStart(t, nil)
+		sess, fc, _ := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_REPLY": "3"})
 		begin(t, sess, fc, "game.verify", "r1", "verify-1", nil)
 		fc.waitSend("MessageVerifyGame")
 		call(t, sess, "job.cancel", map[string]any{"jobId": "verify-1"}, nil)
 		if stop := fc.waitSend("MessageCancelVerifyGame"); payloadNum(stop, "myGameId") != 111 {
 			t.Errorf("MessageCancelVerifyGame = %+v, want game 111", stop.Payload)
 		}
-		fc.event("r1", "MessageVerifyGameCancelled", map[string]any{"myGameId": 111})
+		// The client never answers it (seen live): nothing waits for that.
+		waitFor(t, "the client to be asked to quit", time.Second, func() bool { return fc.sendCount("MessageShutdown") == 1 })
 		fc.quits("r1", "verify-1")
 		fc.noOutcome("verify-1")
 		fc.never("MessagePauseDownload")
@@ -742,17 +954,14 @@ func TestLaunchWithAPendingPatch(t *testing.T) {
 	start := func(t *testing.T) (*plugtest.Session, *fakeCore) {
 		sess, fc, prefix := updateStart(t, nil)
 		plantKept(t, sess, prefix, `{"id":"111","title":"PoP","state":3,"installDir":"C:\\Games\\PoP"}`)
+		fc.library = ownedStates(map[string]any{"myHasPendingPatch": false, "myIsAutoPatchEnabled": false})
 		call(t, sess, "game.launchSpec", map[string]any{"id": "111"}, nil)
 		fc.login("r1", "")
 		fc.waitSend("MessagePlayGame")
 		fc.event("r1", "MessageGamePatchInit", map[string]any{"myGameId": 111, "myIsLaunchOfflineSupported": true})
 		return sess, fc
 	}
-	status := func(t *testing.T, sess *plugtest.Session) (string, string) {
-		var st struct{ State, Label string }
-		call(t, sess, "game.clientStatus", map[string]any{"id": "111", "since": 0}, &st)
-		return st.State, st.Label
-	}
+	status := playStatus
 	t.Run("optional", func(t *testing.T) {
 		sess, fc := start(t)
 		fc.event("r1", "MessageGamePatchInfo", map[string]any{"myIsForced": false, "myIsRequired": false, "myIsNewPatch": true})
