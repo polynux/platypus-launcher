@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Platypus
+Comment=Game launcher for Linux
+Comment[fr]=Lanceur de jeux pour Linux
+Exec=platypus
+Icon=platypus
+Terminal=false
+Type=Application
+Categories=Game;
+StartupWMClass=io.github.polynux.platypus

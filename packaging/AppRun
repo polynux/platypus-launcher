@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts Platypus from the AppImage, or from the unpacked tar.gz. It replaces
+# electron-builder's AppRun, which asks the system's unshare whether user
+# namespaces work: AppArmor answers per program, so that says nothing about us.
+here=$(dirname "$(readlink -f "$0")")
+# Libraries a minimal system may lack. The shell takes this out again before it
+# starts anything (dropAppImageEnv).
+export LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Without user namespaces Chromium would stop before any window. The shell then
+# tells the user (apps/desktop/src/sandbox.ts).
+"$here/resources/platypus-core" userns-probe </dev/null >/dev/null 2>&1 || set -- --no-sandbox "$@"
+exec "$here/platypus" "$@"

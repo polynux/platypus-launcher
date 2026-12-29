@@ -9,6 +9,8 @@ export interface CoreInfo {
   /** The core's art server (127.0.0.1) and the token its requests must carry. */
   artURL: string;
   artToken: string;
+  /** The core's version; "dev" outside a packaged build. */
+  version: string;
 }
 
 interface Pending {
@@ -70,7 +72,7 @@ export class Core {
   private closing = false;
   private started = false;
 
-  info: CoreInfo = { artURL: '', artToken: '' };
+  info: CoreInfo = { artURL: '', artToken: '', version: '' };
 
   /** Events the core emits: {name, data}. */
   onEvent: (name: string, data: unknown) => void = () => {};
@@ -116,7 +118,7 @@ export class Core {
   /** The version handshake; the core starts the App while answering. */
   async initialize(): Promise<void> {
     const hello = (await this.call('initialize', [{ protocol: PROTOCOL }])) as { protocol: string; info?: Partial<CoreInfo> };
-    this.info = { artURL: hello.info?.artURL ?? '', artToken: hello.info?.artToken ?? '' };
+    this.info = { artURL: hello.info?.artURL ?? '', artToken: hello.info?.artToken ?? '', version: hello.info?.version ?? '' };
     this.started = true;
   }
 

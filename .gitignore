@@ -47,3 +47,5 @@ plugins/ubisoft-connect/bin/
 # Packaged distributable (bun run package)
 packaging/dist/
 packaging/stage/
+# Unpacked AppImages (--appimage-extract)
+squashfs-root/

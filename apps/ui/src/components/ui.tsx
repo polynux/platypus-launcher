@@ -7,6 +7,7 @@ import { useVariant } from '../lib/theme';
 import { Badge } from './ds/badge';
 import { ToggleGroup, ToggleGroupItem } from './ds/toggle-group';
 import { TIER_MEANING } from '../lib/compat';
+import { version } from '../../../../package.json';
 
 /*
  * App-level primitives and legacy helpers. src/components/ds/ (shadcn/Radix, see
@@ -16,8 +17,9 @@ import { TIER_MEANING } from '../lib/compat';
 
 export const cx = cn;
 
-/** The launcher version stamped in the shell footers (sidebar, topbar, sourcebar). */
-export const APP_VERSION = 'Platypus 0.2.0';
+/** The launcher version stamped in the shell footers (sidebar, topbar, sourcebar),
+ *  from the root package.json: the one place it is written (docs/packaging.md). */
+export const APP_VERSION = `Platypus ${version}`;
 
 export function Panel({ className, children, as: Tag = 'div' }: { className?: string; children: React.ReactNode; as?: 'div' | 'section' | 'aside' }) {
   return <Tag className={cx('rounded-3xl bg-surface p-5 ring-1 ring-hairline', className)}>{children}</Tag>;

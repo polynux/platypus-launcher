@@ -3,13 +3,22 @@
 # exact dependency, never the system one), the built UI, a trimmed
 # platypus-core binary for linux-x64, and the bundled plugins (steam,
 # linux-compat and runner, in <resources>/plugins next to the core, which
-# installs them on first start). Other store plugins still install per user
-# with plugins/install.sh and approval pins them (see docs/electron.md).
+# installs them on first start). The other store plugins are zipped apart, and
+# approval pins them (see docs/packaging.md).
 appId: io.github.polynux.platypus
 productName: Platypus
+# <version>: the root package.json's, passed by apps/desktop/scripts/package.mjs.
+artifactName: Platypus-${version}-${arch}.${ext}
+# The static AppImage runtime: the default one needs libfuse2, which Ubuntu
+# 24.04+ and Fedora don't install, and its desktop entry always passes
+# --no-sandbox. Our AppRun adds it only where user namespaces are blocked, and
+# the shell then says so (apps/desktop/src/sandbox.ts).
+toolsets:
+  appimage: 1.0.3
 directories:
   app: apps/desktop
-  output: packaging/dist
+  # package.mjs moves it to packaging/dist once everything is built.
+  output: packaging/stage/dist
 files:
   - dist/**
   - package.json
@@ -22,6 +31,15 @@ extraResources:
     to: icon.png
   - from: packaging/stage/bundled-plugins
     to: plugins
+  # The launcher icon, for packages made from the tar.gz (packaging/arch).
+  - from: packaging/icons/platypus.png
+    to: platypus.png
+extraFiles:
+  - from: LICENSE
+    to: LICENSE
+  # Over electron-builder's own, in the AppImage.
+  - from: packaging/AppRun
+    to: AppRun
 asar: true
 linux:
   target:
@@ -32,3 +50,6 @@ linux:
   syncDesktopName: true
   icon: packaging/icons/platypus.png
   description: Game launcher for Linux
+  desktop:
+    entry:
+      Comment[fr]: Lanceur de jeux pour Linux
