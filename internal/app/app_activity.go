@@ -572,6 +572,9 @@ func (a *App) recordJobActivity(j types.Job) {
 		// (issue #209).
 		args["auto"] = "1"
 	}
+	if j.Repair {
+		args["repair"] = "1" // a verify job that repaired (issue #240)
+	}
 	if j.Total > 0 {
 		args["size"] = fmt.Sprint(j.Total)
 	} else if j.Bytes > 0 {

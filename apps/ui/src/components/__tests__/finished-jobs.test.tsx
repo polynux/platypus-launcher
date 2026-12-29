@@ -45,8 +45,8 @@ afterEach(async () => {
   await i18n.changeLanguage('en');
 });
 
-const finish = async (kind: string) => {
-  const job = { id: kind, kind, game_id: 'g1', title: 'Test Game', source: 'steam', percent: 1 };
+const finish = async (kind: string, extra: Record<string, unknown> = {}) => {
+  const job = { id: kind, kind, game_id: 'g1', title: 'Test Game', source: 'steam', percent: 1, ...extra };
   await act(async () => { h.jobs?.([{ ...job, state: 'running' }]); });
   await act(async () => { h.jobs?.([{ ...job, state: 'done' }]); });
 };
@@ -67,6 +67,19 @@ describe('finished jobs', () => {
     // After the startup, which applies the launcher's own language setting.
     await act(async () => { await i18n.changeLanguage(lang); });
     for (const kind of ['move', 'verify', 'remove', 'runner-install', 'client-setup', 'workshop', 'uninstall']) await finish(kind);
+    expect(h.toasts).toEqual(want);
+  });
+
+  // A repair is a verify job with `repair` set (issue #240).
+  it.each([
+    ['en', ['Repaired Test Game', 'Verified Test Game']],
+    ['fr', ['Test Game réparé', 'Test Game vérifié']],
+  ])('tells a repair from a check (%s)', async (lang, want) => {
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText('Test Game').length).toBeGreaterThan(0), { timeout: 5000 });
+    await act(async () => { await i18n.changeLanguage(lang); });
+    await finish('verify', { id: 'repair', repair: true });
+    await finish('verify');
     expect(h.toasts).toEqual(want);
   });
 });

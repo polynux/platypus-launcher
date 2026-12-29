@@ -101,6 +101,19 @@ describe('toActivityRow (the real converter)', () => {
     expect(en.detail).toContain('verified');
     expect(en.detail).not.toContain('undefined');
   });
+
+  // Rows written before the core said so (issue #240) have no `repair`.
+  it.each([
+    ['en', 'repaired Hades', 'verified Hades'],
+    ['fr', 'Hades réparé', 'Hades vérifié'],
+  ])('tells a repair from a check (%s)', async (lang, repaired, verified) => {
+    await i18n.changeLanguage(lang);
+    const detail = (args: Record<string, string>) => toActivityRow({
+      id: 11, ts: Date.now(), kind: 'verify', game_id: 'g1', text_key: 'activity:log.jobDone', args,
+    } as unknown as gen.ActivityEvent, byId([mk('g1', { title: 'Hades' })]), t).detail;
+    expect(detail({ store: 'echo', repair: '1' })).toBe(repaired);
+    expect(detail({ store: 'echo' })).toBe(verified);
+  });
 });
 
 describe('persisted rows on the pages (A4)', () => {

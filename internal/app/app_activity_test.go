@@ -246,6 +246,27 @@ func TestJobActivityRecordsStoreSizeVersion(t *testing.T) {
 	}
 }
 
+// A repair is a verify job too: its row says which it was (issue #240).
+func TestJobActivityTellsARepairFromACheck(t *testing.T) {
+	t.Parallel()
+	a, _ := activityTestApp(t)
+	a.recordJobActivity(types.Job{Kind: "verify", Source: "echo", GameID: "repaired", Title: "One", Repair: true})
+	a.recordJobActivity(types.Job{Kind: "verify", Source: "echo", GameID: "checked", Title: "One"})
+	feed := a.ListActivity(0, 0)
+	if len(feed) != 2 {
+		t.Fatalf("feed has %d rows, want 2", len(feed))
+	}
+	for _, e := range feed {
+		want := ""
+		if e.GameID == "repaired" {
+			want = "1"
+		}
+		if e.Kind != "verify" || e.Args["repair"] != want {
+			t.Errorf("row of %s = %+v, want repair %q", e.GameID, e, want)
+		}
+	}
+}
+
 func TestListActivitySinceAndLimit(t *testing.T) {
 	t.Parallel()
 	a, _ := activityTestApp(t)
