@@ -24,6 +24,7 @@ import (
 func refreshStart(t *testing.T, extra map[string]string) (*plugtest.Session, *fakeCore, string) {
 	t.Helper()
 	sess, fc, prefix := stage1Start(t, extra)
+	fc.manual()
 	encryptCaches(t, sess, prefix)
 	return sess, fc, prefix
 }

@@ -349,11 +349,11 @@ func TestUbisoftHandshake(t *testing.T) {
 	if err := json.Unmarshal(data, &man); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28"}) {
-		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26 1.27 1.28]", man.Protocol.Versions)
+	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28", "1.29"}) {
+		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26 1.27 1.28 1.29]", man.Protocol.Versions)
 	}
-	if man.Version != "0.7.1" {
-		t.Fatalf("manifest version = %q, want 0.7.1", man.Version)
+	if man.Version != "0.8.1" {
+		t.Fatalf("manifest version = %q, want 0.8.1", man.Version)
 	}
 	// The store in the Store browser: the sign-in (connect.ubisoft.com) and
 	// the account pages are subdomains of the first domain, and the store's
@@ -367,14 +367,20 @@ func TestUbisoftHandshake(t *testing.T) {
 			t.Fatal("manifest still requires python3")
 		}
 	}
-	if !slices.Equal(man.Capabilities, []string{"library", "install", "launch"}) {
-		t.Fatalf("manifest capabilities = %v, want [library install launch]", man.Capabilities)
+	if !slices.Equal(man.Capabilities, []string{"library", "install", "launch", "verify"}) {
+		t.Fatalf("manifest capabilities = %v, want [library install launch verify]", man.Capabilities)
 	}
 	var init struct {
 		Protocol     string                     `json:"protocol"`
 		Capabilities []string                   `json:"capabilities"`
 		Features     map[string]map[string]bool `json:"features"`
 	}
+	call(t, s, "initialize",
+		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28", "1.29"}}, &init)
+	if init.Protocol != "1.29" || !slices.Equal(init.Capabilities, []string{"library", "install", "launch", "verify"}) {
+		t.Fatalf("initialize = %+v, want the 1.29 pick with verify", init)
+	}
+	init.Features = nil
 	call(t, s, "initialize",
 		map[string]any{"api": 1, "protocols": []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28"}}, &init)
 	if init.Protocol != "1.28" || !init.Features["library"]["clientRefresh"] || !init.Features["install"]["clientOwnsLocation"] {
@@ -1077,21 +1083,9 @@ func TestUbisoftInstallAnswersClientRun(t *testing.T) {
 	plantInstalls(t, prefix, map[string]string{"635": `C:\Ubisoft\Game`})
 	waitJobEvent(t, sess, "install-1", []string{"job.done"}, 5*time.Second)
 
-	var upd clientRunAnswer
-	call(t, sess, "game.update",
-		map[string]any{"id": "635", "installDir": t.TempDir(), "jobId": "update-1"}, &upd)
-	if !slices.Equal(upd.ClientRun.Args, []string{"uplay://install/635"}) {
-		t.Errorf("update args = %v, want the install URL", upd.ClientRun.Args)
-	}
-	// A pre-existing install is not completion: the update must not finish
-	// until the client rewrites its catalogue cache. Only the catalogue is
-	// touched (the ownership file stays as it was).
-	noJobEvent(t, sess, "update-1", []string{"job.done", "job.failed"}, time.Second)
-	plantCatalogue(t, prefix, [][]byte{
-		configRecord(635, 0, gameYAML("Game", "Game2.exe")),
-		configRecord(636, 0, gameYAML("Other", "Other.exe")),
-	})
-	waitJobEvent(t, sess, "update-1", []string{"job.done"}, 5*time.Second)
+	// An update has no visible way (update_test.go).
+	wantCode(t, sess, "game.update",
+		map[string]any{"id": "635", "installDir": t.TempDir(), "jobId": "update-1"}, -32000)
 
 	var un clientRunAnswer
 	call(t, sess, "game.uninstall",

@@ -72,7 +72,7 @@ func versionsApp(t *testing.T, protocols, caps string) *versionsEnv {
 	}
 	a.jobs.SetOnInstalled(a.recordInstall)
 	a.jobs.SetOnFinished(a.jobFinished)
-	a.jobs.SetOnEnded(a.autoEnded)
+	a.jobs.SetOnEnded(a.jobEnded)
 	a.jobs.SetWaits(a.jobWaits)
 	runCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

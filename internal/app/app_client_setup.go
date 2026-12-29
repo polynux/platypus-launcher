@@ -282,8 +282,11 @@ func (a *App) noteWineClient(source string) (free func()) {
 	a.wineNotes[note] = true
 	return func() {
 		a.wineMu.Lock()
-		defer a.wineMu.Unlock()
 		delete(a.wineNotes, note)
+		a.wineMu.Unlock()
+		if a.jobs != nil {
+			a.jobs.Wake() // an automatic update that waited for it (jobWaits)
+		}
 	}
 }
 

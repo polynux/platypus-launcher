@@ -79,26 +79,34 @@ func (m *coreMoves) end(id string, r *coreRun) {
 // goroutine to unwind. Without a run there is nothing to do: the queue doesn't
 // start a canceled job, and repeats a cancel that lands during its start.
 func (m *coreMoves) stop(ctx context.Context, id string) {
-	m.mu.Lock()
-	r, ok := m.runs[id]
-	m.mu.Unlock()
-	if !ok {
-		return
+	if r := m.of(id); r != nil {
+		r.stop(ctx)
 	}
+}
+
+// stop cancels the run and waits, until ctx ends, for it to unwind.
+func (r *coreRun) stop(ctx context.Context) {
 	r.cancel()
+	r.wait(ctx)
+}
+
+// wait waits, until ctx ends, for the run to end by itself.
+func (r *coreRun) wait(ctx context.Context) {
 	select {
 	case <-r.done:
 	case <-ctx.Done():
 	}
 }
 
-// active reports whether core is running the move of job id.
-func (m *coreMoves) active(id string) bool {
+// of is the run of job id, nil without one.
+func (m *coreMoves) of(id string) *coreRun {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	_, ok := m.runs[id]
-	return ok
+	return m.runs[id]
 }
+
+// active reports whether core is running the move of job id.
+func (m *coreMoves) active(id string) bool { return m.of(id) != nil }
 
 // moveParams are the params of game.move for a job.
 func moveParams(j types.Job) map[string]any {

@@ -25,6 +25,9 @@ func (b jobBackend) Discard(ctx context.Context, j types.Job) error {
 	if err != nil {
 		return err
 	}
+	if run := b.a.clientRuns.of(j.ID); run != nil {
+		run.wait(ctx) // the canceled job's client still quits
+	}
 	err = b.a.plugins.Call(ctx, j.Source, "job.discard", params, nil)
 	if errors.Is(err, plugins.ErrExited) {
 		return apperr.New("jobs.discardStopped", fmt.Sprintf("%s stopped while deleting the data", p.Manifest.Name), map[string]string{"name": p.Manifest.Name})

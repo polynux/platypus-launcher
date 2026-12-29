@@ -58,11 +58,12 @@
 //	ECHO_AUTH_STATUS_DELAY_MS milliseconds auth.status waits before it answers (a slow login check)
 //	ECHO_INSTALLER_SLEEP seconds the fake client installer waits before installing (a cancel window for client.setup tests)
 //	ECHO_SETUP_CONFIRM text making client.setup ask for download confirmation (protocol 1.20)
-//	ECHO_CLIENT_RUN set: game.install/game.update/game.uninstall answer a clientRun command (protocol 1.23) for the core to run in the client prefix, and echo ends the job itself as if it watched the client. Answers regardless of the negotiated protocol, so a 1.20 core run proves the rejection.
+//	ECHO_CLIENT_RUN set: game.install/game.update/game.uninstall (and game.verify, 1.29) answer a clientRun command (protocol 1.23) for the core to run in the client prefix, and echo ends the job itself as if it watched the client. Answers regardless of the negotiated protocol, so a 1.20 core run proves the rejection.
 //	ECHO_CLIENT_RUN_SLEEP seconds the client-run stand-in waits before exiting (a cancel window for clientRun tests)
 //	ECHO_CLIENT_RUN_OWNS set: the answer sets clientOwnsLocation (the client owns installs)
 //	ECHO_CLIENT_RUN_DONE_MS milliseconds before echo ends the clientRun job itself (default 200)
 //	ECHO_CLIENT_RUN_HOLD set: echo never ends the clientRun job (a hold for cancel/launch tests)
+//	ECHO_CLIENT_RUN_QUIT file written on a clientRun job's job.cancel: echo asking its client to quit, as a plugin does over the page bridge (protocol 1.29)
 //	ECHO_OPEN_BUSY     client.openSpec answers -32002: the client can't open right now
 //	ECHO_ISOLATION     JSON isolation (protocol 1.26) added to the wine-client launch, clientRun and client.openSpec answers, whatever was negotiated (so a 1.25 core run proves the refusal)
 //	ECHO_NO_FIND       when set, the wine-client launch spec has no find (an isolated client with a bridge, protocol 1.26)
@@ -193,13 +194,15 @@ var (
 
 // knobs are the capability test settings (see the package comment).
 type knobs struct {
-	Off          []string                   `json:"off"`
-	Extra        []string                   `json:"extra"`
-	Features     map[string]map[string]bool `json:"features"`
-	GameFeatures map[string][]string        `json:"gameFeatures"`
-	Unavailable  []string                   `json:"unavailable"`
-	Missing      []string                   `json:"missing"`
-	InitOmit     bool                       `json:"initOmit"`
+	// ClientRunSize is the size of a clientRun answer (protocol 1.23), none when 0.
+	ClientRunSize int64
+	Off           []string                   `json:"off"`
+	Extra         []string                   `json:"extra"`
+	Features      map[string]map[string]bool `json:"features"`
+	GameFeatures  map[string][]string        `json:"gameFeatures"`
+	Unavailable   []string                   `json:"unavailable"`
+	Missing       []string                   `json:"missing"`
+	InitOmit      bool                       `json:"initOmit"`
 	// FamilyInUse are borrowed game ids in use; FamilyWarn is the seconds a
 	// family.warning counts down from when a borrowed game launches (0: none).
 	FamilyInUse []string `json:"familyInUse"`
@@ -224,10 +227,10 @@ type knobs struct {
 	SettingsDelayMs int  `json:"settingsDelayMs"`
 }
 
-// defaultProtocols is what echo speaks: every revision through 1.28, so it
+// defaultProtocols is what echo speaks: every revision through 1.29, so it
 // meets the highest one Platypus offers (the negotiation picks the best both
 // speak).
-var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28"}
+var defaultProtocols = []string{"1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29"}
 
 var (
 	knobMu  sync.Mutex
@@ -287,6 +290,7 @@ func configure(raw json.RawMessage) {
 	set("termsAskedOnly", &kn.TermsAskedOnly)
 	set("settingsRefuse", &kn.SettingsRefuse)
 	set("settingsDelayMs", &kn.SettingsDelayMs)
+	set("clientRunSize", &kn.ClientRunSize)
 }
 
 // manifestCapabilities reads the capabilities plugin.json declares; Platypus runs
@@ -789,6 +793,9 @@ func dispatch(method string, raw json.RawMessage) (any, error) {
 		if c, ok := cancels[p.JobID]; ok {
 			close(c)
 			delete(cancels, p.JobID)
+			if quit := os.Getenv("ECHO_CLIENT_RUN_QUIT"); quit != "" {
+				_ = os.WriteFile(quit, nil, 0o644)
+			}
 		}
 		jobsMu.Unlock()
 		return nil, nil
@@ -1126,52 +1133,19 @@ func startUninstall(p params) (any, error) {
 // this job. Echo ends the job itself after doneMs, like a watch of the
 // client's state would; HOLD leaves it running for cancel/launch tests.
 func startClientRun(p params, stop chan struct{}) (any, error) {
-	stMu.Lock()
-	prefix := st.ClientPrefix
-	stMu.Unlock()
-	if prefix == "" {
-		return nil, fmt.Errorf("Echo client isn't set up yet (no client prefix)")
-	}
-	dir := filepath.Join(prefix, "drive_c", "echo-client")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	exe := filepath.Join(dir, "client-run.sh")
-	script := "#!/bin/sh\nsleep \"${ECHO_CLIENT_RUN_SLEEP:-30}\"\n"
-	// Renamed into place: a canceled run of the last job may still be
-	// executing the old one ("text file busy").
-	if err := os.WriteFile(exe+".new", []byte(script), 0o755); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(exe+".new", exe); err != nil {
-		return nil, err
-	}
-	out := map[string]any{"clientRun": withIsolation(map[string]any{"exe": exe, "args": []string{p.ID}})}
-	if os.Getenv("ECHO_CLIENT_RUN_OWNS") != "" {
-		out["clientOwnsLocation"] = true
-	}
-	if os.Getenv("ECHO_CLIENT_RUN_HOLD") != "" {
-		return out, nil
-	}
-	doneMs := 200
-	if v, err := strconv.Atoi(os.Getenv("ECHO_CLIENT_RUN_DONE_MS")); err == nil && v >= 0 {
-		doneMs = v
+	out, err := clientRunAnswer(p)
+	if err != nil || os.Getenv("ECHO_CLIENT_RUN_HOLD") != "" {
+		return out, err
 	}
 	uninstall := p.InstallDir == ""
 	owns := os.Getenv("ECHO_CLIENT_RUN_OWNS") != ""
 	stMu.Lock()
-	prefix = st.ClientPrefix
+	prefix := st.ClientPrefix
 	stMu.Unlock()
 	go func() {
-		defer func() {
-			jobsMu.Lock()
-			delete(cancels, p.JobID)
-			jobsMu.Unlock()
-		}()
-		select {
-		case <-stop:
+		defer jobEnd(p.JobID)
+		if !pause(stop, clientRunDuration()) {
 			return
-		case <-time.After(time.Duration(doneMs) * time.Millisecond):
 		}
 		if uninstall {
 			stMu.Lock()
@@ -1216,6 +1190,52 @@ func startClientRun(p params, stop chan struct{}) (any, error) {
 		stMu.Unlock()
 		notify("job.done", map[string]any{"jobId": p.JobID, "installed": installedAnswer(rec)})
 	}()
+	return out, nil
+}
+
+// clientRunDuration is how long echo's client works before echo ends the job.
+func clientRunDuration() time.Duration {
+	if v, err := strconv.Atoi(os.Getenv("ECHO_CLIENT_RUN_DONE_MS")); err == nil && v >= 0 {
+		return time.Duration(v) * time.Millisecond
+	}
+	return 200 * time.Millisecond
+}
+
+// clientRunAnswer writes the stand-in client and names it as the command to run.
+func clientRunAnswer(p params) (map[string]any, error) {
+	stMu.Lock()
+	prefix := st.ClientPrefix
+	stMu.Unlock()
+	if prefix == "" {
+		return nil, fmt.Errorf("Echo client isn't set up yet (no client prefix)")
+	}
+	dir := filepath.Join(prefix, "drive_c", "echo-client")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	exe := filepath.Join(dir, "client-run.sh")
+	sleep := os.Getenv("ECHO_CLIENT_RUN_SLEEP")
+	if sleep == "" {
+		sleep = "30"
+	}
+	script := "#!/bin/sh\nsleep \"${ECHO_CLIENT_RUN_SLEEP:-" + sleep + "}\"\n" // the core's own environment wins
+	// Renamed into place: a canceled run of the last job may still be
+	// executing the old one ("text file busy").
+	if err := os.WriteFile(exe+".new", []byte(script), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(exe+".new", exe); err != nil {
+		return nil, err
+	}
+	out := map[string]any{"clientRun": withIsolation(map[string]any{"exe": exe, "args": []string{p.ID}})}
+	if os.Getenv("ECHO_CLIENT_RUN_OWNS") != "" {
+		out["clientOwnsLocation"] = true
+	}
+	knobMu.Lock()
+	defer knobMu.Unlock()
+	if kn.ClientRunSize != 0 {
+		out["size"] = kn.ClientRunSize
+	}
 	return out, nil
 }
 

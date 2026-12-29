@@ -317,7 +317,7 @@ export function atlasSummary(
         + tweaks.filter((tw) => tweakApplied(game.settings, tw)).length;
       const suggested = tweaks.filter((tw) => !tweakApplied(game.settings, tw)).length;
       const a = applied ? t('atlas:summary.applied', { count: applied }) : t('atlas:summary.noneApplied');
-      return suggested ? `${a}, ${suggested} suggested` : (a as string);
+      return suggested ? `${a}, ${t('game:compatTab.suggestedMeta', { count: suggested })}` : (a as string);
     }
     case 'env': {
       const n = Object.keys(game.settings.env_vars ?? {}).length;

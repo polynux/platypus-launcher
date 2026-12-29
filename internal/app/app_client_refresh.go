@@ -29,6 +29,9 @@ const (
 	// refreshes it too, so what waits is what changed elsewhere, a purchase
 	// mostly: a week bounds that, for one short client start a week.
 	refreshMaxAge = 7 * 24 * time.Hour
+	// refreshMaxAgeAuto is that age while automatic updates are on: the
+	// client is also the only one to say that a game has an update.
+	refreshMaxAgeAuto = 24 * time.Hour
 	// refreshCeiling ends a run whose plugin never does. A plugin bounds its
 	// own steps well below it; a run normally takes about 15 s.
 	refreshCeiling = 15 * time.Minute
@@ -122,7 +125,11 @@ func (a *App) listSource(s stores.Store) (games []types.Game, due bool, err erro
 		due = plugins.IsUnavailable(err)
 		if at := p.RefreshedAt(); err == nil && at != nil {
 			read := time.Unix(*at, 0)
-			due = time.Since(read) > refreshMaxAge
+			maxAge := refreshMaxAge
+			if a.settings.AutoUpdate() {
+				maxAge = refreshMaxAgeAuto
+			}
+			due = time.Since(read) > maxAge
 			if a.refreshes.readAt(s.ID(), read) {
 				a.clientChanged(s.ID())
 			}

@@ -185,8 +185,9 @@ func (s *VersionSet) UnmarshalJSON(data []byte) error {
 // library refreshes through the store's client (the client.refreshSpec method,
 // library.list's refreshedAt, the clientRefresh feature of library); 1.28 adds
 // launch choices (the game.launchChoices method, the choice param of
-// game.launchSpec).
-var SupportedProtocols = []Version{{1, 0}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {1, 6}, {1, 7}, {1, 8}, {1, 9}, {1, 10}, {1, 11}, {1, 12}, {1, 13}, {1, 14}, {1, 15}, {1, 16}, {1, 17}, {1, 18}, {1, 19}, {1, 20}, {1, 21}, {1, 22}, {1, 23}, {1, 24}, {1, 25}, {1, 26}, {1, 27}, {1, 28}}
+// game.launchSpec); 1.29 adds the clientRun answer of game.verify, and sends
+// the job.cancel of a clientRun job before the core stops the client.
+var SupportedProtocols = []Version{{1, 0}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {1, 6}, {1, 7}, {1, 8}, {1, 9}, {1, 10}, {1, 11}, {1, 12}, {1, 13}, {1, 14}, {1, 15}, {1, 16}, {1, 17}, {1, 18}, {1, 19}, {1, 20}, {1, 21}, {1, 22}, {1, 23}, {1, 24}, {1, 25}, {1, 26}, {1, 27}, {1, 28}, {1, 29}}
 
 // InviteVersion is the first protocol revision with game invites: a plugin
 // below it sends no social.invite and no join fields.
@@ -237,6 +238,17 @@ var RefreshVersion = Version{1, 27}
 // game.launchSpec names the one the user picked (choice). An older plugin is
 // sent neither and starts the store's default.
 var LaunchChoicesVersion = Version{1, 28}
+
+// ClientVerifyVersion is the first protocol revision whose game.verify may
+// answer a clientRun command, like game.install (issue #10). An older
+// plugin's is refused.
+var ClientVerifyVersion = Version{1, 29}
+
+// CancelFirstVersion is the first protocol revision whose job.cancel reaches
+// the plugin before the core stops the job's clientRun command, so the plugin
+// can pause the client's work and quit it (issue #10). An older plugin hears
+// of it once the command is stopped.
+var CancelFirstVersion = Version{1, 29}
 
 // Negotiate picks the highest version both sides speak.
 func Negotiate(offered VersionSet, supported []Version) (Version, bool) {

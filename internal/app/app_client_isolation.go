@@ -16,6 +16,7 @@ import (
 
 	"platypus/internal/apperr"
 	"platypus/internal/clientns"
+	"platypus/internal/jobs"
 	"platypus/internal/jsonrpc"
 	"platypus/internal/plugins"
 	"platypus/internal/session"
@@ -209,8 +210,34 @@ func enterNamespaces(pid int) []string {
 // answered, then client.bridgeState "closed".
 func (a *App) closeBridgeRun(run *bridgeRun, jobID string) {
 	run.close()
-	a.bridges.remove(run)
 	a.bridgeNotify(run.source, "client.bridgeState", plugins.BridgeState{Run: run.id, State: "closed", JobID: jobID})
+	a.bridges.remove(run)
+	if a.jobs != nil {
+		a.jobs.Wake() // what waited for the client (jobWaits)
+	}
+	// A launch's run may have read the library, or learnt that the game needs
+	// an update, and so may a job's that was cut short. A job that finishes
+	// lists the store by itself (jobFinished).
+	if jobID == "" || a.jobCutShort(run.source, jobID) {
+		a.invalidateLibrary(run.source)
+		a.clientChanged(run.source)
+	}
+}
+
+// jobCutShort says whether job was canceled or paused (or already queued again)
+// in a store whose client reads the library. A plain check changes nothing
+// there. The game's disk entry goes too: the job may have written its files.
+func (a *App) jobCutShort(source, job string) bool {
+	if a.jobs == nil || !a.refreshesLibrary(source) {
+		return false
+	}
+	for _, j := range a.jobs.List() {
+		if j.ID == job && j.State != jobs.StateRunning && (j.Kind != jobs.KindVerify || j.Repair) {
+			a.invalidateDiskGame(j.GameID)
+			return true
+		}
+	}
+	return false
 }
 
 // bridgeNotify sends one bridge notification to the plugin. A plugin that
@@ -472,6 +499,31 @@ func (t *bridgeTracker) orphan(source string) (unfollowed []string) {
 		}
 	}
 	return unfollowed
+}
+
+// open says whether a run of source isn't over: a job's (or a refresh's), or
+// any other, a launch's mostly.
+func (t *bridgeTracker) open(source string, job bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.runs {
+		if r.source == source && (r.job != "") == job {
+			return true
+		}
+	}
+	return false
+}
+
+// has says whether a job's client runs with a page bridge.
+func (t *bridgeTracker) has(job string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.runs {
+		if r.job == job {
+			return true
+		}
+	}
+	return false
 }
 
 // finishing says whether the job's client exited by itself, and what it left

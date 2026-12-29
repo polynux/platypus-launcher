@@ -493,7 +493,8 @@
     "crashBanner": "The last launch crashed.",
     "seeFixes": "See fixes",
     "suggestedTitle": "Suggested tweaks",
-    "suggestedMeta": "{{count}} suggested",
+    "suggestedMeta_one": "{{count}} suggested",
+    "suggestedMeta_other": "{{count}} suggested",
     "apply": "Apply",
     "notesTitle": "Community notes",
     "noNotes": "No notes yet."

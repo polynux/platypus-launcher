@@ -85,7 +85,24 @@ func TestVerifyReportsDamageThenRepairRestoresIt(t *testing.T) {
 	if _, err := e.a.RepairGame(game); err == nil {
 		t.Fatal("a repair ran before any check")
 	}
+	// A check leaves what is listed and measured alone, a repair doesn't.
+	measured := func() bool {
+		e.a.diskUsage.mu.Lock()
+		defer e.a.diskUsage.mu.Unlock()
+		return len(e.a.diskUsage.snap.Games) == 1
+	}
+	e.a.diskUsage.snap.Games = []types.GameSize{{GameID: game.ID}}
+	listings := func() int {
+		if _, err := e.a.GetLibrary(); err != nil {
+			t.Fatal(err)
+		}
+		return e.calls(t)["library.list"]
+	}
+	before := listings()
 	check := e.waitJobDone(t, e.queueVerify(t, game).ID)
+	if n := listings(); n != before || !measured() {
+		t.Errorf("after a check: listed %d times more, measured %v; want neither touched", n-before, measured())
+	}
 	if check.Verify == nil || check.Verify.Damaged != 3 || check.Verify.Repaired != 0 || check.Verify.Checked == 0 {
 		t.Fatalf("check report = %+v", check.Verify)
 	}
@@ -94,6 +111,9 @@ func TestVerifyReportsDamageThenRepairRestoresIt(t *testing.T) {
 		t.Fatalf("repair after a damaged check: %v", err)
 	}
 	fixed := e.waitJobDone(t, repair.ID)
+	if n := listings(); n != before+1 || measured() {
+		t.Errorf("after a repair: listed %d times more, still measured %v; want both read again", n-before, measured())
+	}
 	if fixed.Verify == nil || fixed.Verify.Repaired != 3 || fixed.Verify.Damaged != 0 {
 		t.Fatalf("repair report = %+v", fixed.Verify)
 	}

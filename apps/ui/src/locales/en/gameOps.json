@@ -64,7 +64,9 @@
     "damagedTitle_one": "{{count}} file damaged — Repair?",
     "damagedTitle_other": "{{count}} files damaged — Repair?",
     "damageDetail": "{{damaged}} damaged, {{missing}} missing, of {{checked}} files checked. A repair restores them from the store.",
+    "damageDetailUncounted": "A repair restores them from the store.",
     "allClean": "All {{checked}} files check out.",
+    "allCleanUncounted": "All files check out.",
     "repair": "Repair",
     "notNow": "Not now",
     "startError": "Platypus couldn't start the check."

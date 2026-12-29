@@ -11,11 +11,13 @@
 //
 // Speaks Platypus's plugin protocol (api 1, docs/plugins/protocol.md): JSON-RPC
 // 2.0 over stdin/stdout, one object per line. Negotiates 1.20, 1.23, 1.25,
-// 1.26, 1.27 or 1.28 (whichever the core offers highest): the `install` capability is on only
-// over 1.23 and later, where game.install/game.update/game.uninstall answer a
-// clientRun command (`uplay://install/<id>` / `uplay://uninstall/<id>`) the
-// core runs in the pinned client prefix as part of the plugin's job, and the
-// plugin ends the job from its watch of the client's on-disk install state.
+// 1.26, 1.27, 1.28 or 1.29 (whichever the core offers highest): the `install`
+// capability is on only over 1.23 and later, where game.install and
+// game.uninstall answer a clientRun command the core runs in the pinned client
+// prefix as part of the plugin's job: the hidden client over 1.26 (stage 1),
+// else `uplay://install/<id>` / `uplay://uninstall/<id>`, whose job the plugin
+// ends from its watch of the client's on-disk install state. game.update and,
+// over 1.29, game.verify only run the hidden client.
 //
 // The files split by concern:
 //
@@ -25,10 +27,11 @@
 //   - installer.go: the pinned Connect installer and client.setup.
 //   - client.go: the client specs (launchSpec, openSpec, refreshSpec,
 //     clientRun) and clientStatus.
-//   - jobs.go: the install/update/uninstall watch that ends the core's job.
+//   - jobs.go: the jobs' answers, and the visible client's install/uninstall
+//     watch that ends the core's job.
 //   - process.go: the /proc scan behind the signin heuristic.
-//   - isolation.go, stage1.go, realign.go, regedit.go: stage 1 over protocol
-//     1.26 (issue #217): the hidden, isolated, short-lived client driven over
+//   - isolation.go, stage1.go, update.go, realign.go, regedit.go: stage 1 over
+//     protocol 1.26 (issue #217): the hidden, isolated, short-lived client driven over
 //     the core's page bridge, and the prefix preparation before it starts.
 //   - cmd/platypus-hide: the Windows helper every hidden run starts the client
 //     through, so that its windows don't show (issue #236).
@@ -62,17 +65,19 @@ import (
 
 const (
 	api           = 1
-	pluginVersion = "0.7.1"
+	pluginVersion = "0.8.1"
 )
 
 // protocols are the versions spoken: 1.20 (setup + launch), 1.23 (plus
 // install via clientRun, and the signin clientStatus state) and 1.25 (plus
 // client.openSpec, so the card can open the client with no game), 1.26
 // (plus isolated client runs and their page bridge: stage 1), 1.27 (plus
-// client.refreshSpec, so the core can have the library read again) and 1.28
-// (plus game.launchChoices, the client's launch entries of a game). The
-// install capability is on only when 1.23 or later is negotiated.
-var protocols = []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28"}
+// client.refreshSpec, so the core can have the library read again), 1.28
+// (plus game.launchChoices, the client's launch entries of a game) and 1.29
+// (plus game.verify through the client, and a job.cancel that comes before the
+// client is stopped). The install capability is on only when 1.23 or later is
+// negotiated, verify only over 1.29.
+var protocols = []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28", "1.29"}
 
 // codeUnavailable is the "library not readable" state: -32002 is the
 // protocol's "unavailable right now", which the core shows as a library
@@ -99,8 +104,8 @@ var locales = map[string]map[string]string{
 			"few minutes: try again then",
 		"client_game": "A game is running through Ubisoft Connect: stop it " +
 			"first, then try again",
-		"client_job": "Ubisoft Connect is installing or uninstalling a game: " +
-			"stop that first or let it finish, then try again",
+		"client_job": "Ubisoft Connect is working on a game (install, update, " +
+			"check or uninstall): stop that first or let it finish, then try again",
 		"client_refresh": "Ubisoft Connect is reading your library in the " +
 			"background: try again in a moment",
 		"client_stuck": "Ubisoft Connect finished, but its hidden client " +
@@ -111,15 +116,35 @@ var locales = map[string]map[string]string{
 			"so Ubisoft games can't be read or started hidden. An administrator " +
 			"can allow it by changing that sysctl, for every app; a fix is " +
 			"tracked in Platypus issue #10",
-		"client_closed":     "Ubisoft Connect closed before it finished",
-		"no_answer":         "Ubisoft Connect isn't answering: try again (it stalled at: %s)",
-		"step_sign_in":      "signing in",
-		"game_closed":       "The game closed or crashed while it was starting",
-		"no_space":          "Not enough disk space: the game needs %s, %s free",
-		"terms_timeout":     "The licence wasn't accepted in time",
-		"not_on_disk":       "Ubisoft Connect finished, but %s isn't installed on disk",
-		"still_on_disk":     "Ubisoft Connect finished, but %s is still installed",
-		"licence_title":     "Ubisoft licence (%s)",
+		"client_closed": "Ubisoft Connect closed before it finished",
+		"no_answer":     "Ubisoft Connect isn't answering: try again (it stalled at: %s)",
+		"step_sign_in":  "signing in",
+		"game_closed":   "The game closed or crashed while it was starting",
+		"no_space":      "Not enough disk space: the game needs %s, %s free",
+		"terms_timeout": "The licence wasn't accepted in time",
+		"not_on_disk":   "Ubisoft Connect finished, but %s isn't installed on disk",
+		"still_on_disk": "Ubisoft Connect finished, but %s is still installed",
+		"licence_title": "Ubisoft licence (%s)",
+		"needs_update": "This game must be updated before it can start: run its " +
+			"update in Platypus, then try again",
+		"download_failed": "Ubisoft Connect couldn't download the game's files: %s",
+		"download_prompt": "Ubisoft Connect asks for something Platypus can't " +
+			"answer (%s): open it from its card in Plugins and finish there, then " +
+			"try again",
+		"launch_stuck": "Ubisoft Connect didn't start the game: it may be waiting " +
+			"for an answer in its own window. Open it from its card in Plugins, " +
+			"start the game there once, then try again",
+		"verify_failed":     "Ubisoft Connect couldn't check the game's files: try again",
+		"repair_failed":     "Ubisoft Connect couldn't repair the game's files: check them again",
+		"old_core":          "this version of Platypus is too old",
+		"error_unknown":     "unknown error",
+		"error_disk":        "the disk reported an error",
+		"error_disk_full":   "the disk is full",
+		"error_disk_access": "the game's folder can't be written to",
+		"error_rights":      "it lacks the rights it needs",
+		"error_folder":      "the game's folder can't be reached",
+		"error_network":     "the connection to Ubisoft failed",
+		"error_path":        "the game folder's path is too long",
 		"status_starting":   "Starting Ubisoft Connect in the background",
 		"status_signing_in": "Signing in to Ubisoft Connect",
 		"status_launching":  "Starting %s in Ubisoft Connect",
@@ -140,8 +165,9 @@ var locales = map[string]map[string]string{
 			"qui peut prendre jusqu'à quelques minutes : réessayez ensuite",
 		"client_game": "Un jeu est en cours via Ubisoft Connect : arrêtez-le " +
 			"d'abord, puis réessayez",
-		"client_job": "Ubisoft Connect installe ou désinstalle un jeu : " +
-			"arrêtez l'opération d'abord ou laissez-la finir, puis réessayez",
+		"client_job": "Ubisoft Connect travaille sur un jeu (installation, mise " +
+			"à jour, vérification ou désinstallation) : arrêtez l'opération d'abord " +
+			"ou laissez-la finir, puis réessayez",
 		"client_refresh": "Ubisoft Connect lit votre bibliothèque en " +
 			"arrière-plan : réessayez dans un instant",
 		"client_stuck": "Ubisoft Connect a terminé, mais son client caché " +
@@ -153,15 +179,35 @@ var locales = map[string]map[string]string{
 			"cachée. Un administrateur peut l'autoriser en changeant ce réglage " +
 			"sysctl, pour toutes les applications ; le correctif est suivi dans " +
 			"le ticket #10 de Platypus",
-		"client_closed":     "Ubisoft Connect s'est fermé avant d'avoir terminé",
-		"no_answer":         "Ubisoft Connect ne répond pas : réessayez (étape bloquée : %s)",
-		"step_sign_in":      "connexion",
-		"game_closed":       "Le jeu s'est fermé ou a planté au démarrage",
-		"no_space":          "Pas assez d'espace disque : le jeu demande %s, %s libres",
-		"terms_timeout":     "La licence n'a pas été acceptée à temps",
-		"not_on_disk":       "Ubisoft Connect a terminé, mais %s n'est pas installé sur le disque",
-		"still_on_disk":     "Ubisoft Connect a terminé, mais %s est toujours installé",
-		"licence_title":     "Licence Ubisoft (%s)",
+		"client_closed": "Ubisoft Connect s'est fermé avant d'avoir terminé",
+		"no_answer":     "Ubisoft Connect ne répond pas : réessayez (étape bloquée : %s)",
+		"step_sign_in":  "connexion",
+		"game_closed":   "Le jeu s'est fermé ou a planté au démarrage",
+		"no_space":      "Pas assez d'espace disque : le jeu demande %s, %s libres",
+		"terms_timeout": "La licence n'a pas été acceptée à temps",
+		"not_on_disk":   "Ubisoft Connect a terminé, mais %s n'est pas installé sur le disque",
+		"still_on_disk": "Ubisoft Connect a terminé, mais %s est toujours installé",
+		"licence_title": "Licence Ubisoft (%s)",
+		"needs_update": "Ce jeu doit être mis à jour avant de pouvoir se lancer : " +
+			"lancez sa mise à jour dans Platypus, puis réessayez",
+		"download_failed": "Ubisoft Connect n'a pas pu télécharger les fichiers du jeu : %s",
+		"download_prompt": "Ubisoft Connect demande une étape que Platypus ne sait " +
+			"pas faire (%s) : ouvrez-le depuis sa carte dans Extensions pour la " +
+			"terminer, puis réessayez",
+		"launch_stuck": "Ubisoft Connect n'a pas lancé le jeu : il attend " +
+			"peut-être une réponse dans sa propre fenêtre. Ouvrez-le depuis sa " +
+			"carte dans Extensions, lancez-y le jeu une fois, puis réessayez",
+		"verify_failed":     "Ubisoft Connect n'a pas pu vérifier les fichiers du jeu : réessayez",
+		"repair_failed":     "Ubisoft Connect n'a pas pu réparer les fichiers du jeu : relancez une vérification",
+		"old_core":          "cette version de Platypus est trop ancienne",
+		"error_unknown":     "erreur inconnue",
+		"error_disk":        "le disque a signalé une erreur",
+		"error_disk_full":   "le disque est plein",
+		"error_disk_access": "impossible d'écrire dans le dossier du jeu",
+		"error_rights":      "il lui manque des droits",
+		"error_folder":      "le dossier du jeu est inaccessible",
+		"error_network":     "la connexion à Ubisoft a échoué",
+		"error_path":        "le chemin du dossier du jeu est trop long",
 		"status_starting":   "Démarrage d'Ubisoft Connect en arrière-plan",
 		"status_signing_in": "Connexion à Ubisoft Connect",
 		"status_launching":  "Lancement de %s dans Ubisoft Connect",
@@ -388,7 +434,8 @@ func pickProtocol(offered []string) string {
 
 // negotiatedSince reports whether version, one of protocols, or a later one
 // was negotiated: 1.23 for the install capability, 1.26 for isolated runs
-// (stage 1), 1.27 for library refreshes, 1.28 for launch choices.
+// (stage 1), 1.27 for library refreshes, 1.28 for launch choices, 1.29 for
+// checks and a cancel the client can still hear.
 func negotiatedSince(version string) bool {
 	stateMu.Lock()
 	defer stateMu.Unlock()
@@ -426,6 +473,9 @@ func initialize(p params) (any, error) {
 	if picked != "1.20" {
 		caps = []string{"library", "install", "launch"}
 	}
+	if picked == "1.29" {
+		caps = append(caps, "verify")
+	}
 	stateMu.Lock()
 	negotiated = picked
 	stateMu.Unlock()
@@ -447,6 +497,7 @@ var methods = map[string]func(params) (any, error){
 	"game.details":       gameDetails,
 	"game.install":       func(p params) (any, error) { return startClientCommand(p, "install") },
 	"game.update":        func(p params) (any, error) { return startClientCommand(p, "update") },
+	"game.verify":        func(p params) (any, error) { return startClientCommand(p, "verify") },
 	"game.uninstall":     func(p params) (any, error) { return startClientCommand(p, "uninstall") },
 	"job.cancel":         jobCancel,
 	"client.setup":       clientSetup,

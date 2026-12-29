@@ -493,7 +493,8 @@
     "crashBanner": "Le dernier lancement a planté.",
     "seeFixes": "Voir les correctifs",
     "suggestedTitle": "Ajustements suggérés",
-    "suggestedMeta": "{{count}} suggérés",
+    "suggestedMeta_one": "{{count}} suggéré",
+    "suggestedMeta_other": "{{count}} suggérés",
     "apply": "Appliquer",
     "notesTitle": "Notes de la communauté",
     "noNotes": "Aucune note pour l'instant."
