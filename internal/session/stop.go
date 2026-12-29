@@ -29,8 +29,8 @@ const (
 	// to report its end, before the whole client run is ended: two polls.
 	noGameWait = 2 * pollEvery
 
-	// How often a stop of a client run's game, and the session it waits for,
-	// look at it.
+	// How often a stop of a client run's game, and the session of any game
+	// being stopped, look at it.
 	stopPoll = 200 * time.Millisecond
 
 	// Shown as the reason of a "stopped" event when the user asked for it.
@@ -159,20 +159,15 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 	if force {
 		e.forceReq = true
 	}
-	pid, runStop, game := e.pid, e.runStop, e.clientGame
+	pid, runStop := e.pid, e.runStop
 	t.mu.Unlock()
 
 	if first {
-		var note types.Notice
-		if game != nil && pid != 0 && !force && !game.Unfollowed() {
-			if pids, _ := gameProcesses(pid, game); len(pids) > 0 {
-				note = types.NewNotice("session.clientFinishing",
-					"The game is closing, then "+game.Client+" finishes in the background (syncing your saves, for example), which can take a few minutes. Forcing the stop now closes "+game.Client+" too, before it can do that.",
-					map[string]string{"client": game.Client})
-			}
+		t.setMessage(gameID, types.Notice{})
+		t.emit(types.SessionEvent{GameID: gameID, State: "stopping", PID: pid})
+		if pid == 0 && !force {
+			go t.offerForceUnstarted(e)
 		}
-		t.setMessage(gameID, note)
-		t.emit(noticeEvent(gameID, "stopping", pid, note))
 	}
 	switch {
 	case pid == 0 && runStop != nil:
@@ -191,6 +186,36 @@ func (t *Tracker) Stop(gameID string, force bool) error {
 	return nil
 }
 
+// offerForce offers a forced stop to the user, with note, or withdraws it. A
+// plain stop offers it when the game is still there after the grace period, and
+// withdraws it once the game is gone, however long the session goes on. pid is
+// the one the caller stops: a game that appeared since is another stop's.
+func (t *Tracker) offerForce(e *entry, pid int, on bool, note types.Notice) {
+	e.offers.Lock()
+	defer e.offers.Unlock()
+	t.mu.Lock()
+	if e.ended || e.pid != pid || e.canForce == on {
+		t.mu.Unlock()
+		return
+	}
+	e.canForce, e.message = on, note
+	ev := noticeEvent(e.gameID, "stopping", pid, note)
+	t.mu.Unlock()
+	ev.CanForce = on
+	t.emit(ev)
+}
+
+// offerForceUnstarted offers a forced stop of a launch whose game still hasn't
+// appeared after the grace period.
+func (t *Tracker) offerForceUnstarted(e *entry) {
+	select {
+	case <-e.done:
+		return
+	case <-time.After(t.grace):
+	}
+	t.offerForce(e, 0, true, types.Notice{})
+}
+
 // deliverPending sends a stop that was requested before the pid was known.
 func (t *Tracker) deliverPending(e *entry) {
 	t.mu.Lock()
@@ -206,6 +231,9 @@ func (t *Tracker) deliverPending(e *entry) {
 // deliver sends SIGTERM and schedules the SIGKILL fallback, unless closing
 // the game alone is enough (stopClientGame).
 func (t *Tracker) deliver(e *entry, force bool) {
+	t.mu.Lock()
+	pid := e.pid
+	t.mu.Unlock()
 	go func() {
 		if !force && t.stopClientGame(e) {
 			return
@@ -217,6 +245,9 @@ func (t *Tracker) deliver(e *entry, force bool) {
 		select {
 		case <-e.done:
 		case <-time.After(t.grace):
+			if e.clientGame == nil { // else stopClientGame closed the game already
+				t.offerForce(e, pid, true, types.Notice{})
+			}
 			t.kill(e, true)
 		}
 	}()
@@ -240,6 +271,7 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 		pids, programs := gameProcesses(run, game)
 		switch {
 		case len(pids) == 0:
+			t.offerForce(e, run, false, types.Notice{})
 			if game.Unfollowed() {
 				return false
 			}
@@ -250,6 +282,13 @@ func (t *Tracker) stopClientGame(e *entry) bool {
 			kill = time.Now().Add(t.grace)
 			giveUp = kill.Add(t.clientEnd)
 		case time.Now().After(kill):
+			var note types.Notice
+			if !game.Unfollowed() {
+				note = types.NewNotice("session.clientFinishing",
+					"The game is closing, then "+game.Client+" finishes in the background (syncing your saves, for example), which can take a few minutes. Forcing the stop now closes "+game.Client+" too, before it can do that.",
+					map[string]string{"client": game.Client})
+			}
+			t.offerForce(e, run, true, note)
 			for _, pid := range pids {
 				if p, err := os.FindProcess(pid); err == nil {
 					_ = p.Kill()
@@ -306,6 +345,11 @@ func (t *Tracker) emitStopped(gameID string, e *entry) {
 // has undone what the session held. ran is false for a client launch whose
 // game never appeared.
 func (t *Tracker) emitEnd(e *entry, ran bool, ev types.SessionEvent) {
+	e.offers.Lock()
+	t.mu.Lock()
+	e.ended = true
+	t.mu.Unlock()
+	e.offers.Unlock()
 	if e.onEnd != nil {
 		e.onEnd(ran)
 	}

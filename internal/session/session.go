@@ -72,6 +72,7 @@ type Tracker struct {
 // store-client launches); state/pid/message mirror the last emitted event
 // so late subscribers can hydrate via Snapshot (CORE-1).
 type entry struct {
+	gameID         string
 	cmd            *exec.Cmd
 	state          string
 	pid            int
@@ -92,6 +93,11 @@ type entry struct {
 	onEnd    func(ran bool)
 	stopping bool // the user asked to stop it
 	forceReq bool // ... and asked for SIGKILL before a pid was known
+	canForce bool // ... and may force it now (see offerForce)
+	// offers orders the offers of a forced stop with the game's appearance and
+	// the session's last event: none comes once ended is set.
+	offers sync.Mutex
+	ended  bool
 	// sessLog is an output log the launch writes to besides its own
 	// process (a wine-client launch's client command, protocol 1.20);
 	// closed when the launch is no longer tracked.
@@ -165,6 +171,7 @@ func (t *Tracker) Snapshot() []types.SessionEvent {
 			Code:         e.message.Code,
 			Params:       e.message.Params,
 			ClientStatus: status,
+			CanForce:     e.canForce,
 		})
 	}
 	return out
@@ -182,7 +189,7 @@ func (t *Tracker) tryClaim(gameID string, cmd *exec.Cmd) *entry {
 	if _, ok := t.active[gameID]; ok {
 		return nil
 	}
-	e := &entry{cmd: cmd, state: "starting", done: make(chan struct{}), clientNotices: true}
+	e := &entry{gameID: gameID, cmd: cmd, state: "starting", done: make(chan struct{}), clientNotices: true}
 	if cmd != nil && cmd.Process != nil {
 		e.state = "running"
 		e.pid = cmd.Process.Pid
@@ -215,6 +222,7 @@ func (t *Tracker) setRunning(gameID string, pid int) (stopping bool) {
 	if e, ok := t.active[gameID]; ok {
 		e.pid = pid
 		if e.stopping {
+			e.canForce = false // the game gets a polite stop of its own first
 			return true
 		}
 		e.state = "running"
@@ -437,20 +445,26 @@ func (t *Tracker) WatchClient(gameID, client string, find func() int, startTimeo
 			time.Sleep(t.pollEvery)
 		}
 		started = time.Now()
-		if t.setRunning(gameID, pid) {
+		e.offers.Lock() // this takes back what offerForceUnstarted offered
+		stopping := t.setRunning(gameID, pid)
+		if stopping {
 			// Stop was requested while the client was still starting the game.
 			t.emit(types.SessionEvent{GameID: gameID, State: "stopping", PID: pid})
-			t.deliverPending(e)
 		} else {
 			t.emit(types.SessionEvent{GameID: gameID, State: "running", PID: pid})
+		}
+		e.offers.Unlock()
+		if stopping {
+			t.deliverPending(e)
 		}
 		for find() != 0 {
 			if note := t.takeNote(e); note.Message != "" {
 				t.emit(noticeEvent(gameID, "running", pid, note))
 			}
-			// The stop of a client run's game gives up soon after: its end,
-			// once reported, must not wait for the usual look.
-			if e.clientGame != nil && t.userStopped(e) {
+			// The end of a game being stopped must not wait for the usual look:
+			// the user is told of it, and the stop of a client run's game gives
+			// up soon after.
+			if t.userStopped(e) {
 				time.Sleep(stopPoll)
 			} else {
 				time.Sleep(pollEvery)
