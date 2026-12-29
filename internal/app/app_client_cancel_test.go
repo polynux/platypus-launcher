@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -299,7 +300,7 @@ func TestShutdownWaitsForACancelUnderWay(t *testing.T) {
 	defer func() { _ = syscall.Kill(pid, syscall.SIGCONT) }()
 	canceled, waited := make(chan error, 1), make(chan struct{})
 	go func() { canceled <- e.a.CancelJob(j.ID) }()
-	time.Sleep(200 * time.Millisecond) // job.cancel is on its way
+	time.Sleep(200 * time.Millisecond)                   // job.cancel is on its way
 	go func() { e.a.waitClientQuits(); close(waited) }() // as the shutdown does
 	select {
 	case <-waited:
@@ -453,6 +454,81 @@ func TestLaunchRunEndListsTheStoreAgain(t *testing.T) {
 	}
 	if !due() {
 		t.Error("the update the run learnt of doesn't show")
+	}
+}
+
+// A canceled or paused job's run may have learnt what the library shows (a
+// repair cut short leaves an update to do): the store is listed again once it
+// closed. A plain check changes nothing there, nor does a store whose list
+// needs no client.
+func TestCanceledJobListsTheStoreAgain(t *testing.T) {
+	c := newQuittingClient(t)
+	file := filepath.Join(t.TempDir(), "library")
+	mustWrite(t, file, []byte(fmt.Sprint(time.Now().Unix())), 0o644)
+	for _, reads := range []bool{true, false} {
+		var checks atomic.Int32
+		env := map[string]string{"ECHO_CLIENT_RUN": "1", "ECHO_CLIENT_RUN_DONE_MS": "1000", "ECHO_CLIENT_RUN_QUIT": c.quit}
+		if reads {
+			env["ECHO_REFRESH_FILE"] = file
+		}
+		e := isolationEnv(t, wineClientVerifyManifest, env, nil, &checks)
+		host := &diskHost{}
+		e.a.host = host
+		runs := directRuns(t, e, c.script())
+		setupEchoClient(t, e)
+		j, err := e.a.InstallGame(tinyInstallGame())
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := <-runs
+		e.waitJob(t, j.ID, jobs.StateDone)
+		_ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
+
+		id, dir := stores.GameID("echo", "tiny"), filepath.Join(e.root, "Games", "echo", "tiny")
+		listings := func() int {
+			if _, err := e.a.GetLibrary(); err != nil {
+				t.Fatal(err)
+			}
+			e.a.autoChecks.Wait()
+			var calls map[string]int
+			if err := e.a.plugins.Call(t.Context(), "echo", "calls", nil, &calls); err != nil {
+				t.Fatal(err)
+			}
+			return calls["library.list"]
+		}
+		for _, tc := range []struct {
+			name  string
+			add   func() (types.Job, error)
+			end   func(string) error
+			again bool
+		}{
+			{"canceled repair", func() (types.Job, error) { return e.a.jobs.AddVerify("echo", id, "tiny", "Tiny", dir, true) }, e.a.CancelJob, reads},
+			{"canceled check", func() (types.Job, error) { return e.a.jobs.AddVerify("echo", id, "tiny", "Tiny", dir, false) }, e.a.CancelJob, false},
+			{"paused update", func() (types.Job, error) { return e.a.jobs.Add(jobs.KindUpdate, "echo", id, "tiny", "Tiny", dir) }, e.a.PauseJob, reads},
+		} {
+			j, err := tc.add()
+			if err != nil {
+				t.Fatal(err)
+			}
+			nextRun(t, e, runs, j.ID)
+			time.Sleep(200 * time.Millisecond) // the shell sets its trap
+			before, told := listings(), host.count()
+			if err := tc.end(j.ID); err != nil {
+				t.Fatal(err)
+			}
+			for end := time.Now().Add(10 * time.Second); e.a.clientRunHolding("echo") || e.a.bridges.open("echo", true); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("%s: its run never closed", tc.name)
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+			if again := listings() > before; again != tc.again {
+				t.Errorf("client reads the library %v, %s: listed again = %v, want %v", reads, tc.name, again, tc.again)
+			}
+			if tc.again && host.count() == told {
+				t.Errorf("%s: the UI wasn't told to read the store again", tc.name)
+			}
+		}
 	}
 }
 

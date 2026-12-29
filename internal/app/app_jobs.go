@@ -339,9 +339,10 @@ func (a *App) heldByJob(game types.Game) error {
 // the new one.
 func (a *App) jobFinished(j types.Job) {
 	a.recordJobActivity(j)
-	// A verify only reports: it changes no bytes and lists nothing new, so
+	// A check only reports: it changes no bytes and lists nothing new, so
 	// the library and disk caches stay (issue #145 records it, nothing more).
-	if j.Kind == jobs.KindVerify {
+	// A repair writes the game's files, and can leave no update to do.
+	if j.Kind == jobs.KindVerify && !j.Repair {
 		return
 	}
 	// A Workshop sync writes mod content beside the game, not the game or its
@@ -351,7 +352,7 @@ func (a *App) jobFinished(j types.Job) {
 		return
 	}
 	a.invalidateLibrary(j.Source)
-	a.invalidateDiskGame(j.GameID) // the job moved its game's bytes: installs, updates, uninstalls, moves, removals
+	a.invalidateDiskGame(j.GameID) // the job moved its game's bytes: installs, updates, uninstalls, moves, removals, repairs
 	if j.Kind != jobs.KindInstall && j.Kind != jobs.KindUninstall {
 		return
 	}
