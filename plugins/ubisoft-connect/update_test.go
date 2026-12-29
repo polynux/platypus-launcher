@@ -822,17 +822,18 @@ func TestRepairGoesOnWithAQueuedDownload(t *testing.T) {
 		seen func(fc *fakeCore) // how the run learns of the download
 		sent bool               // the run has to resume it
 		left int                // damaged files after it
+		want int                // repaired, as far as this job counted them
 	}{
 		{"resumed by the client at sign-in", "repair-1", func(fc *fakeCore) {
 			fc.event("r2", "MessageDownloadPaused", nil)
 			fc.event("r2", "MessageGameDownloadAdded", map[string]any{"myDownload": map[string]any{"myId": "111", "myGameId": 111, "myState": 3, "myIsActive": true}})
 			fc.event("r2", "MessageDownloadStateUpdated", map[string]any{"myId": "111", "myState": 2})
-		}, false, 0},
+		}, false, 0, 2},
 		{"paused in the queue, a new repair", "repair-2", func(fc *fakeCore) {
 			fc.waitSend("QueryGetDownloadQueue")
 			fc.event("r2", "QueryResultGetDownloadQueue", map[string]any{"myIsPaused": true, "myDownloads": []any{
 				map[string]any{"myId": "111", "myGameId": 111, "myState": 3, "myIsActive": true}}})
-		}, true, 1},
+		}, true, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sess, fc, _ := updateStart(t, map[string]string{"PLATYPUS_UBISOFT_T_REPLY": "2"})
@@ -875,7 +876,7 @@ func TestRepairGoesOnWithAQueuedDownload(t *testing.T) {
 				fc.checked("r2", 0, 0)
 			}
 			fc.quits("r2", tc.job)
-			if got, want := fc.report(tc.job), (types.VerifyReport{Repaired: tc.left}); got != want {
+			if got, want := fc.report(tc.job), (types.VerifyReport{Repaired: tc.want}); got != want {
 				t.Errorf("report = %+v, want %+v", got, want)
 			}
 		})

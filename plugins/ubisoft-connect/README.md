@@ -164,6 +164,8 @@ sends `MessageVerifyGameRepair`, follows the download to
 `MessageDownloadCompleted` and checks again: the report is what the second check
 says. A repair whose download is still queued finishes that one first, then
 checks: `MessageVerifyGameRepair` wipes the queued files, and both failed live.
+Its report counts what the same job had found before the pause (kept in
+`PLATYPUS_PLUGIN_DATA`, `repair`); a new repair only counts what it finds itself.
 
 A check, even a clean one, clears the "already ran" marks of the game's install
 scripts: the client runs them again at the next launch, which takes longer once.

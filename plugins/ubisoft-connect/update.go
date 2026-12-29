@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -435,6 +437,10 @@ type verifyReport struct {
 	Repaired int `json:"repaired"`
 }
 
+// repairFile keeps the last repair's jobId and how many damaged files it found:
+// resumed after a pause, it only sees what is left.
+func repairFile() string { return pyJoin(dataDir(), "repair") }
+
 // verify has the client check the game's files, and repair them for a repair
 // job. The client only repairs in the run whose check found the damage, and
 // says nothing of the result: a second check does. A repair the client still
@@ -446,9 +452,14 @@ func (r *s1Run) verify() error {
 		r.own = r.job.app // one that shows later is this job's too
 		return err
 	}
+	counted := 0 // the damage this job found before it was paused
 	if repair {
 		queued, err := r.queued()
 		if err == nil && queued {
+			data, _ := os.ReadFile(repairFile())
+			if job, n, _ := strings.Cut(string(data), "\n"); job == r.job.key {
+				counted, _ = strconv.Atoi(n)
+			}
 			err = resume()
 		}
 		if err != nil {
@@ -460,6 +471,7 @@ func (r *s1Run) verify() error {
 		return err
 	}
 	report := verifyReport{Damaged: damaged}
+	damaged = max(damaged, counted)
 	if _, queued := r.downloads[r.job.app]; repair && queued && damaged > 0 {
 		// It showed during the check.
 		if err := resume(); err != nil {
@@ -470,6 +482,9 @@ func (r *s1Run) verify() error {
 		}
 	}
 	if repair && report.Damaged > 0 {
+		if err := os.WriteFile(repairFile(), []byte(r.job.key+"\n"+strconv.Itoa(damaged)), 0o644); err != nil {
+			logf("warning", "stage 1 run "+r.id+": the damage found wasn't kept ("+err.Error()+")")
+		}
 		if err := r.send("MessageVerifyGameRepair", map[string]any{"myGameId": gameNumber(r.job.app)}); err != nil {
 			return err
 		}
