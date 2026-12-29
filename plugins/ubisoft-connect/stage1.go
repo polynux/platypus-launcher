@@ -63,6 +63,7 @@ var s1Defaults = map[string]float64{
 	"SHUTDOWN": 30,   // MessageShutdown to the run closing
 	"REPLY":    2,    // the client's word on a pause, its download queue or a setting, before the run goes on without it
 	"TERMS":    1800, // the user reading the licence
+	"ATONCE":   0.5,  // the core's answer for a licence accepted before, within TERMS
 	"IDLE":     1800, // an install, uninstall, update or check with no news from the client
 	"POLL":     10,   // pull QueryDownloadProgress when no push came for this long
 	"DISK":     15,   // the install registry catching up after the run closed
@@ -1255,14 +1256,21 @@ func (r *s1Run) answerFolder(ev s1Event) error {
 func (r *s1Run) answerLicence(ev s1Event) error {
 	if terms := licenceTerms(ev.field("myLicenses")); len(terms) > 0 {
 		notify("job.terms", map[string]any{"jobId": r.job.id, "terms": terms})
-		logf("info", "stage 1 run "+r.id+": waiting for the user to accept the licence")
-		_, err := r.wait(s1Timeout("TERMS"), "licence", func(it s1Item) bool { return it.kind == "terms" }, nil)
+		answered := func(it s1Item) bool { return it.kind == "terms" }
+		limit := s1Timeout("TERMS")
+		atOnce := min(s1Timeout("ATONCE"), limit/2)
+		_, err := r.wait(atOnce, "licence", answered, nil)
+		if errKind(err) == "timeout" {
+			logf("info", "stage 1 run "+r.id+": waiting for the user to accept the licence")
+			_, err = r.wait(limit-atOnce, "licence", answered, nil)
+		}
 		if errKind(err) == "timeout" {
 			return s1Fail("user", tr("terms_timeout"))
 		}
 		if err != nil {
 			return err
 		}
+		logf("info", "stage 1 run "+r.id+": licence accepted")
 	}
 	return r.send("MessageDownloadSetupLicensesAccepted", map[string]any{"myGameId": gameNumber(r.job.app)})
 }

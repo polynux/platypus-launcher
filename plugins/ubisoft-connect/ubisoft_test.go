@@ -352,8 +352,8 @@ func TestUbisoftHandshake(t *testing.T) {
 	if !slices.Equal(man.Protocol.Versions, []string{"1.20", "1.23", "1.25", "1.26", "1.27", "1.28", "1.29"}) {
 		t.Fatalf("manifest protocol versions = %v, want [1.20 1.23 1.25 1.26 1.27 1.28 1.29]", man.Protocol.Versions)
 	}
-	if man.Version != "0.8.1" {
-		t.Fatalf("manifest version = %q, want 0.8.1", man.Version)
+	if man.Version != "0.8.2" {
+		t.Fatalf("manifest version = %q, want 0.8.2", man.Version)
 	}
 	// The store in the Store browser: the sign-in (connect.ubisoft.com) and
 	// the account pages are subdomains of the first domain, and the store's
