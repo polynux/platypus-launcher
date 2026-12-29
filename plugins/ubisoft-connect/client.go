@@ -138,7 +138,7 @@ type launchAnswer struct {
 // client.notSetUp, not a plugin error. Over 1.26, when stage 1 can run, it
 // is the hidden isolated upc.exe instead, with no find: the run's driver
 // sends MessagePlayGame and reports the game through game.clientStatus
-// (stage1.go). A preview shows that command without its DevTools flag: the
+// (stage1.go). A preview shows upc.exe itself without its DevTools flag: the
 // user may copy it into a terminal, outside any isolation.
 func launchSpec(p params) (any, error) {
 	app, err := p.required("id")
@@ -154,6 +154,7 @@ func launchSpec(p params) (any, error) {
 	}
 	ans := launchAnswer{Delegate: "wine-client", Client: "Ubisoft Connect", Prefix: "client", StartTimeout: startTimeout}
 	if p.truthy("preview") {
+		clearTrayPolicy(prefix)
 		if stage1Why(prefix) == "" {
 			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args[:1], stage1Isolation()
 			return ans, nil
@@ -164,7 +165,8 @@ func launchSpec(p params) (any, error) {
 			return nil, err
 		}
 		if stage1 {
-			ans.Exe, ans.Args, ans.Isolation = upcExeWindows, stage1Args, stage1Isolation()
+			ans.Exe, ans.Args = stage1Command()
+			ans.Isolation = stage1Isolation()
 			s1AddLaunch(app, prefix, p.str("choice"))
 			return ans, nil
 		}
@@ -187,12 +189,14 @@ func launchSpec(p params) (any, error) {
 // when stage 1 reports the session expired. A live hidden run refuses it as
 // "unavailable right now": the card still reads the client as set up.
 func openSpec(p params) (any, error) {
-	if _, err := specPrefix(p); err != nil {
+	prefix, err := specPrefix(p)
+	if err != nil {
 		return nil, err
 	}
 	if err := s1Refuse(codeUnavailable, "client's opening"); err != nil {
 		return nil, err
 	}
+	clearTrayPolicy(prefix)
 	return map[string]string{"exe": upcExeWindows}, nil
 }
 
@@ -236,7 +240,8 @@ func refreshSpec(p params) (any, error) {
 		return nil, errorf(-32000, fmt.Sprintf(tr("no_hidden_run"), why))
 	}
 	s1AddJob(string(jobID), p["jobId"], "", "refresh", prefix)
-	return clientRun{Exe: upcExeWindows, Args: stage1Args, Isolation: stage1Isolation()}, nil
+	exe, args := stage1Command()
+	return clientRun{Exe: exe, Args: args, Isolation: stage1Isolation()}, nil
 }
 
 type clientRun struct {

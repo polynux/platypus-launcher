@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -16,8 +17,8 @@ import (
 // network namespace the core sets up, with its DevTools on that
 // namespace's own loopback (-upc_enable_dev_ui_tools); the plugin drives it
 // over the core's page bridge. The DevTools flag is only ever sent inside
-// an isolation request: stage1Args and isolation travel together in
-// stage1Spec, and the legacy specs never carry either.
+// an isolation request: stage1Command and stage1Isolation travel together,
+// and the legacy specs never carry either.
 
 // Hidden client, DevTools on the namespace's 127.0.0.1:9222.
 var stage1Args = []string{"-uplay_silent", "-upc_enable_dev_ui_tools"}
@@ -25,6 +26,59 @@ var stage1Args = []string{"-uplay_silent", "-upc_enable_dev_ui_tools"}
 // upcExeWindows is the real client: UbisoftConnect.exe is a stub that
 // starts it and exits, which would end an isolated run at once.
 var upcExeWindows = clientDirWindows + `\upc.exe`
+
+// hideExeName is the helper every hidden run starts the client through
+// (cmd/platypus-hide, issue #236): it keeps the client's main window from ever
+// showing. The plugin ships it next to its own binary.
+const hideExeName = "platypus-hide.exe"
+
+// stage1Command is the command of every hidden run.
+func stage1Command() (exe string, args []string) {
+	return clientDirWindows + `\` + hideExeName, append([]string{upcExeWindows}, stage1Args...)
+}
+
+// installHide copies the helper into the client's folder, unless it is there
+// already. Nowhere else: the core takes the folder of the program it starts
+// for the client's.
+func installHide(prefix string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	hide, err := os.ReadFile(filepath.Join(filepath.Dir(self), hideExeName))
+	if err != nil {
+		return err
+	}
+	path := pyJoin(pyDir(upcPath(prefix)), hideExeName)
+	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, hide) {
+		return nil
+	}
+	if err := os.WriteFile(path+".new", hide, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// trayPolicy hides every tray icon of the prefix. The helper sets it while
+// Wine's tray starts, then removes it: left by a helper that crashed in
+// between, it would hide the visible client's icon.
+var trayPolicy = regName{`Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`, "NoTrayItemsDisplay"}
+
+// clearTrayPolicy removes that policy before the visible client starts. A
+// client that already runs keeps the prefix's registry to itself: nothing to
+// do then.
+func clearTrayPolicy(prefix string) {
+	wine := winePrefixDir(prefix)
+	if wine == "" {
+		return
+	}
+	if running, err := wineserverRunning(wine); err != nil || running {
+		return
+	}
+	if _, err := applyRegSettings(wine, nil, trayPolicy); err != nil {
+		logf("warning", "can't check the prefix for a leftover tray policy, which would hide the client's tray icon: "+err.Error())
+	}
+}
 
 const (
 	bridgePort   = 9222
@@ -165,6 +219,7 @@ func stage1Start(prefix, what string) (bool, error) {
 	}
 	if why != "" {
 		logf("info", "stage 1 off for the "+what+" ("+why+"): using Ubisoft Connect's visible client")
+		clearTrayPolicy(prefix)
 		return false, nil
 	}
 	return true, nil
@@ -242,11 +297,11 @@ func nativeDLL(path string) bool {
 const hookWineserverGrace = "PLATYPUS_UBISOFT_WINESERVER_GRACE"
 
 // prepareStage1 readies the prefix for one stage-1 start, while the client
-// isn't running: the per-exe registry settings (required) and the
-// realigned libcef (best effort: without it the client only uses more
-// memory). It returns why stage 1 can't run this time, or "", and the
-// user's message when that is a client still running, or its wineserver,
-// whose end takes a moment.
+// isn't running: the per-exe registry settings and the helper that hides the
+// client's window (both required), and the realigned libcef (best effort:
+// without it the client only uses more memory). It returns why stage 1 can't
+// run this time, or "", and the user's message when that is a client still
+// running, or its wineserver, whose end takes a moment.
 func prepareStage1(prefix string) (why string, busy error) {
 	forgetProcesses()
 	if clientRunning(prefix) {
@@ -267,10 +322,13 @@ func prepareStage1(prefix string) (why string, busy error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if changed, err := applyRegSettings(wine, stage1Settings()); err != nil {
+	if changed, err := applyRegSettings(wine, stage1Settings(), trayPolicy); err != nil {
 		return "can't set the client's Wine settings: " + err.Error(), nil
 	} else if changed {
 		logf("info", "stage 1: client Wine settings written to user.reg")
+	}
+	if err := installHide(prefix); err != nil {
+		return "can't install the helper that hides the client's window: " + err.Error(), nil
 	}
 	if missing := dxvkMissing(wine); len(missing) > 0 {
 		logf("warning", "stage 1: DXVK isn't in the prefix ("+strings.Join(missing, ", ")+"): games run on Wine's own d3d")

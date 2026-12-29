@@ -391,6 +391,36 @@ func (f *regFile) set(s regSetting, now time.Time) bool {
 	return true
 }
 
+// regName names one value under a key (relative to HKCU).
+type regName struct {
+	key, name string
+}
+
+// unset drops a value from its key, when it is there. It reports whether
+// anything changed.
+func (f *regFile) unset(n regName) bool {
+	for _, k := range f.keys {
+		if !strings.EqualFold(k.name, n.key) {
+			continue
+		}
+		for i, v := range k.values {
+			if !strings.EqualFold(v.name, n.name) {
+				continue
+			}
+			k.lines = append(k.lines[:v.start], k.lines[v.end:]...)
+			k.values = append(k.values[:i], k.values[i+1:]...)
+			for j := range k.values {
+				if k.values[j].start > v.start {
+					k.values[j].start -= v.end - v.start
+					k.values[j].end -= v.end - v.start
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // replace swaps value i's lines for one line.
 func (k *regKey) replace(i int, line string) {
 	v := k.values[i]
@@ -420,12 +450,12 @@ func (f *regFile) get(key, name string) string {
 	return ""
 }
 
-// applyRegSettings makes user.reg hold every setting. It refuses while a
-// wineserver runs for the prefix, writes nothing when the file already
-// holds them, and otherwise replaces the file atomically. The file as it
-// was before the first edit stays as user.reg.platypus-bak, for the user:
-// nothing restores it. It reports whether the file changed.
-func applyRegSettings(winePrefix string, settings []regSetting) (bool, error) {
+// applyRegSettings makes user.reg hold every setting, and none of the values
+// to drop. It refuses while a wineserver runs for the prefix, writes nothing
+// when the file is already right, and otherwise replaces the file atomically.
+// The file as it was before the first edit stays as user.reg.platypus-bak, for
+// the user: nothing restores it. It reports whether the file changed.
+func applyRegSettings(winePrefix string, settings []regSetting, drop ...regName) (bool, error) {
 	if running, err := wineserverRunning(winePrefix); err != nil || running {
 		if err == nil {
 			err = errors.New("a wineserver runs for the prefix")
@@ -449,6 +479,11 @@ func applyRegSettings(winePrefix string, settings []regSetting) (bool, error) {
 	changed := false
 	for _, s := range settings {
 		if f.set(s, now) {
+			changed = true
+		}
+	}
+	for _, n := range drop {
+		if f.unset(n) {
 			changed = true
 		}
 	}

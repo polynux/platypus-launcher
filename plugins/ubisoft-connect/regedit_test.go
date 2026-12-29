@@ -104,6 +104,34 @@ func TestRegSetOverrides(t *testing.T) {
 	}
 }
 
+// A dropped value leaves the file with all its lines (a multi-line value's
+// too), whatever the case of its name; the values after it stay editable, and
+// a value or key that isn't there changes nothing.
+func TestRegUnset(t *testing.T) {
+	f, err := parseReg(sampleUserReg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = `Software\Wine\AppDefaults\UplayWebCore.exe\DllOverrides`
+	if !f.unset(regName{strings.ToUpper(key), "blob"}) {
+		t.Fatal("unset changed nothing")
+	}
+	f.set(regSetting{key, "dxgi", "builtin"}, time.Unix(1734100000, 0))
+	want := strings.Replace(sampleUserReg, `"Blob"=hex:01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,\
+  16,17,18
+"dxgi"=""
+`, `"dxgi"="builtin"
+`, 1)
+	if got := f.String(); got != want {
+		t.Fatalf("edited file:\n%s\nwant:\n%s", got, want)
+	}
+	for _, n := range []regName{{key, "Blob"}, {`Software\Nothing`, "dxgi"}} {
+		if f.unset(n) {
+			t.Errorf("unset %+v changed the file", n)
+		}
+	}
+}
+
 // The stage-1 settings, prefix-wide (no game names them): every process
 // on DXVK, the CEF subprocess without D3D but with Wine's own dxgi (it was
 // disabled before, and an older prefix gets it back), upc.exe on Wine's own
@@ -282,6 +310,18 @@ func TestApplyRegSettings(t *testing.T) {
 	}
 	if bak, _ := os.ReadFile(path + ".platypus-bak"); string(bak) != sampleUserReg {
 		t.Error("a later edit replaced the first backup")
+	}
+
+	// A value to drop goes, and only a file that has it is written.
+	drop := regName{`Software\Wine\AppDefaults\upc.exe\Direct3D`, "renderer"}
+	if changed, err := applyRegSettings(prefix, nil, drop); err != nil || !changed {
+		t.Fatalf("dropping a value = %v, %v, want a change", changed, err)
+	}
+	if data, _ := os.ReadFile(path); strings.Contains(string(data), "renderer") {
+		t.Fatalf("the dropped value stayed:\n%s", data)
+	}
+	if changed, err := applyRegSettings(prefix, nil, drop); err != nil || changed {
+		t.Fatalf("dropping it again = %v, %v, want no change", changed, err)
 	}
 
 	// A file the parser refuses is left alone.
