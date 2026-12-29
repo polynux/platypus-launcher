@@ -80,7 +80,7 @@ function JobRow({ job, onAction, onOpenGame }: { job: Job } & Pick<DownloadsView
   const { t } = useTranslation(['downloads', 'common']);
   // An update Platypus started by itself says so (issue #209), so a
   // background update never reads like one the user asked for.
-  const verb = t(job.auto && job.kind === 'update' ? 'downloads:action.autoUpdate' : VERB_KEY[job.kind]);
+  const verb = t(job.auto && job.kind === 'update' ? 'downloads:action.autoUpdate' : job.repair ? 'downloads:action.repair' : VERB_KEY[job.kind]);
   const active = job.state === 'queued' || job.state === 'running' || job.state === 'paused';
   const pct = job.percent >= 0 ? Math.round(job.percent) : null;
   const sizes = job.total > 0

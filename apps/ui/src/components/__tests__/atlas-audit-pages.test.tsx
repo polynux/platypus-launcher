@@ -38,6 +38,7 @@ vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn() } }));
 
 import { AtlasHome } from '../AtlasHome';
 import { AtlasDownloads } from '../AtlasDownloads';
+import { DownloadsView } from '../DownloadsView';
 import { AtlasRunners } from '../AtlasRunners';
 import { AtlasAttention } from '../AtlasAttention';
 import { AtlasDriveCard } from '../AtlasStorage';
@@ -193,6 +194,21 @@ describe('finding 7: downloads recent rows', () => {
     expect(screen.getByText('Moved')).toBeInTheDocument();
     expect(screen.getByText('Verified')).toBeInTheDocument();
     expect(screen.queryByText('done')).toBeNull();
+  });
+
+  it('labels a repair as one, not as a check', () => {
+    const jobs = [
+      mkJob({ id: 'a', game_id: 'civ', kind: 'verify', repair: true, state: 'running' }),
+      mkJob({ id: 'b', game_id: 'civ', kind: 'verify', repair: true, state: 'done' }),
+    ];
+    const { unmount } = render(<AtlasDownloads {...dlProps(jobs)} />);
+    expect(screen.getByText('Repair')).toBeInTheDocument();
+    expect(screen.getByText('Repaired')).toBeInTheDocument();
+    expect(screen.queryByText(/Verif/)).toBeNull();
+    unmount();
+    render(<DownloadsView {...dlProps(jobs)} />);
+    expect(screen.getAllByText(/Repair/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Verif/)).toBeNull();
   });
 
   it('labels an update Platypus started as automatic', () => {
